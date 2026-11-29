@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ModifyTools.h"
+#include "BoneTool.h"
 
 #include "Viewport.h"
 #include "core/Components.h"
@@ -941,6 +942,17 @@ bool TransformTool::keyRelease(QKeyEvent* e) { return Tool::keyRelease(e); }
 
 bool TransformTool::ensureSelection(const MouseEvent& e) {
     if (!doc().selection.empty()) return true;
+    if (vp_->showBones()) {   // a bone under the cursor: it
+        BoneTool probe(vp_);
+        const BoneTool::Part part = probe.partAt(e.x, e.y);
+        if (part.bone != kNone) {
+            doc().selection.clear();
+            doc().selection.bones.insert(part.bone);
+            vp_->setActiveBone(part.bone);
+            doc().notifySelection();
+            return true;
+        }
+    }
     PickResult pr = engine().pick(e.x, e.y);
     Selection s;
     const Id object = engine().pickObject(e.x, e.y);
@@ -961,6 +973,25 @@ bool TransformTool::ensureSelection(const MouseEvent& e) {
 }
 
 bool TransformTool::begin(const char* opName, bool copy) {
+    const Selection& sel0 = doc().selection;
+    posingBones_ = doc().posing() && !sel0.bones.empty() && sel0.faces.empty() && sel0.edges.empty() && sel0.instances.empty() && sel0.objects.empty();
+    if (posingBones_) {   // Pose Mode: the bones turn; nothing of the model is edited (nor goes into the history)
+        origSelection_ = sel0;
+        opName_ = opName;
+        copy_ = false;
+        poseOrig_ = doc().poseTurns();
+        poseXfOrig_ = doc().poseMatrices();
+        const Skeleton& sk = doc().state.skeleton;
+        poseRoots_.clear();
+        for (Id b : sel0.bones) {
+            bool under = false;
+            for (Id up = b >= 0 && b < (Id)sk.bones.size() ? sk.bones[b].parent : kNone; up >= 0 && up < (Id)sk.bones.size() && !under; up = sk.bones[up].parent)
+                under = sel0.bones.count(up) > 0;
+            if (!under && b >= 0 && b < (Id)sk.bones.size() && sk.bones[b].alive) poseRoots_.push_back(b);
+        }
+        active_ = !poseRoots_.empty();
+        return active_;
+    }
     Mesh& m = mesh();
     origSelection_ = doc().selection;
     opName_ = opName;
@@ -992,6 +1023,19 @@ bool TransformTool::begin(const char* opName, bool copy) {
     for (Id i : doc().selection.instances) instOrig_[i] = doc().state.instances[i].xf;
     objOrig_.clear();
     for (Id o : doc().selection.objects) objOrig_[o] = {doc().state.objects[o].pos, doc().state.objects[o].target};
+    boneOrig_.clear();
+    {   // the selected bones' points, and every bone point joined to them (they move together: none come apart)
+        const Skeleton& sk = doc().state.skeleton;
+        std::set<std::pair<Id, int>> seen;
+        for (Id b : doc().selection.bones) {
+            if (b < 0 || b >= (Id)sk.bones.size() || !sk.bones[b].alive) continue;
+            for (int k = 0; k < 2; ++k) {
+                const Vec3 at = k ? sk.bones[b].tail : sk.bones[b].head;
+                for (const auto& pk : sk.pointsAt(at, 1e-6))
+                    if (seen.insert(pk).second) boneOrig_.push_back({pk.first, pk.second, at});
+            }
+        }
+    }
     engine().ignoredInstances = doc().selection.instances;
     affectedFaces_.clear();
     for (Id f = 0; f < (Id)m.faces.size(); ++f) {
@@ -999,7 +1043,7 @@ bool TransformTool::begin(const char* opName, bool copy) {
         for (Id v : m.faceVertices(f))
             if (verts_.count(v)) { affectedFaces_.push_back(f); break; }
     }
-    active_ = !verts_.empty() || !instOrig_.empty() || !objOrig_.empty();
+    active_ = !verts_.empty() || !instOrig_.empty() || !objOrig_.empty() || !boneOrig_.empty();
     if (!active_) {
         doc().cancelOp();
         engine().ignoredInstances.clear();
@@ -1007,7 +1051,34 @@ bool TransformTool::begin(const char* opName, bool copy) {
     return active_;
 }
 
+void TransformTool::applyPose(const Mat4& mt) {
+    // each bone posed turns as mt does: about its head (posed), so it stays on its parent; the root (with no parent)
+    // moves as mt does too. Its new turn: what puts its frame where mt takes it, under its parent as posed
+    const Skeleton& sk = doc().state.skeleton;
+    std::vector<Mat4> turns = poseOrig_;
+    turns.resize(sk.bones.size());
+    for (Id b : poseRoots_) {
+        const Mat4 rest = sk.restFrame(b);
+        const Mat4 world = (b < (Id)poseXfOrig_.size() ? poseXfOrig_[b] : Mat4()) * rest;
+        const Id p = sk.bones[b].parent;
+        const bool hangs = p >= 0 && p < (Id)sk.bones.size() && sk.bones[p].alive;
+        Mat4 d = mt;
+        if (hangs) {   // (only its turn: about its own head)
+            const Vec3 h = world.transformPoint(Vec3());
+            Mat4 lin = mt;
+            lin.at(0, 3) = lin.at(1, 3) = lin.at(2, 3) = 0;
+            d = Mat4::translation(h) * lin * Mat4::translation(Vec3() - h);
+        }
+        const Mat4 parentWorld = hangs ? (p < (Id)poseXfOrig_.size() ? poseXfOrig_[p] : Mat4()) * sk.restFrame(p) : Mat4();
+        const Mat4 local = hangs ? rigidInverse(sk.restFrame(p)) * rest : rest;
+        turns[b] = rigidInverse(parentWorld * local) * d * world;
+    }
+    doc().setPoseTurns(std::move(turns));
+}
+
 void TransformTool::applyLive(const Mat4& mt) {
+    if (posingBones_) return applyPose(mt);
+    for (const auto& [b, k, at] : boneOrig_) (k ? doc().state.skeleton.bones[b].tail : doc().state.skeleton.bones[b].head) = mt.transformPoint(at);
     Mesh& m = mesh();
     for (auto& [v, p] : orig_) m.vertices[v].p = mt.transformPoint(p);
     for (Id f : affectedFaces_) m.recomputeNormal(f);
@@ -1020,6 +1091,16 @@ void TransformTool::applyLive(const Mat4& mt) {
 }
 
 void TransformTool::finish(const Mat4& mt) {
+    if (posingBones_) {
+        applyPose(mt);
+        posingBones_ = false;
+        active_ = false;
+        copy_ = false;
+        clearLocks();
+        refreshStatus();
+        return;
+    }
+    for (const auto& [b, k, at] : boneOrig_) (k ? doc().state.skeleton.bones[b].tail : doc().state.skeleton.bones[b].head) = mt.transformPoint(at);
     Mesh& m = mesh();
     for (auto& [v, p] : orig_) m.vertices[v].p = p;
     m.markGeometryMoved();
@@ -1044,6 +1125,12 @@ void TransformTool::finish(const Mat4& mt) {
 }
 
 void TransformTool::cancelLive() {
+    if (posingBones_) {
+        doc().setPoseTurns(poseOrig_);
+        posingBones_ = false;
+        active_ = false;
+        return;
+    }
     engine().ignoredInstances.clear();
     doc().cancelOp();
     if (placing_) doc().cancelOp(); // drop the pasted geometry too

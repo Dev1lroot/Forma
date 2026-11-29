@@ -502,6 +502,52 @@ QByteArray modelToJson(const ModelState& stateIn, const QJsonObject& view) {
         if (!layers.isEmpty() || tl.fps != 24 || tl.length != 120)
             root["timeline"] = QJsonObject{{"fps", tl.fps}, {"length", tl.length}, {"layers", layers}};
     }
+    // Bones: only the living, renumbered; bindings to instances saved; weights by the file's vertex numbers.
+    if (!state.skeleton.empty()) {
+        const Skeleton& sk = state.skeleton;
+        std::map<Id, int> boneMap;
+        for (Id b = 0; b < (Id)sk.bones.size(); ++b)
+            if (sk.bones[b].alive) boneMap[b] = (int)boneMap.size();
+        QJsonArray bones, binds, weights;
+        for (Id b = 0; b < (Id)sk.bones.size(); ++b) {
+            const Bone& bn = sk.bones[b];
+            if (!bn.alive) continue;
+            QJsonObject o;
+            o["name"] = QString::fromStdString(bn.name);
+            auto pit = boneMap.find(bn.parent);
+            if (pit != boneMap.end()) o["parent"] = pit->second;
+            o["head"] = vec(bn.head);
+            o["tail"] = vec(bn.tail);
+            if (bn.roll != 0) o["roll"] = bn.roll;
+            if (bn.physics)
+                o["physics"] = QJsonObject{{"on", true}, {"stiffness", bn.stiffness}, {"damping", bn.damping}, {"gravity", bn.gravity}};
+            bones.append(o);
+        }
+        for (const BoneBinding& x : sk.bindings) {
+            auto it = instMap.find(x.instance);
+            auto bt = boneMap.find(x.bone);
+            if (it != instMap.end() && bt != boneMap.end()) binds.append(QJsonObject{{"instance", it->second}, {"bone", bt->second}});
+        }
+        Mesh copy = state.mesh;
+        std::vector<Id> vmap;
+        copy.compact(&vmap);
+        for (const VertexWeights& w : sk.weights) {
+            if (w.vertex < 0 || w.vertex >= (Id)vmap.size() || vmap[w.vertex] == kNone) continue;
+            QJsonArray bs, ws;
+            for (int k = 0; k < 4; ++k) {
+                auto bt = boneMap.find(w.bone[k]);
+                if (bt == boneMap.end() || w.weight[k] <= 0) continue;
+                bs.append(bt->second);
+                ws.append(w.weight[k]);
+            }
+            if (!bs.isEmpty()) weights.append(QJsonObject{{"v", vmap[w.vertex]}, {"bones", bs}, {"weights", ws}});
+        }
+        QJsonObject sj;
+        sj["bones"] = bones;
+        if (!binds.isEmpty()) sj["bindings"] = binds;
+        if (!weights.isEmpty()) sj["weights"] = weights;
+        root["skeleton"] = sj;
+    }
     root["view"] = view;
     return QJsonDocument(root).toJson(QJsonDocument::Compact);
 }
@@ -671,6 +717,53 @@ bool modelFromJson(const QByteArray& json, ModelState& st, QJsonObject* view, QS
                 setKey(l, k);
             }
             tl.layers.push_back(std::move(l));
+        }
+    }
+    if (root.contains("skeleton")) {
+        const QJsonObject sj = root["skeleton"].toObject();
+        Skeleton& sk = st.skeleton;
+        const QJsonArray bones = sj["bones"].toArray();
+        for (const auto& bv : bones) {
+            const QJsonObject o = bv.toObject();
+            Bone b;
+            b.name = o["name"].toString().toStdString();
+            const int p = o["parent"].toInt(-1);
+            b.parent = p >= 0 && p < (int)bones.size() ? p : kNone;
+            b.head = vec(o["head"]);
+            b.tail = vec(o["tail"]);
+            b.roll = o["roll"].toDouble();
+            if (o["physics"].isObject()) {
+                const QJsonObject ph = o["physics"].toObject();
+                b.physics = ph["on"].toBool(true);
+                b.stiffness = std::clamp(ph["stiffness"].toDouble(0.35), 0.0, 1.0);
+                b.damping = std::clamp(ph["damping"].toDouble(0.25), 0.0, 1.0);
+                b.gravity = std::clamp(ph["gravity"].toDouble(0.3), -1.0, 1.0);
+            }
+            sk.bones.push_back(b); // (as in the file: names and parents kept even if odd)
+        }
+        for (const auto& xv : sj["bindings"].toArray()) {
+            const QJsonObject o = xv.toObject();
+            auto it = fileInstance.find(o["instance"].toInt(-1));
+            const int b = o["bone"].toInt(-1);
+            if (it != fileInstance.end() && b >= 0 && b < (int)sk.bones.size()) sk.bind(it->second, b);
+        }
+        for (const auto& wv : sj["weights"].toArray()) {
+            const QJsonObject o = wv.toObject();
+            const int v = o["v"].toInt(-1);
+            if (v < 0 || v >= (int)st.mesh.vertices.size()) continue;
+            const QJsonArray bs = o["bones"].toArray(), ws = o["weights"].toArray();
+            VertexWeights w;
+            w.vertex = v;
+            float sum = 0;
+            for (int k = 0, n = 0; k < bs.size() && k < ws.size() && n < 4; ++k) {
+                const int b = bs[k].toInt(-1);
+                const float x = (float)ws[k].toDouble();
+                if (b < 0 || b >= (int)sk.bones.size() || !(x > 0)) continue;
+                w.bone[n] = b, w.weight[n] = x, sum += x, ++n;
+            }
+            if (sum <= 0) continue;
+            for (float& x : w.weight) x /= sum;
+            sk.weights.push_back(w);
         }
     }
     if (view) *view = root["view"].toObject();

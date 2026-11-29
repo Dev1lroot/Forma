@@ -659,7 +659,8 @@ StylesPanel::StylesPanel(Document* doc, Viewport* vp, QWidget* parent) : QWidget
                        {"style_hiddenline", "Hidden Line", RenderStyle::HiddenLine},
                        {"style_shaded", "Shaded", RenderStyle::Shaded},
                        {"style_textured", "Shaded With Textures", RenderStyle::ShadedTextures},
-                       {"style_mono", "Monochrome", RenderStyle::Monochrome}};
+                       {"style_mono", "Monochrome", RenderStyle::Monochrome},
+                       {"style_weights", "Bone Weight Paint: the picked bone's weights as a heat map", RenderStyle::BoneWeights}};
     for (const F& f : faces) {
         auto* b = new QToolButton(this);
         b->setIcon(Icons::get(f.icon));
@@ -976,6 +977,12 @@ void InstructorPanel::showTool(ToolId id) {
         "Arrow keys choose the drawing plane: Right = perpendicular to red, Left = green, Up = blue (ground). The pink diagonal shows a square or golden section."}; break;
     case ToolId::Circle: i = {"Circle", "Draws a circle made of edges (one curve).", "Click the center, then a point on the circumference, or type the radius. Type e.g. 48s to change the number of segments.", "Arrow keys choose the plane."}; break;
     case ToolId::Polygon: i = {"Polygon", "Draws a regular polygon.", "Click the center, then the radius. Type e.g. 8s for an octagon.", "Arrow keys choose the plane."}; break;
+    case ToolId::Bone: i = {"Bone", "Places bones (a skeleton) and moves their parts, the same way as the 3D Curve's anchors.",
+        "Click a bone's head, then its tail (or type its length); each click goes on with the next bone of the chain, hanging from the one before. Drag a bone's grips, or its body, to move them (or click, move, click). Window &gt; Bones names them, binds parts to them and sets how they swing.",
+        "Shift+click a tail: a new bone from it &nbsp; Ctrl+click: remove a bone &nbsp; Arrows or X/Y/Z: lock an axis &nbsp; Type a length, a distance or &lt;x,y,z&gt; / [x,y,z] &nbsp; Esc: put it back, or end the chain"}; break;
+    case ToolId::WeightPaint: i = {"Weight Paint", "Paints how much the picked bone pulls each vertex of the loose geometry (its weight), shown as a heat map: blue none of it, red all of it.",
+        "Pick a bone (Window &gt; Bones, the Bone tool, or Alt+click the model), then drag over the model. A vertex's weights always add up to 1: what one bone gets, the others give up.",
+        "Ctrl+drag: take it off &nbsp; Shift+drag: smooth &nbsp; Alt+click: pick the bone that pulls a vertex most &nbsp; [ ] or Ctrl+wheel: brush size &nbsp; Type 60px, 0.3 (strength) or both"}; break;
     case ToolId::Curve3D: i = {"3D Curve", "Draws a smooth curve that can bend in all three dimensions (one curve of short edges).",
         "Click the start and the end of a straight line, or type its length. Then drag its anchor points (or click one, move, click) anywhere in space: the curve runs smoothly through them. Click the curve to add an anchor. Enter, a double-click or a click away from the curve finishes it.",
         "Right/Left/Up arrows or holding X/Y/Z: move the anchor along red/green/blue &nbsp; Shift: lock the inference &nbsp; Ctrl+click: remove an anchor &nbsp; Type 6 for six anchors, 48s for segments, a distance, or &lt;x,y,z&gt; / [x,y,z] for the anchor &nbsp; Esc: put the anchor back, or cancel"}; break;

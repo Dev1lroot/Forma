@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Renderer.h"
+#include <cstring>
 
 #include "core/Components.h"
 #include "core/Solids.h"
@@ -1038,8 +1039,10 @@ void Renderer::freeMesh(MeshGpu& g) {
 Renderer::MeshGpu& Renderer::meshGpu(const Document& doc, Id def) {
     MeshGpu& g = def == kNone ? top_ : defs_[def];
     const Mesh& m = def == kNone ? doc.state.mesh : doc.state.defs[def].mesh;
-    if (g.revision != m.revision || g.matRevision != doc.materialsRevision) {
-        buildMesh(g, m, doc);
+    const uint64_t hk = heatKey(doc, def);
+    if (g.revision != m.revision || g.matRevision != doc.materialsRevision || g.heatKey != hk) {
+        buildMesh(g, m, doc, def);
+        g.heatKey = hk;
         m.bounds(g.bmin, g.bmax, g.bany);
         g.revision = m.revision;
         g.matRevision = doc.materialsRevision;
@@ -1070,8 +1073,64 @@ bool Renderer::outsideView(const MeshGpu& g, const Mat4& xf, const Mat4& viewPro
     return false;
 }
 
-void Renderer::buildMesh(MeshGpu& g, const Mesh& m, const Document& doc) {
+uint64_t Renderer::heatKey(const Document& doc, Id def) const {
+    if (doc.style.faceStyle != RenderStyle::BoneWeights) return 0;
+    uint64_t k = 0x9E3779B97F4A7C15ull ^ (uint64_t(int64_t(heatBone_) + 2) * 1000003ull);
+    const Skeleton& sk = doc.state.skeleton;
+    if (def == kNone) {
+        for (const VertexWeights& w : sk.weights) {
+            k = k * 1315423911ull ^ uint64_t(uint32_t(w.vertex));
+            for (int i = 0; i < 4; ++i) {
+                uint32_t bits;
+                std::memcpy(&bits, &w.weight[i], 4);
+                k = k * 31 ^ (uint64_t(uint32_t(w.bone[i])) << 32 | bits);
+            }
+        }
+    } else {
+        for (const BoneBinding& b : sk.bindings)
+            if (b.instance >= 0 && b.instance < (Id)doc.state.instances.size() && doc.state.instances[b.instance].def == def)
+                k = k * 131 ^ (uint64_t(uint32_t(b.bone)) + 7);
+    }
+    return k | 1;
+}
+
+namespace {
+// the heat map's colour of a weight (0..1): blue, cyan, green, yellow, red
+Color heatColor(float w) {
+    static const float stops[5][3] = {{0.10f, 0.14f, 0.55f}, {0.10f, 0.60f, 0.95f}, {0.20f, 0.82f, 0.28f}, {0.98f, 0.86f, 0.12f}, {0.92f, 0.14f, 0.10f}};
+    w = std::clamp(w, 0.0f, 1.0f) * 4;
+    const int i = std::min(3, int(w));
+    const float t = w - float(i);
+    Color c;
+    c.r = stops[i][0] + (stops[i + 1][0] - stops[i][0]) * t;
+    c.g = stops[i][1] + (stops[i + 1][1] - stops[i][1]) * t;
+    c.b = stops[i][2] + (stops[i + 1][2] - stops[i][2]) * t;
+    c.a = 1;
+    return c;
+}
+} // namespace
+
+void Renderer::buildMesh(MeshGpu& g, const Mesh& m, const Document& doc, Id def) {
     const RenderStyle& st = doc.style;
+    // the bone weight heat map: each vertex of the loose geometry by its weight of the bone, a component's
+    // geometry whole (1 when an instance of it is bound to the bone)
+    const bool heat = st.faceStyle == RenderStyle::BoneWeights;
+    std::unordered_map<Id, float> heatOf;
+    float defHeat = -1;
+    if (heat) {
+        const Skeleton& sk = doc.state.skeleton;
+        if (def == kNone) {
+            for (const VertexWeights& w : sk.weights)
+                for (int i = 0; i < 4; ++i)
+                    if (w.bone[i] == heatBone_ && heatBone_ != kNone) heatOf[w.vertex] = w.weight[i];
+        } else {
+            defHeat = 0;
+            for (const BoneBinding& b : sk.bindings)
+                if (b.bone == heatBone_ && heatBone_ != kNone && b.instance >= 0 && b.instance < (Id)doc.state.instances.size() &&
+                    doc.state.instances[b.instance].def == def)
+                    defHeat = 1;
+        }
+    }
     if (!g.vao) {
         glGenVertexArrays(1, &g.vao);
         glGenBuffers(1, &g.vbo);
@@ -1161,13 +1220,14 @@ void Renderer::buildMesh(MeshGpu& g, const Mesh& m, const Document& doc) {
             if (n3.dot(F.normal) < 0) std::swap(t[1], t[2]);
         }
 
-        const Material* mf = doc.material(F.front.material);
-        const Material* mb = doc.material(F.back.material);
+        const Material* mf = heat ? nullptr : doc.material(F.front.material);
+        const Material* mb = heat ? nullptr : doc.material(F.back.material);
         bool texF = mf && mf->hasTexture();
         bool texB = mb && mb->hasTexture();
         const bool advF = mf && mf->advanced(), advB = mb && mb->advanced();
         Color cf = colorOf(F.front.material, true), cb = colorOf(F.back.material, false);
-        bool transparent = cf.a < 0.999f || cb.a < 0.999f || (mf && mf->blended()) || (mb && mb->blended());
+        if (heat) cf = cb = heatColor(defHeat >= 0 ? defHeat : 0);
+        bool transparent = !heat && (cf.a < 0.999f || cb.a < 0.999f || (mf && mf->blended()) || (mb && mb->blended()));
         // Nothing painted on the back: the face shader dots it (negative alpha flags it).
         if (!mb) cb.a = -1.0f;
         const bool keyF = texF || advF, keyB = texB || advB;
@@ -1190,6 +1250,10 @@ void Renderer::buildMesh(MeshGpu& g, const Mesh& m, const Document& doc) {
                 auto it = smoothN.find(key(vid, f));
                 if (it != smoothN.end()) n = it->second;
                 Vec2 uf = faceTexCoord(F, true, p, mf), ub = faceTexCoord(F, false, p, mb);
+                if (heat && defHeat < 0) {   // (each vertex its own weight)
+                    auto hw = heatOf.find(vid);
+                    cf = cb = heatColor(hw != heatOf.end() ? hw->second : 0.0f);
+                }
                 float vals[kFaceStride] = {(float)p.x, (float)p.y, (float)p.z, (float)n.x, (float)n.y, (float)n.z,
                                            (float)uf.x, (float)uf.y, (float)ub.x, (float)ub.y,
                                            cf.r, cf.g, cf.b, cf.a, cb.r, cb.g, cb.b, cb.a};
@@ -1342,6 +1406,7 @@ void Renderer::drawMeshFaces(const MeshGpu& g, const Document& doc, const Camera
     case RenderStyle::ShadedTextures: mode = 1; break;
     case RenderStyle::HiddenLine: mode = 2; break;
     case RenderStyle::Monochrome: mode = 3; break;
+    case RenderStyle::BoneWeights: mode = 0; break;   // (the heat map's colours, shaded)
     default: break;
     }
     faceProg_->bind();

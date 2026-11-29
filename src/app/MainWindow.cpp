@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "MainWindow.h"
+#include <QDateTime>
 
 #include "Browsers.h"
 #include "MaterialEditor.h"
 #include "SceneTools.h"
 #include "Hierarchy.h"
+#include "BonesPanel.h"
 #include "EntityProperties.h"
 #include "core/Animation.h"
 #include "io/AssetLibrary.h"
@@ -97,8 +99,14 @@ const char* kFileFilter = "Forma Model (*.forma)";
 MainWindow::MainWindow() {
     setWindowIcon(Icons::get("pushpull"));
     setAcceptDrops(true);
-    viewport_ = new Viewport(&doc_, this);
-    setCentralWidget(viewport_);
+    viewport_ = mainView_ = new Viewport(&doc_, this);
+    viewArea_ = new QWidget(this);
+    viewGrid_ = new QGridLayout(viewArea_);
+    viewGrid_->setContentsMargins(0, 0, 0, 0);
+    viewGrid_->setSpacing(2);
+    viewGrid_->addWidget(viewport_, 0, 0);
+    setCentralWidget(viewArea_);
+    views_.push_back(viewport_);
 
     doc_.onChanged = [this] { onDocChanged(); };
     doc_.onSelectionChanged = [this] { onSelectionChanged(); };
@@ -140,6 +148,7 @@ MainWindow::MainWindow() {
         materialEditor()->refresh();
     });
     connect(viewport_, &Viewport::characterPlaced, this, [this](const Vec3& feet, double yaw) { launchGame(feet, yaw); });
+    wireView(viewport_);
 
     QSettings s;
     restoreGeometry(s.value("window/geometry").toByteArray());
@@ -198,6 +207,38 @@ void MainWindow::buildActions() {
     toolAction(ToolId::Polygon, QStringLiteral("Polygon"), QStringLiteral("G"));
     toolAction(ToolId::Arc, QStringLiteral("2 Point Arc"), QStringLiteral("A"));
     toolAction(ToolId::Curve3D, QStringLiteral("3D Curve"), QString());
+    toolAction(ToolId::Bone, QStringLiteral("Bone"), QStringLiteral("J"));
+    toolAction(ToolId::WeightPaint, QStringLiteral("Weight Paint"), QStringLiteral("K"));
+    // Pose Mode: the model bent by its bones (Select picks bones, Rotate turns them, Move moves the hips); left by
+    // turning it off, by any edit, undo, or saving (the model at rest is never lost)
+    poseModeAct_ = new QAction(Icons::get("character"), QStringLiteral("Pose Mode"), this);
+    poseModeAct_->setCheckable(true);
+    poseModeAct_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+P")));
+    poseModeAct_->setToolTip(QStringLiteral("Pose Mode (Ctrl+Shift+P): select bones and turn them with Rotate; the painted model bends with them"));
+    connect(poseModeAct_, &QAction::triggered, this, [this](bool on) {
+        if (on && doc_.state.skeleton.bones.empty()) {
+            poseModeAct_->setChecked(false);
+            statusLabel_->setText(QStringLiteral("No bones to pose: make some with the Bone tool, or Window > Bones > Avatar Bones."));
+            return;
+        }
+        if (on) {
+            doc_.enterPose();
+            for (Viewport* v : views_) v->setTool(ToolId::Select);
+        } else {
+            doc_.exitPose();
+        }
+    });
+    restPoseAct_ = new QAction(Icons::get("undo"), QStringLiteral("Rest Pose"), this);
+    restPoseAct_->setToolTip(QStringLiteral("Every bone back as it was made (Pose Mode stays on)"));
+    connect(restPoseAct_, &QAction::triggered, this, [this] {
+        if (doc_.posing()) doc_.setPoseTurns({});
+    });
+    doc_.onPoseChanged = [this] {
+        poseModeAct_->setChecked(doc_.posing());
+        restPoseAct_->setEnabled(doc_.posing());
+        for (Viewport* v : views_) v->update();
+    };
+    restPoseAct_->setEnabled(false);
     toolAction(ToolId::PushPull, QStringLiteral("Push/Pull"), QStringLiteral("P"));
     toolAction(ToolId::Move, QStringLiteral("Move"), QStringLiteral("M"));
     toolAction(ToolId::Rotate, QStringLiteral("Rotate"), QStringLiteral("Q"));
@@ -435,7 +476,8 @@ void MainWindow::buildActions() {
                       {RenderStyle::HiddenLine, "style_hiddenline", "&Hidden Line"},
                       {RenderStyle::Shaded, "style_shaded", "&Shaded"},
                       {RenderStyle::ShadedTextures, "style_textured", "Shaded with &Textures"},
-                      {RenderStyle::Monochrome, "style_mono", "&Monochrome"}};
+                      {RenderStyle::Monochrome, "style_mono", "&Monochrome"},
+                      {RenderStyle::BoneWeights, "style_weights", "&Bone Weight Paint"}};
     for (const FS& f : fss) {
         auto* a = new QAction(Icons::get(f.icon), QString::fromUtf8(f.text), this);
         a->setCheckable(true);
@@ -549,6 +591,13 @@ void MainWindow::buildMenus() {
     edit->addAction(acts_["repairgeometry"]);
 
     QMenu* view = menuBar()->addMenu(QStringLiteral("&View"));
+    fourViewsAct_ = view->addAction(Icons::get("view_iso"), QStringLiteral("&Four Views (Top, Front, Left, 3D)"));
+    fourViewsAct_->setCheckable(true);
+    fourViewsAct_->setShortcut(QKeySequence(QStringLiteral("Alt+4")));
+    fourViewsAct_->setStatusTip(QStringLiteral("Split the view in four: Top, Front and Left in parallel projection, and the 3D view."));
+    connect(fourViewsAct_, &QAction::toggled, this, [this](bool on) { setFourViews(on); });
+    view->addAction(QStringLiteral("&New View Window"), QKeySequence(QStringLiteral("Alt+N")), this, [this] { newViewWindow(); });
+    view->addSeparator();
     view->addAction(axesAct_);
     view->addAction(guidesAct_);
     view->addAction(objectsAct_);
@@ -607,6 +656,12 @@ void MainWindow::buildMenus() {
     lines->addAction(toolActions_[ToolId::Line]);
     lines->addAction(toolActions_[ToolId::Freehand]);
     lines->addAction(toolActions_[ToolId::Curve3D]);
+    QMenu* rig = draw->addMenu(Icons::get("bone"), QStringLiteral("&Rigging"));
+    rig->addAction(toolActions_[ToolId::Bone]);
+    rig->addAction(toolActions_[ToolId::WeightPaint]);
+    rig->addSeparator();
+    rig->addAction(poseModeAct_);
+    rig->addAction(restPoseAct_);
     QMenu* arcs = draw->addMenu(QStringLiteral("&Arcs"));
     arcs->addAction(toolActions_[ToolId::Arc]);
     QMenu* lightsMenu = draw->addMenu(Icons::get("light_point"), QStringLiteral("L&ights"));
@@ -685,7 +740,8 @@ void MainWindow::buildMenus() {
     static const PanelEntry panels[] = {
         {"&Hierarchy", &MainWindow::hierarchyDock_, "panel_hierarchy"}, {"&Properties", &MainWindow::propertiesDock_, "panel_properties"},
         {"&Materials", &MainWindow::materialsDock_, "panel_materials"},  {"&Instructor", &MainWindow::instructorDock_, "panel_instructor"},
-        {"&Environment", &MainWindow::environmentDock_, "panel_environment"}, {"&Animator", &MainWindow::animatorDock_, "panel_animator"}};
+        {"&Environment", &MainWindow::environmentDock_, "panel_environment"}, {"&Animator", &MainWindow::animatorDock_, "panel_animator"},
+        {"&Bones", &MainWindow::bonesDock_, "panel_bones"}};
     for (const PanelEntry& e : panels) {
         QAction* a = win->addAction(QString::fromUtf8(e.text));
         a->setObjectName(QString::fromLatin1(e.key));
@@ -783,6 +839,28 @@ void MainWindow::buildToolbars() {
         propertiesDock_->raise();
     });
 
+    // rigging: the bones and their weights, a bar of their own
+    // (a row of its own, its buttons named: at the end of the top row it was out of sight. A new object name, so a
+    // window state saved with the old place doesn't put it back there)
+    addToolBarBreak(Qt::TopToolBarArea);
+    auto* rigging = new QToolBar(QStringLiteral("Rigging"), this);
+    addToolBar(Qt::TopToolBarArea, rigging);
+    rigging->setObjectName("RiggingBar");
+    rigging->setIconSize(QSize(24, 24));
+    rigging->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    {
+        auto* title = new QLabel(QStringLiteral("  Rigging: "), rigging);
+        QFont f = title->font();
+        f.setBold(true);
+        title->setFont(f);
+        rigging->addWidget(title);
+    }
+    rigging->addAction(toolActions_[ToolId::Bone]);
+    rigging->addAction(toolActions_[ToolId::WeightPaint]);
+    rigging->addAction(faceStyleActs_[(int)RenderStyle::BoneWeights]);
+    rigging->addSeparator();
+    rigging->addAction(poseModeAct_);
+    rigging->addAction(restPoseAct_);
     auto* solids = addToolBar(QStringLiteral("Solid Tools"));
     solids->setObjectName("SolidToolsToolbar");
     solids->setIconSize(QSize(24, 24));
@@ -815,6 +893,8 @@ void MainWindow::buildToolbars() {
         {-2, -2},
         {(int)ToolId::Mountain, (int)ToolId::Pit},
         {(int)ToolId::Flatten, (int)ToolId::TextureBrush},
+        {-2, -2},
+        {(int)ToolId::Bone, (int)ToolId::WeightPaint},
         {-2, -2},
         {(int)ToolId::Orbit, (int)ToolId::Pan},
         {(int)ToolId::Zoom, (int)ToolId::ZoomWindow},
@@ -896,14 +976,18 @@ void MainWindow::buildTray() {
     environmentDock_ = makeDock(QStringLiteral("Environment"), "EnvironmentPanel", env, true);
     animator_ = new AnimatorPanel(&doc_, viewport_, this);
     animatorDock_ = makeDock(QStringLiteral("Animator"), "AnimatorPanel", animator_, false);
-    for (QDockWidget* d : {propertiesDock_, materialsDock_, instructorDock_, environmentDock_}) {
+    bones_ = new BonesPanel(&doc_, viewport_, this);
+    bonesDock_ = makeDock(QStringLiteral("Bones"), "BonesPanel", bones_, true);
+    for (QDockWidget* d : {propertiesDock_, materialsDock_, instructorDock_, environmentDock_, bonesDock_}) {
         d->setMinimumWidth(300);
         addDockWidget(Qt::RightDockWidgetArea, d);
     }
     addDockWidget(Qt::BottomDockWidgetArea, animatorDock_);
     tabifyDockWidget(propertiesDock_, environmentDock_);
+    tabifyDockWidget(propertiesDock_, bonesDock_);
     propertiesDock_->raise();
     environmentDock_->hide();
+    bonesDock_->hide();
     animatorDock_->hide();
 
     hierarchyDock_ = new QDockWidget(QStringLiteral("Hierarchy"), this);
@@ -954,6 +1038,7 @@ void MainWindow::onDocChanged() {
     updateTitle();
     updateUndoActions();
     if (animator_) animator_->documentChanged();
+    if (bones_) bones_->refresh();
     if (properties_) properties_->refresh();
     entityInfo_->refresh();
     materials_->refresh();
@@ -970,6 +1055,7 @@ void MainWindow::onSelectionChanged() {
     entityInfo_->refresh();
     scene_->refresh();
     if (hierarchy_) hierarchy_->refresh();
+    if (bones_) bones_->selectionChanged();
     if (doc_.selection.objects.size() == 1 && !doc_.selection.faces.size() && !doc_.selection.edges.size() && !doc_.selection.instances.size())
         propertiesDock_->show(); // a light or camera alone: its properties
     bool any = !doc_.selection.empty();
@@ -1116,6 +1202,7 @@ bool MainWindow::openFile(const QString& path) {
 bool MainWindow::save() {
     if (doc_.filePath.empty() || !QString::fromStdString(doc_.filePath).endsWith(".forma")) return saveAs();
     QString err;
+    if (doc_.posing()) doc_.exitPose();   // (the model is saved at rest)
     if (!saveNative(doc_, QString::fromStdString(doc_.filePath), viewState(), &err)) {
         QMessageBox::warning(this, QStringLiteral("Save"), err);
         return false;
@@ -1936,6 +2023,7 @@ void MainWindow::launchGame(const Vec3& feet, double yaw, bool native) {
     if (!gameDir_) gameDir_ = std::make_unique<QTemporaryDir>();
     const QString path = gameDir_->filePath(QStringLiteral("game.forma"));
     QString error;
+    if (doc_.posing()) doc_.exitPose();
     if (!gameDir_->isValid() || !saveNative(doc_, path, viewState(), &error)) {
         QMessageBox::warning(this, QStringLiteral("Game Mode"), QStringLiteral("Could not prepare the model for the game: %1").arg(error));
         return;
@@ -2965,6 +3053,130 @@ void MainWindow::dropEvent(QDropEvent* e) {
         if (isImageFile(p)) materials_->addImageMaterial(p);
     }
     e->acceptProposedAction();
+}
+
+} // namespace forma
+
+namespace forma {
+
+void MainWindow::wireView(Viewport* v) {
+    // the view worked in: the menus and the tools' box act on it
+    connect(v, &Viewport::activated, this, [this, v] {
+        if (viewport_ == v) return;
+        viewport_ = v;
+        auto it = toolActions_.find(v->toolId());
+        if (it != toolActions_.end()) it->second->setChecked(true);
+        for (Viewport* o : views_)
+            if (o != v) o->update();   // (their frames: the one worked in shows it)
+    });
+    // a tool chosen in one is chosen in all (each view its own of it)
+    connect(v, &Viewport::toolChanged, this, [this, v](ToolId id) {
+        static const ToolId posers[] = {ToolId::Select, ToolId::Move, ToolId::Rotate, ToolId::Orbit, ToolId::Pan, ToolId::Zoom, ToolId::ZoomWindow};
+        if (doc_.posing() && std::find(std::begin(posers), std::end(posers), id) == std::end(posers)) doc_.exitPose();
+        if (syncingViews_) return;
+        syncingViews_ = true;
+        for (Viewport* o : views_)
+            if (o != v && o->toolId() != id) o->setTool(id);
+        syncingViews_ = false;
+    });
+    // the picked bone: the same in all, and the Bones panel follows (it hears the main view)
+    connect(v, &Viewport::activeBoneChanged, this, [this, v](Id b) {
+        if (syncingViews_) return;
+        syncingViews_ = true;
+        for (Viewport* o : views_)
+            if (o != v) o->setActiveBone(b);
+        syncingViews_ = false;
+    });
+    if (v != mainView_) {
+        connect(v, &Viewport::boneChosen, mainView_, &Viewport::boneChosen);
+        connect(v, &Viewport::statusText, this, [this](const QString& t) { statusLabel_->setText(t); });
+        connect(v, &Viewport::vcbChanged, this, [this, v](const QString& label, const QString& value) {
+            if (v != viewport_) return;
+            if (!label.isEmpty()) vcbLabel_->setText(label);
+            if (!vcbEdit_->hasFocus()) vcbEdit_->setText(value);
+        });
+        connect(v, &Viewport::materialPicked, this, [this] { materials_->refresh(); entityInfo_->refresh(); });
+        connect(v, &Viewport::imageDropped, this, [this](const QString& p) { materials_->addImageMaterial(p); });
+        connect(v, &Viewport::contextMenuAt, this, [this](const QPoint& p, PickResult pr) { contextMenu(p, pr); });
+        connect(v, &Viewport::characterPlaced, this, [this](const Vec3& feet, double yaw) { launchGame(feet, yaw); });
+    }
+    // what the one worked in shows, the others show too (drawn again a moment after it, 25 times a second at most)
+    connect(v, &Viewport::painted, this, [this, v] {
+        if (v != viewport_ || views_.size() < 2) return;
+        const qint64 t = QDateTime::currentMSecsSinceEpoch();
+        if (t - othersPaintedAt_ < 40) {
+            QTimer::singleShot(45, this, [this] {
+                for (Viewport* o : views_)
+                    if (o != viewport_) o->update();
+            });
+            return;
+        }
+        othersPaintedAt_ = t;
+        for (Viewport* o : views_)
+            if (o != v) o->update();
+    });
+}
+
+void MainWindow::setFourViews(bool on) {
+    if (fourViewsAct_ && fourViewsAct_->isChecked() != on) fourViewsAct_->setChecked(on);
+    if (on == !fourViews_.empty()) return;
+    if (on) {
+        // Top (left above), Front (right above), Left (left below), the 3D view (right below)
+        struct F { const char* name; Vec3 dir; int r, c; };
+        const F fs[] = {{"Top", Vec3(0, 0, -1), 0, 0}, {"Front", Vec3(0, 1, 0), 0, 1}, {"Left", Vec3(1, 0, 0), 1, 0}};
+        viewGrid_->removeWidget(mainView_);
+        for (const F& f : fs) {
+            auto* v = new Viewport(&doc_, viewArea_);
+            v->setTool(mainView_->toolId());
+            v->setActiveBone(mainView_->activeBone());
+            v->setShowBones(mainView_->showBones());
+            views_.push_back(v);
+            fourViews_.push_back(v);
+            wireView(v);
+            viewGrid_->addWidget(v, f.r, f.c);
+            const QString name = QString::fromUtf8(f.name);
+            const Vec3 dir = f.dir;
+            QTimer::singleShot(0, v, [v, name, dir] {
+                v->setFixedView(name, dir);
+                v->zoomExtents();
+            });
+        }
+        viewGrid_->addWidget(mainView_, 1, 1);
+    } else {
+        for (Viewport* v : fourViews_) dropView(v);
+        fourViews_.clear();
+        viewGrid_->removeWidget(mainView_);
+        viewGrid_->addWidget(mainView_, 0, 0);
+    }
+    viewport_ = mainView_;
+    mainView_->setFocus();
+}
+
+Viewport* MainWindow::newViewWindow() {
+    auto* dock = new QDockWidget(QStringLiteral("View %1").arg(views_.size() + 1), this);
+    dock->setObjectName(QStringLiteral("ViewWindow%1").arg(views_.size() + 1));
+    dock->setAttribute(Qt::WA_DeleteOnClose);
+    auto* v = new Viewport(&doc_, dock);
+    v->camera() = mainView_->camera();
+    v->setTool(mainView_->toolId());
+    v->setActiveBone(mainView_->activeBone());
+    v->setShowBones(mainView_->showBones());
+    dock->setWidget(v);
+    views_.push_back(v);
+    wireView(v);
+    addDockWidget(Qt::RightDockWidgetArea, dock);
+    dock->setFloating(true);
+    dock->resize(640, 480);
+    dock->show();
+    connect(dock, &QObject::destroyed, this, [this, v] { std::erase(views_, v); if (viewport_ == v) viewport_ = mainView_; });
+    return v;
+}
+
+void MainWindow::dropView(Viewport* v) {
+    std::erase(views_, v);
+    if (viewport_ == v) viewport_ = mainView_;
+    viewGrid_->removeWidget(v);
+    v->deleteLater();
 }
 
 } // namespace forma

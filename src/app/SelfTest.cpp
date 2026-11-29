@@ -53,6 +53,8 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include "Animator.h"
+#include "BoneTool.h"
+#include "WeightTool.h"
 #include "SceneTools.h"
 #include <QMenu>
 #include <QLabel>
@@ -1337,6 +1339,154 @@ int runSelfTest(MainWindow& w) {
             for (const Vec3& p : fin) all = all && d.mesh().findVertex(p, 1e-6) != kNone;
             d.check(all, "3D Curve: Enter makes it edges");
             doc.undo();
+            // The Bone tool: click, click makes a bone; the next click carries the chain on (hanging from it);
+            // a tail's grip dragged with blue locked goes straight up; Ctrl+click removes one
+            {
+                vp->setStandardView(Vec3(0, 0, -1));
+                vp->camera().zoomExtents(Vec3(349, -2, 0), Vec3(354, 2, 0));
+                d.pump();
+                eng.resetMemory();
+                const size_t before = doc.state.skeleton.bones.size();
+                vp->setTool(ToolId::Bone);
+                auto* bt = dynamic_cast<BoneTool*>(vp->tool());
+                d.click(d.screen(Vec3(350, 1, 0)));
+                d.click(d.screen(Vec3(351, 1, 0)));
+                d.click(d.screen(Vec3(352, 1, 0)));
+                d.key(Qt::Key_Escape);
+                const Skeleton& sk = doc.state.skeleton;
+                d.check(bt && !bt->busy() && sk.bones.size() == before + 2 && sk.bones[before + 1].parent == Id(before) &&
+                            sk.bones[before].tail.nearlyEquals(Vec3(351, 1, 0), 1e-6) && sk.bones[before + 1].head.nearlyEquals(Vec3(351, 1, 0), 1e-6),
+                        "Bone: two clicks make a bone, a third the next of its chain");
+                vp->setStandardView(Vec3(-1, 0.8, -0.7));
+                vp->camera().zoomExtents(Vec3(349, -1, -1), Vec3(353, 3, 2));
+                d.pump();
+                const Vec3 t0 = sk.bones[before + 1].tail;
+                vp->tool()->holdAxis(2);
+                d.drag(d.screen(t0), d.screen(t0 + Vec3(0, 0, 0.8)));
+                vp->tool()->holdAxis(-1);
+                const Vec3 t1 = sk.bones[before + 1].tail;
+                d.check(std::fabs(t1.x - t0.x) < 1e-9 && std::fabs(t1.y - t0.y) < 1e-9 && t1.z > 0.3 && sk.bones[before + 1].head.nearlyEquals(Vec3(351, 1, 0), 1e-9),
+                        "Bone: dragging a tail's grip with blue locked moves only the tail, straight up");
+                doc.undo();
+                d.check(sk.bones[before + 1].tail.nearlyEquals(t0, 1e-9), "Bone: a move is one undo step");
+                const Vec3 mid = (sk.bones[before].head + sk.bones[before].tail) * 0.5;
+                d.click(d.screen(mid), Qt::ControlModifier);
+                d.check(!sk.bones[before].alive && sk.bones[before + 1].parent == kNone, "Bone: Ctrl+click removes a bone, its child let go");
+                doc.undo(), doc.undo(), doc.undo();
+            }
+            // The Bone tool: while a chain is being drawn, a click on a bone's point already there ends the chain and
+            // picks that point up (click, move, click puts it right)
+            {
+                vp->setStandardView(Vec3(0, 0, -1));
+                vp->camera().zoomExtents(Vec3(349, -2, 0), Vec3(356, 2, 0));
+                d.pump();
+                eng.resetMemory();
+                const size_t before = doc.state.skeleton.bones.size();
+                vp->setTool(ToolId::Bone);
+                auto* bt = dynamic_cast<BoneTool*>(vp->tool());
+                d.click(d.screen(Vec3(350, 0, 0)));
+                d.click(d.screen(Vec3(351, 0, 0)));   // (a bone; the chain goes on from its tail)
+                const Skeleton& sk = doc.state.skeleton;
+                d.click(d.screen(Vec3(350, 0, 0)));   // (its head: picked up, no new bone)
+                d.check(sk.bones.size() == before + 1, "Bone: a click on a bone's point during a chain makes no new bone");
+                d.click(d.screen(Vec3(350, -1, 0)));  // (where it goes)
+                d.check(bt && !bt->busy() && sk.bones[before].head.nearlyEquals(Vec3(350, -1, 0), 0.05),
+                        "Bone: ...it picks the point up, and the next click puts it there");
+                // with the Select tool in hand, a bone's point dragged moves it (the Bone tool takes over)
+                vp->setTool(ToolId::Select);
+                const Vec3 tail = sk.bones[before].tail;
+                d.drag(d.screen(tail), d.screen(tail + Vec3(0, 1, 0)));
+                d.check(vp->toolId() == ToolId::Bone && sk.bones[before].tail.nearlyEquals(tail + Vec3(0, 1, 0), 0.05),
+                        "Bone: with the Select tool, dragging a bone's point moves it");
+                vp->setTool(ToolId::Select);
+                doc.undo(), doc.undo(), doc.undo();
+            }
+            // Weight Paint: a column of rings, two bones up it; dragging over its top gives it to the upper bone (and
+            // takes it from the lower), Ctrl takes it off again; a stroke is one undo step; the heat map shows while painting
+            {
+                const ModelState saved = doc.state;   // (put back after)
+                Mesh& m = doc.state.mesh;
+                std::vector<std::vector<Id>> rings;
+                for (int k = 0; k <= 8; ++k) {
+                    std::vector<Id> r;
+                    for (const Vec3& c : {Vec3(-0.2, -0.2, 0), Vec3(0.2, -0.2, 0), Vec3(0.2, 0.2, 0), Vec3(-0.2, 0.2, 0)})
+                        r.push_back(m.addVertexRaw(Vec3(400, 0, 0) + c + Vec3(0, 0, 0.25 * k)));
+                    rings.push_back(r);
+                }
+                for (int k = 0; k < 8; ++k)
+                    for (int i = 0; i < 4; ++i)
+                        m.addFaceRaw({rings[k][i], rings[k][(i + 1) % 4], rings[k + 1][(i + 1) % 4], rings[k + 1][i]}, {});
+                m.touch();
+                Skeleton& sk = doc.state.skeleton;
+                Bone lo, hi;
+                lo.name = "lower", lo.head = Vec3(400, 0, 0), lo.tail = Vec3(400, 0, 1);
+                hi.name = "upper", hi.head = Vec3(400, 0, 1), hi.tail = Vec3(400, 0, 2);
+                const Id bl = sk.add(lo), bh = sk.add(hi);
+                sk.bones[bh].parent = bl;
+                sk.autoWeights(m);
+                doc.notifyChanged();
+                vp->setStandardView(Vec3(0, 1, 0));
+                vp->camera().zoomExtents(Vec3(399, -1, 0), Vec3(401, 1, 2));
+                d.pump();
+                auto weightOf = [&](Id v, Id b) {
+                    if (const VertexWeights* w = sk.weightsOf(v))
+                        for (int i = 0; i < 4; ++i)
+                            if (w->bone[i] == b) return w->weight[i];
+                    return 0.0f;
+                };
+                const Id probe = rings[3][0];   // (below the joint: the lower bone's at first)
+                const float before = weightOf(probe, bh);
+                const RenderStyle::FaceStyle styleBefore = doc.style.faceStyle;
+                vp->setTool(ToolId::WeightPaint);
+                vp->setActiveBone(bh);
+                d.pump();
+                d.check(doc.style.faceStyle == RenderStyle::BoneWeights, "Weight Paint: the heat map shows while it is used");
+                const size_t undoBefore = doc.undoStackSize();
+                const QPointF at = d.screen(m.vertices[probe].p);
+                d.drag(at, at + QPointF(4, 0));
+                const float after = weightOf(probe, bh);
+                d.check(after > before + 0.2f && std::fabs(weightOf(probe, bh) + weightOf(probe, bl) - 1) < 1e-3f,
+                        "Weight Paint: dragging gives the vertices to the bone (the other gives them up, the sum stays 1)");
+                d.check(doc.undoStackSize() == undoBefore + 1, "Weight Paint: a stroke is one undo step");
+                d.drag(at, at + QPointF(4, 0), Qt::ControlModifier);
+                d.check(weightOf(probe, bh) < after, "Weight Paint: Ctrl+drag takes it off");
+                vp->setTool(ToolId::Select);
+                d.check(doc.style.faceStyle == styleBefore, "Weight Paint: the style before it comes back after");
+                doc.undo(), doc.undo();
+                d.check(std::fabs(weightOf(probe, bh) - before) < 1e-6f, "Weight Paint: undone, the weights are as they were");
+                doc.state = saved;
+                doc.state.mesh.touch();
+                doc.notifyChanged();
+            }
+            // Four views: Top, Front, Left beside the 3D view; a tool chosen in one is chosen in all; back to one
+            {
+                QAction* four = nullptr;
+                for (QAction* a : w.findChildren<QAction*>())
+                    if (a->text().startsWith(QStringLiteral("&Four Views"))) four = a;
+                d.check(four != nullptr, "Four views: View > Four Views is there");
+                if (four) {
+                    four->setChecked(true);
+                    d.pump();
+                    const auto views = w.findChildren<Viewport*>();
+                    QStringList names;
+                    for (Viewport* v : views) names << v->viewName();
+                    d.check(views.size() == 4 && names.contains("Top") && names.contains("Front") && names.contains("Left"),
+                            "Four views: four of them, Top, Front and Left among them");
+                    vp->setTool(ToolId::Line);
+                    bool all = true;
+                    for (Viewport* v : views) all = all && v->toolId() == ToolId::Line;
+                    d.check(all, "Four views: a tool chosen in one is chosen in all");
+                    bool ortho = true;
+                    for (Viewport* v : views)
+                        if (!v->viewName().isEmpty()) ortho = ortho && !v->camera().perspective;
+                    d.check(ortho, "Four views: Top, Front and Left in parallel projection");
+                    four->setChecked(false);
+                    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+                    d.pump();
+                    d.check(w.findChildren<Viewport*>().size() == 1, "Four views: back to the one view");
+                    vp->setTool(ToolId::Select);
+                }
+            }
             // Switching tools keeps a curve being edited.
             vp->setStandardView(Vec3(0, 0, -1));
             vp->camera().zoomExtents(Vec3(349, -2, 0), Vec3(354, 2, 0));

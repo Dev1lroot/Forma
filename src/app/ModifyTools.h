@@ -2,6 +2,8 @@
 // Forma - selection and modification tools.
 #pragma once
 
+#include <tuple>
+
 #include "Tool.h"
 
 #include <QElapsedTimer>
@@ -163,6 +165,13 @@ protected:
     std::map<Id, Vec3> orig_;
     std::map<Id, Mat4> instOrig_; // selected component instances: their own transform only
     std::map<Id, std::pair<Vec3, Vec3>> objOrig_; // selected lights and cameras: position and target
+    // selected bones. At rest: every point moving (theirs, and other bones' joined to them), where it was. In Pose
+    // Mode: the bones posed (those without a selected bone above them), the pose before, and the matrices then
+    std::vector<std::tuple<Id, int, Vec3>> boneOrig_;
+    bool posingBones_ = false;
+    std::vector<Id> poseRoots_;
+    std::vector<Mat4> poseOrig_, poseXfOrig_;
+    void applyPose(const Mat4& m);
     std::vector<Id> affectedFaces_;
     Selection origSelection_;
     // Last finished copy (for array entry "3x" / "/3").

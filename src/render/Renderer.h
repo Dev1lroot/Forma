@@ -64,6 +64,8 @@ public:
     ~Renderer();
     bool initialize(QString* log = nullptr);
     void cleanup();
+    // the bone whose weights the Bone Weight Paint style shows (kNone: none)
+    void setHeatBone(Id b) { heatBone_ = b; }
     void render(const Document& doc, const Camera& cam, const Preview& preview, double dpr);
 
     // Forgets per-document GPU data, for rendering a different document next.
@@ -102,7 +104,7 @@ private:
     // definition, drawn once per instance).
     struct MeshGpu {
         unsigned vao = 0, vbo = 0;
-        uint64_t revision = 0, matRevision = 0;
+        uint64_t revision = 0, matRevision = 0, heatKey = 0;
         std::vector<Batch> batches;
         std::vector<std::vector<float>> faceTris; // per face: triangle positions (for overlays)
         Vec3 bmin, bmax; // bounding box of the mesh (its own coordinates)
@@ -116,7 +118,9 @@ private:
         std::vector<float> normal, profile, selected, hidden, faded, fadedProfile;
     };
 
-    void buildMesh(MeshGpu& g, const Mesh& m, const Document& doc);
+    void buildMesh(MeshGpu& g, const Mesh& m, const Document& doc, Id def = kNone);
+    uint64_t heatKey(const Document& doc, Id def) const;   // (what the bone weight heat map of a mesh depends on; 0: not shown)
+    Id heatBone_ = kNone;
     void freeMesh(MeshGpu& g);
     MeshGpu& meshGpu(const Document& doc, Id def); // kNone = top level
     void syncTextures(const Document& doc);

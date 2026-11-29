@@ -4,6 +4,7 @@
 #include "core/Physics.h"
 #include "core/Components.h"
 #include "core/Document.h"
+#include "core/Skeleton.h"
 #include "core/Effects.h"
 #include "core/Walker.h"
 #include "core/Mesh.h"
@@ -5283,6 +5284,53 @@ int main() {
             d.commitOp();
             CHECK_EQ(tJunctions(m), 0);
         }
+    });
+
+    test("humanoid preset: a whole body, hands of five fingers named as Spatia knows them, joined", [] {
+        Skeleton sk;
+        const int added = humanoid::addHumanoid(sk, Vec3(0, 0, 0), 1.75);
+        CHECK(added == 5 + 2 * (4 + 15 + 4));
+        for (bool left : {true, false})
+            for (int f = 0; f < 5; ++f)
+                for (int s = 0; s < 3; ++s) CHECK(sk.find(humanoid::fingerName(f, s, left)) != kNone);
+        CHECK(sk.find("thumb.01.L") != kNone && sk.find("little.03.R") != kNone && sk.find("toes.L") != kNone);
+        CHECK(sk.bones[sk.find("index.01.L")].parent == sk.find("hand.L"));
+        CHECK(sk.bones[sk.find("index.02.L")].parent == sk.find("index.01.L"));
+        // each bone starts where its parent ends (but the shoulders, legs and thumbs, which start beside it)
+        for (Id b = 0; b < (Id)sk.bones.size(); ++b) {
+            const Id p = sk.bones[b].parent;
+            const std::string n = sk.bones[b].name;
+            if (p == kNone || n.rfind("shoulder", 0) == 0 || n.rfind("upper_leg", 0) == 0 || n.rfind("thumb.01", 0) == 0 || n.rfind("index.01", 0) == 0 ||
+                n.rfind("middle.01", 0) == 0 || n.rfind("ring.01", 0) == 0 || n.rfind("little.01", 0) == 0)
+                continue;
+            CHECK(sk.bones[b].head.nearlyEquals(sk.bones[p].tail, 1e-9));
+        }
+        CHECK(std::fabs(sk.bones[sk.find("head")].tail.z - 1.75) < 1e-9);
+        CHECK(humanoid::addHumanoid(sk, Vec3(), 1.75) == 0);   // (again: nothing new)
+        // joined points: the elbow is the upper arm's tail and the lower arm's head
+        CHECK(sk.pointsAt(sk.bones[sk.find("lower_arm.L")].head).size() == 2);
+    });
+
+    test("pose mode: bones turn the weighted model, nothing of it lost at rest", [] {
+        Document d;
+        Mesh& m = d.state.mesh;
+        const Id v = m.addVertexRaw(Vec3(0, 0, 2));
+        Bone b;
+        b.name = "arm", b.head = Vec3(0, 0, 0), b.tail = Vec3(0, 0, 1);
+        const Id bone = d.state.skeleton.add(b);
+        d.state.skeleton.setWeight(v, bone, 1);
+        d.enterPose();
+        CHECK(d.posing());
+        // a quarter turn about the bone's own X: its tail (and the vertex) swing off the Z axis
+        std::vector<Mat4> turns(1, Mat4::rotation(Vec3(1, 0, 0), M_PI / 2));
+        d.setPoseTurns(turns);
+        const Vec3 p = d.state.mesh.vertices[v].p;
+        CHECK(std::fabs(p.z) < 1e-9 && std::fabs(std::fabs(p.y) - 2) < 1e-9);
+        CHECK(std::fabs(std::fabs(d.boneTail(bone).y) - 1) < 1e-9);
+        CHECK(d.state.skeleton.bones[bone].tail.nearlyEquals(Vec3(0, 0, 1), 1e-12));   // (the rest, kept)
+        d.beginOp("an edit");   // (an edit: back at rest first)
+        d.commitOp();
+        CHECK(!d.posing() && d.state.mesh.vertices[v].p.nearlyEquals(Vec3(0, 0, 2), 1e-12));
     });
 
     return g_failed ? 1 : 0;

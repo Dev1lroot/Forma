@@ -1159,5 +1159,81 @@ on("trigger", function (arg) {
         std::printf("%s 3D printing imports read back what was exported\n", allOk ? "[ ok ]" : "[FAIL]");
     }
 
+    {
+        // Bones: saved and read back (names, parents, bindings to parts, weights); posing turns what is bound.
+        bool allOk = true;
+        auto check = [&](bool c, const char* what) {
+            if (!c) allOk = false, std::printf("  FAIL bones: %s\n", what);
+            CHECK(c);
+        };
+        ModelState st;
+        st.mesh.addVertexRaw(Vec3(0, 0, 0));      // a dead vertex first: the file numbers the living
+        st.mesh.vertices[0].alive = false;
+        const Id va = st.mesh.addVertexRaw(Vec3(0, 0, 1));
+        const Id vb = st.mesh.addVertexRaw(Vec3(1, 0, 1));
+        const Id vc = st.mesh.addVertexRaw(Vec3(0, 1, 1));
+        st.mesh.addFaceRaw({va, vb, vc}, {});
+        ComponentDef hand;
+        hand.name = "hand.R";
+        hand.mesh.addFaceRaw({hand.mesh.addVertexRaw(Vec3(0, 0, 0)), hand.mesh.addVertexRaw(Vec3(0.1, 0, 0)),
+                              hand.mesh.addVertexRaw(Vec3(0, 0.1, 0))}, {});
+        st.defs.push_back(hand);
+        Instance in;
+        in.def = 0;
+        in.xf = Mat4::translation(Vec3(0.3, 0, 1.2));
+        st.instances.push_back(in);
+        Bone root;
+        root.name = "chest";
+        root.head = Vec3(0, 0, 1.0);
+        root.tail = Vec3(0, 0, 1.4);
+        const Id chest = st.skeleton.add(root);
+        Bone h;
+        h.name = "hand.R";
+        h.parent = chest;
+        h.head = Vec3(0.3, 0, 1.2);
+        h.tail = Vec3(0.3, 0.1, 1.2);
+        h.roll = 0.25;
+        h.physics = true, h.stiffness = 0.6, h.gravity = -0.2;
+        const Id hb = st.skeleton.add(h);
+        check(st.skeleton.add(h) != hb && st.skeleton.find("hand.R.2") != kNone, "a second bone of the same name renamed");
+        st.skeleton.remove(st.skeleton.find("hand.R.2"));
+        st.skeleton.bind(0, hb);
+        st.skeleton.setWeight(vb, chest, 0.5f);
+        st.skeleton.setWeight(vb, hb, 0.5f);
+        ModelState back;
+        check(modelFromJson(modelToJson(st), back), "reads back");
+        const Skeleton& sk = back.skeleton;
+        check(sk.bones.size() == 2 && sk.find("chest") == 0 && sk.find("hand.R") == 1, "the living bones, in order");
+        check(sk.bones.size() == 2 && sk.bones[1].parent == 0 && std::fabs(sk.bones[1].roll - 0.25) < 1e-9, "parent and roll");
+        check(sk.boneOf(0) == 1, "the part bound to its bone");
+        check(sk.bones.size() == 2 && sk.bones[1].physics && std::fabs(sk.bones[1].stiffness - 0.6) < 1e-9 &&
+                  std::fabs(sk.bones[1].gravity + 0.2) < 1e-9 && !sk.bones[0].physics,
+              "how a bone swings");
+        const VertexWeights* w = sk.weightsOf(1); // (vb is the file's second vertex: the dead one is left out)
+        check(w && std::fabs(w->weight[0] - 0.5f) < 1e-6 && std::fabs(w->weight[1] - 0.5f) < 1e-6, "weights, still halves");
+        // posing: the hand bone turned a quarter about its own X moves its tail but not its head
+        std::vector<BonePose> pose(2);
+        pose[1].axis = Vec3(1, 0, 0);
+        pose[1].angle = M_PI / 2;
+        const std::vector<Mat4> m = sk.posed(pose);
+        check(m[0].transformPoint(Vec3(0.5, 0.5, 0.5)).nearlyEquals(Vec3(0.5, 0.5, 0.5), 1e-9), "a bone left at rest moves nothing");
+        check(m[1].transformPoint(sk.bones[1].head).nearlyEquals(sk.bones[1].head, 1e-9), "a bone turns about its head");
+        check(!m[1].transformPoint(sk.bones[1].tail).nearlyEquals(sk.bones[1].tail, 1e-3), "and its tail goes round");
+        // the parent turned: the child follows
+        std::vector<BonePose> pose2(2);
+        pose2[0].axis = Vec3(0, 1, 0); // (the bone's own Y: along it, here the model's Z)
+        pose2[0].angle = M_PI;
+        const std::vector<Mat4> m2 = sk.posed(pose2);
+        check(m2[1].transformPoint(sk.bones[1].head).nearlyEquals(Vec3(-0.3, 0, 1.2), 1e-9), "a child follows its parent's turn");
+        // Spatia's default avatar (samples/avatar_default.forma, written by Spatia): its head and hands on their bones
+        QFile f(QStringLiteral(FORMA_SOURCE_DIR "/samples/avatar_default.forma"));
+        ModelState av;
+        check(f.open(QIODevice::ReadOnly) && modelFromJson(f.readAll(), av), "Spatia's default avatar opens");
+        check(av.skeleton.find(humanoid::kHead) != kNone && av.skeleton.find(humanoid::kHandL) != kNone &&
+                  av.skeleton.find(humanoid::kHandR) != kNone && av.skeleton.bindings.size() == 3,
+              "its head and hands bound to their bones");
+        std::printf("%s bones\n", allOk ? "[ ok ]" : "[FAIL]");
+    }
+
     return g_failed ? 1 : 0;
 }

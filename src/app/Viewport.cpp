@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Viewport.h"
+#include "BoneTool.h"
+#include "WeightTool.h"
 
 #include "BendTool.h"
 #include "CameraTools.h"
@@ -71,6 +73,8 @@ void Viewport::setTool(ToolId id) {
     case ToolId::Polygon: tool_ = std::make_unique<CircleTool>(this, true); break;
     case ToolId::Arc: tool_ = std::make_unique<ArcTool>(this); break;
     case ToolId::Curve3D: tool_ = std::make_unique<Curve3DTool>(this); break;
+    case ToolId::Bone: tool_ = std::make_unique<BoneTool>(this); break;
+    case ToolId::WeightPaint: tool_ = std::make_unique<WeightTool>(this); break;
     case ToolId::PushPull: tool_ = std::make_unique<PushPullTool>(this); break;
     case ToolId::Move: tool_ = std::make_unique<MoveTool>(this); break;
     case ToolId::Rotate: tool_ = std::make_unique<RotateTool>(this); break;
@@ -212,6 +216,20 @@ void Viewport::paintGL() {
         pv.hideFaceSelection = tmp.hideFaceSelection;
     }
     if (dropHoverFace_ >= 0) pv.highlightFaces.insert(dropHoverFace_);
+    if (showBones_) {   // each bone: head to tail, with a joint at its head and a thin line up to its parent's tail
+        const Skeleton& sk = doc_->state.skeleton;
+        for (Id b = 0; b < (Id)sk.bones.size(); ++b) {   // (as shown: posed in Pose Mode)
+            const Bone& bn = sk.bones[b];
+            if (!bn.alive) continue;
+            const bool selected = doc_->selection.bones.count(b) > 0, hot = b == activeBone_ || selected;
+            const Color c = selected ? Color::rgb8(255, 120, 0) : hot ? Color::rgb8(255, 160, 0) : doc_->posing() ? Color::rgb8(70, 200, 110) : Color::rgb8(40, 170, 240);
+            const Vec3 h = doc_->boneHead(b), t = doc_->boneTail(b);
+            pv.line(h, t, c, hot ? 4.5f : 2.5f);
+            pv.markers.push_back({h, Preview::MarkerKind::Endpoint});
+            if (bn.parent >= 0 && bn.parent < (Id)sk.bones.size() && sk.bones[bn.parent].alive)
+                pv.line(doc_->boneTail(bn.parent), h, Color::rgb8(40, 170, 240), 1.0f, Dash::Dotted);
+        }
+    }
     if (dragPrefab_ && dragPrefabHit_ && !dragPrefab_->defs.empty()) {
         // The box the prefab would take up, standing where it would land.
         Vec3 mn, mx;
@@ -225,6 +243,7 @@ void Viewport::paintGL() {
             for (const auto& ed : E) pv.line(k[ed[0]], k[ed[1]], Color::rgb8(0, 110, 230), 1.5f);
         }
     }
+    renderer_.setHeatBone(activeBone_);
     if (glOk_) renderer_.render(*doc_, camera_, pv, devicePixelRatioF());
 
     QPainter p(this);
@@ -238,6 +257,51 @@ void Viewport::paintGL() {
     }
     paintOverlay(p, pv);
     if (tool_) tool_->paintOverlay(p);
+    if (doc_->posing()) {   // (Pose Mode: said in the view, so the model bent isn't taken for the model)
+        QFont f = p.font();
+        f.setBold(true);
+        p.setFont(f);
+        const QString t = QStringLiteral("POSE MODE: select bones and turn them with Rotate (Move for the hips)");
+        const QRect r(width() / 2 - p.fontMetrics().horizontalAdvance(t) / 2 - 10, height() - p.fontMetrics().height() - 18,
+                      p.fontMetrics().horizontalAdvance(t) + 20, p.fontMetrics().height() + 8);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(40, 150, 80, 200));
+        p.drawRoundedRect(r, 5, 5);
+        p.setPen(Qt::white);
+        p.drawText(r, Qt::AlignCenter, t);
+    }
+    if (!viewName_.isEmpty() || hasFocus()) {   // (its name; a thin frame round the view being worked in)
+        if (!viewName_.isEmpty()) {
+            QFont f = p.font();
+            f.setBold(true);
+            p.setFont(f);
+            const QRect r(8, 6, p.fontMetrics().horizontalAdvance(viewName_) + 14, p.fontMetrics().height() + 6);
+            p.setPen(Qt::NoPen);
+            p.setBrush(QColor(0, 0, 0, 110));
+            p.drawRoundedRect(r, 4, 4);
+            p.setPen(Qt::white);
+            p.drawText(r, Qt::AlignCenter, viewName_);
+        }
+        if (hasFocus() && parentWidget() && parentWidget()->findChildren<Viewport*>().size() > 1) {
+            p.setPen(QPen(QColor(40, 150, 240), 2));
+            p.setBrush(Qt::NoBrush);
+            p.drawRect(rect().adjusted(1, 1, -1, -1));
+        }
+    }
+    emit painted();
+}
+
+void Viewport::focusInEvent(QFocusEvent* e) {
+    QOpenGLWidget::focusInEvent(e);
+    emit activated();
+    update();
+}
+
+void Viewport::setFixedView(const QString& name, const Vec3& dir) {
+    viewName_ = name;
+    lockOrbit_ = !name.isEmpty();
+    if (lockOrbit_) setPerspective(false), setStandardView(dir);
+    update();
 }
 
 void Viewport::paintOverlay(QPainter& p, const Preview& pv) {
@@ -339,7 +403,7 @@ void Viewport::mousePressEvent(QMouseEvent* e) {
     doc_->mesh().viewHint = camera_.eye;
     doc_->mesh().groundFacesDown = false;
     if (e->button() == Qt::MiddleButton) {
-        nav_ = (e->modifiers() & Qt::ShiftModifier) ? Nav::Pan : Nav::Orbit;
+        nav_ = (e->modifiers() & Qt::ShiftModifier) || lockOrbit_ ? Nav::Pan : Nav::Orbit;
         navLast_ = e->position();
         navGrab_ = focusPointAt(*inference_, camera_, e->position().x(), e->position().y());
         navPivot_ = orbitPivotAt(e->position().x(), e->position().y());
@@ -348,6 +412,30 @@ void Viewport::mousePressEvent(QMouseEvent* e) {
         return;
     }
     if (e->button() == Qt::RightButton) return;
+    // a bone's point (head or tail) clicked with the Select tool: the Bone tool takes over and picks it up (its
+    // points can always be moved after, whichever tool is in hand)
+    // With the Select tool: a bone clicked is selected (Shift adds or takes it away), for Move and Rotate; at rest, a
+    // bone's point clicked is picked up to be put right (the Bone tool takes over)
+    if (tool_ && tool_->id() == ToolId::Select && showBones_ && e->button() == Qt::LeftButton && !(e->modifiers() & Qt::ControlModifier)) {
+        BoneTool probe(this);
+        const BoneTool::Part part = probe.partAt(e->position().x(), e->position().y());
+        if (part.bone != kNone && part.part != 2 && !doc_->posing()) {
+            setTool(ToolId::Bone);
+        } else if (part.bone != kNone) {
+            Selection& sel = doc_->selection;
+            if (e->modifiers() & Qt::ShiftModifier) {
+                if (!sel.bones.erase(part.bone)) sel.bones.insert(part.bone);
+            } else {
+                sel.clear();
+                sel.bones.insert(part.bone);
+            }
+            setActiveBone(part.bone);
+            emit boneChosen(part.bone);
+            doc_->notifySelection();
+            update();
+            return;
+        }
+    }
     if (tool_) tool_->mousePress(toEvent(e));
     update();
 }

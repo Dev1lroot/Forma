@@ -8,7 +8,7 @@ itself). The second half is the in-depth [reference](#reference).
 [Components and hierarchy](#components-and-hierarchy) · [Solid Tools](#solid-tools) ·
 [Effects](#effects) · [Terraform](#terraform) · [Materials](#materials) ·
 [Lights, cameras and cinematic lighting](#lights-cameras-and-cinematic-lighting) ·
-[Animator](#animator) ([tutorial](ANIMATION.md)) · [Entities, scripts and physics](#entities-scripts-and-physics) ·
+[Animator](#animator) ([tutorial](ANIMATION.md)) · [Bones](#bones) · [Entities, scripts and physics](#entities-scripts-and-physics) ·
 [Game Mode](#game-mode) · [Files and 3D printing](#files-and-3d-printing) ·
 [Settings](#settings) · [Keyboard](#keyboard) · [Reference](#reference)
 
@@ -296,6 +296,91 @@ tweens, eye and lock per layer, frame rate, length, play and loop. Saved with th
 
 **Step by step: [ANIMATION.md](ANIMATION.md)** (a door that opens and a lamp that
 comes on).
+
+## Bones
+![Bones](docs/media/bones.png)
+
+A skeleton for the model (Window → Bones). A bone runs from its head, where it turns, to
+its tail, and can hang from a parent. What a bone moves:
+- **parts**: select components and press **Bind Selection**. They follow the bone whole,
+  which suits hands, a head or a held prop;
+- **loose geometry**: **Auto Weights** gives each vertex to its nearest bone. A vertex
+  can follow up to four bones by weight.
+
+The **Bone tool** (J; the Rigging toolbar, Draw → Rigging) works like the 3D Curve's anchors:
+- **Making bones.** Click a bone's head, then its tail (or type its length); each click after it adds the next bone
+  of the chain, hanging from the one before. Esc, Enter, a double-click, or a click on a bone's point ends the chain.
+- **Moving them, any time after.** Click a bone's point (its head or tail) and it is picked up: move, click where it
+  goes (or drag it there). Its body moves the whole bone. The inference, the axis locks and typed `<x,y,z>` work as
+  for any point. A click on a point while a chain is being drawn ends the chain and picks that point up.
+- **Shortcuts.** Shift+click a tail starts a child bone from it; Ctrl+click a bone removes it.
+
+**Bones stay joined.** Moving a bone's point, by any tool, moves every bone point at that spot with it, so a chain
+never comes apart at its joints.
+
+**Bones with Select, Move and Rotate.** With the Select tool:
+- click a bone to select it (Shift adds or takes one away);
+- click a bone's point to pick it up and put it right (the Bone tool takes over).
+
+Move and Rotate then work on the selected bones as on any selection, joints and all.
+
+### Pose Mode
+**Pose Mode** (Ctrl+Shift+P; the Rigging toolbar, Draw → Rigging) bends the model by its bones:
+- **Posing.** Select a bone and turn it with **Rotate**; its children follow. **Move** carries the root bone (the
+  hips) and everything with it.
+- **What bends.** Parts bound to bones move whole, and painted vertices blend between their bones.
+- **Rest Pose** puts every bone back.
+- **The model at rest is never lost.** The pose isn't saved or undone. Turning Pose Mode off, any edit, undo, or
+  saving puts the model back at rest first.
+
+### Weights: the Weight Paint tool and the Bone Weight Paint style
+![Four views, weights](docs/media/rig.png)
+
+**Bone Weight Paint** (a face style beside Monochrome and X-ray, also on the Rigging toolbar) shows the picked bone's
+pull as a heat map: blue where it moves nothing, through green and yellow, to red where it moves all of it. A
+component bound to the bone shows red as a whole.
+
+The **Weight Paint tool** (K, on the Rigging toolbar beside the Bone tool) paints it. It turns the heat map on while
+it is used and puts the style back after.
+- **Painting.** Pick a bone (Window → Bones, the Bone tool, or Alt+click the model for the bone that pulls a vertex
+  most), then drag over the model: its vertices go to that bone. **Ctrl+drag** takes them off; **Shift+drag** smooths.
+- **Weights add up to 1.** What one bone gets, a vertex's other bones give up in proportion. A vertex pulled by this
+  bone alone stays fully on it until another bone takes some.
+- **The brush.** `[` and `]`, or Ctrl+wheel, size it; type `60px`, a strength like `0.3`, or both (`60px, 0.3`). It
+  paints what faces the view (in X-ray, what is behind too). Each stroke is one undo step.
+
+## Views
+
+**View → Four Views** (Alt+4) splits the window in four:
+- **Top**, **Front** and **Left**, in parallel projection, each named in its corner. The middle button pans them;
+  they keep looking their way.
+- **The 3D view**, at the bottom right.
+
+**View → New View Window** (Alt+N) opens another 3D view in a window of its own, which can be docked anywhere.
+
+How the views work together:
+- **One tool for all.** Choosing a tool chooses it in every view, so you can draw in Top and check in 3D.
+- **The active view.** Clicking a view makes it the one the menus (Zoom Extents, the standard views, Perspective)
+  and the Measurements box act on; it is framed in blue.
+- **Shared state.** Every view shows the same model, style and picked bone.
+
+**Swings** in the panel makes a bone passive (a tail, ears, hair): in Spatia it swings after its parent, with the
+stiffness, damping and gravity set here.
+
+**Add Bone** puts one up through the selection, or carries on from the picked bone's
+tail. Name it, parent it, and type its head, tail and roll. **Try pose** turns the
+picked bone while you drag, then springs back. Bones are drawn over the model, the
+picked one in orange, and saved with it (`"skeleton"` in the .forma file).
+
+**Avatar Bones** sets up a whole humanoid for [Spatia](../Spatia), sized to the model, in a T-pose facing +Y:
+- `hips`, `spine`, `chest`, `neck`, `head`;
+- each side's `shoulder`, `upper_arm`, `lower_arm`, `hand`, `upper_leg`, `lower_leg`, `foot`, `toes` (`.L` / `.R`);
+- five fingers on each hand, three segments each: `thumb.01.L` … `thumb.03.L`, `index`, `middle`, `ring`, `little`.
+
+Components named head, hand.L and hand.R are bound to their bones. In
+Spatia the headset and controllers (or the desktop's stand-ins) drive those three bones,
+and the other bones hang from them. Other bone names Spatia knows are in
+`src/core/Skeleton.h`. Spatia's default avatar is `samples/avatar_default.forma`.
 
 ## Entities, scripts and physics
 

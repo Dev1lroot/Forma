@@ -6,6 +6,8 @@
 #include "SelfTest.h"
 
 #include "Animator.h"
+#include "BonesPanel.h"
+#include <QTreeWidget>
 #include "MainWindow.h"
 #include "Viewport.h"
 #include "core/GearNotch.h"
@@ -29,6 +31,7 @@
 #include <QDockWidget>
 #include <QElapsedTimer>
 #include <QImage>
+#include <QPainter>
 #include <QThread>
 
 #include <cstdio>
@@ -521,6 +524,71 @@ int runScreenshots(MainWindow& w, const QString& dirPath) {
     Document& doc = vp->doc();
     w.resize(1500, 920);
     pump(300);
+    // GS_SHOTS=bones: only the Bones panel's picture (Spatia's default avatar, its hand picked)
+    if (qEnvironmentVariable("GS_SHOTS") == QLatin1String("bones")) {
+        if (!w.openFile(QStringLiteral(FORMA_SOURCE_DIR "/samples/avatar_default.forma"))) return 1;
+        if (auto* dk = w.findChild<QDockWidget*>(QStringLiteral("BonesPanel"))) dk->show(), dk->raise();
+        pump(100);
+        if (auto* bones = w.findChild<BonesPanel*>())
+            if (auto* tree = bones->findChild<QTreeWidget*>())
+                for (QTreeWidgetItemIterator it(tree); *it; ++it)
+                    if ((*it)->text(0) == QLatin1String("hand.R")) tree->setCurrentItem(*it);
+        vp->setStandardView(Vec3(-0.7, -1, 0.45).normalized());
+        vp->zoomExtents();
+        pump(400);
+        save(w.grab().toImage(), dir.filePath(QStringLiteral("bones.png")));
+        doc.modified = false;
+        return 0;
+    }
+    // GS_SHOTS=rig: the four views, a column with two bones, its upper bone's weights as a heat map, Weight Paint in hand
+    if (qEnvironmentVariable("GS_SHOTS") == QLatin1String("rig")) {
+        doc.reset();
+        Mesh& m = doc.state.mesh;
+        std::vector<std::vector<Id>> rings;
+        for (int k = 0; k <= 12; ++k) {
+            std::vector<Id> r;
+            for (int i = 0; i < 12; ++i) {
+                const double a = 2 * kPi * i / 12;
+                r.push_back(m.addVertexRaw(Vec3(0.25 * std::cos(a), 0.25 * std::sin(a), 0.2 * k)));
+            }
+            rings.push_back(r);
+        }
+        for (int k = 0; k < 12; ++k)
+            for (int i = 0; i < 12; ++i) m.addFaceRaw({rings[k][i], rings[k][(i + 1) % 12], rings[k + 1][(i + 1) % 12], rings[k + 1][i]}, {});
+        m.touch();
+        Skeleton& sk = doc.state.skeleton;
+        Bone lo, hi;
+        lo.name = "upper_arm", lo.head = Vec3(0, 0, 0), lo.tail = Vec3(0, 0, 1.2);
+        hi.name = "forearm", hi.head = Vec3(0, 0, 1.2), hi.tail = Vec3(0, 0, 2.4);
+        const Id bl = sk.add(lo), bh = sk.add(hi);
+        sk.bones[bh].parent = bl;
+        for (int k = 0; k <= 12; ++k) {   // (a soft joint: the forearm's share rising through the elbow)
+            const double t = std::clamp((0.2 * k - 0.8) / 0.8, 0.0, 1.0), wv = t * t * (3 - 2 * t);
+            for (Id v : rings[k]) sk.setWeight(v, bl, 1), sk.setWeight(v, bh, float(wv));
+        }
+        doc.notifyChanged();
+        for (QAction* a : w.findChildren<QAction*>())
+            if (a->text().startsWith(QStringLiteral("&Four Views"))) a->setChecked(true);
+        pump(200);
+        vp->setTool(ToolId::WeightPaint);
+        for (Viewport* v : w.findChildren<Viewport*>()) v->setActiveBone(bh), v->zoomExtents();
+        vp->setStandardView(Vec3(-0.7, -1, -0.45).normalized());
+        vp->zoomExtents();
+        pump(500);
+        // (the window's picture, each view's own laid over it: a window grab leaves out what is painted over the 3D)
+        QImage img = w.grab().toImage();
+        {
+            QPainter pt(&img);
+            const double k = img.width() / double(std::max(1, w.width()));
+            for (Viewport* v : w.findChildren<Viewport*>()) {
+                const QPoint at = v->mapTo(&w, QPoint(0, 0));
+                pt.drawImage(QRectF(at.x() * k, at.y() * k, v->width() * k, v->height() * k), v->grabFramebuffer());
+            }
+        }
+        save(img, dir.filePath(QStringLiteral("rig.png")));
+        doc.modified = false;
+        return 0;
+    }
     // GS_SHOTS=gears: only the pictures of GEARS.md.
     if (qEnvironmentVariable("GS_SHOTS") == QLatin1String("gears")) {
         gearShots(vp, doc, dir);

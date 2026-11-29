@@ -10,6 +10,7 @@
 
 #include <QOpenGLWidget>
 #include <QPointF>
+#include <cstdio>
 
 #include <memory>
 
@@ -47,6 +48,21 @@ public:
     Vec3 orbitPivotAt(double x, double y);
     void cancelTool();
     bool renderOk() const { return glOk_; }
+    // Bones (Skeleton.h) drawn over the model, the one picked in the Bones panel highlighted.
+    void setShowBones(bool on) { showBones_ = on; update(); }
+    bool showBones() const { return showBones_; }
+    void setActiveBone(Id b) {
+        if (activeBone_ == b) return;
+        activeBone_ = b;
+        update();
+        refreshToolStatus();   // (a tool that says which bone it works on says it again)
+        emit activeBoneChanged(b);
+    }
+    // a view of its own name ("Top", "Front", "Left"): its name shown in its corner; parallel, and the middle
+    // button pans it rather than orbits (it keeps looking the way it was set)
+    void setFixedView(const QString& name, const Vec3& dir);
+    QString viewName() const { return viewName_; }
+    Id activeBone() const { return activeBone_; }
     QString glError() const { return glError_; }
     // Applies an image file as texture to the face under (x, y). Returns true if applied.
     bool dropImage(const QString& path, double x, double y, bool tile);
@@ -70,7 +86,11 @@ public:
     static const char* prefabMime() { return "application/x-forma-prefab"; }
 
 signals:
+    void activated();                     // (clicked or focused: the view the menus act on)
+    void painted();                       // (drawn again: the other views follow)
+    void activeBoneChanged(forma::Id bone);
     void statusText(const QString& text);
+    void boneChosen(Id bone);   // (the Bone tool picked one: the Bones panel follows)
     void vcbChanged(const QString& label, const QString& value);
     void toolChanged(forma::ToolId id);
     void materialPicked();
@@ -97,6 +117,7 @@ protected:
     void dropEvent(QDropEvent* e) override;
     void dragLeaveEvent(QDragLeaveEvent* e) override;
     void leaveEvent(QEvent* e) override;
+    void focusInEvent(QFocusEvent* e) override;
 
 private:
     MouseEvent toEvent(QMouseEvent* e) const;
@@ -108,6 +129,10 @@ private:
     Renderer renderer_;
     std::unique_ptr<InferenceEngine> inference_;
     std::unique_ptr<Tool> tool_;
+    bool showBones_ = true;
+    QString viewName_;
+    bool lockOrbit_ = false;
+    Id activeBone_ = kNone;
     bool glOk_ = false;
     QString glError_;
 

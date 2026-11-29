@@ -36,6 +36,7 @@ add_library(forma_core SHARED
   src/core/Components.h src/core/Components.cpp
   src/core/Animation.h src/core/Animation.cpp
   src/core/Timeline.h src/core/Timeline.cpp
+  src/core/Skeleton.h src/core/Skeleton.cpp
   src/core/Physics.h src/core/Physics.cpp
   src/core/Terrain.h src/core/Terrain.cpp
   src/core/Solids.h src/core/Solids.cpp
@@ -92,6 +93,9 @@ add_executable(forma
   src/app/PartDialogs.h src/app/PartDialogs.cpp
   src/app/SceneTools.h src/app/SceneTools.cpp
   src/app/Hierarchy.h src/app/Hierarchy.cpp
+  src/app/BonesPanel.h src/app/BonesPanel.cpp
+  src/app/BoneTool.h src/app/BoneTool.cpp
+  src/app/WeightTool.h src/app/WeightTool.cpp
   src/app/EntityProperties.h src/app/EntityProperties.cpp
   src/app/MaterialEditor.h src/app/MaterialEditor.cpp
   src/app/Browsers.h src/app/Browsers.cpp
@@ -181,6 +185,7 @@ if(FORMA_BUILD_TESTS)
 
   add_executable(forma_io_tests tests/test_io.cpp)
   target_link_libraries(forma_io_tests PRIVATE forma_io)
+  target_compile_definitions(forma_io_tests PRIVATE FORMA_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
   add_test(NAME io COMMAND forma_io_tests)
 
   add_executable(forma_valve_tests tests/test_valve.cpp)

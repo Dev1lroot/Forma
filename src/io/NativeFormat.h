@@ -27,6 +27,11 @@
 //   "objects":  [ { "kind": "point"|"spot"|"directional"|"camera", "name", "pos", "target",
 //                   "enabled", "color", "intensity", "range", "coneAngle", "softness",
 //                   "fov", "perspective" } ],
+//   "skeleton": { "bones": [ { "name", "parent": index, "head": [x,y,z], "tail": [x,y,z], "roll": radians,
+//                              "physics": { "on", "stiffness", "damping", "gravity" } (a passive bone: it swings) } ],
+//                 "bindings": [ { "instance": index, "bone": index } ]   (a part that follows a bone rigidly),
+//                 "weights":  [ { "v": loose vertex index, "bones": [up to 4], "weights": [summing to 1] } ] },
+//                 see core/Skeleton.h; Spatia avatars use its humanoid bone names
 //   "view":     { application specific (camera, style; a prefab keeps its "thumbnail" here) }
 // }
 #pragma once

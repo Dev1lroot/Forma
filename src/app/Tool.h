@@ -25,7 +25,7 @@ enum class ToolId {
     SolidUnion, SolidIntersect, SolidSubtract, SolidTrim, SolidSplit,
     PlaceCharacter, Bend, TexturePosition,
     PlacePointLight, PlaceSpotLight, PlaceDirectionalLight, PlaceCamera,
-    SolidKnife, Curve3D
+    SolidKnife, Curve3D, Bone, WeightPaint
 };
 
 struct MouseEvent {

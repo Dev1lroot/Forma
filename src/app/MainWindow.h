@@ -15,6 +15,7 @@
 #include <memory>
 #include <optional>
 
+class QGridLayout;
 class QAction;
 class QActionGroup;
 class QLabel;
@@ -176,7 +177,22 @@ private:
     void applyViewState(const QJsonObject& o);
 
     Document doc_;
-    Viewport* viewport_ = nullptr;
+    Viewport* viewport_ = nullptr;        // the view being worked in (the menus, the tools' box act on it)
+    // the views: the main one (3D), with Top, Front and Left beside it when split in four, and any opened in windows
+    Viewport* mainView_ = nullptr;
+    QWidget* viewArea_ = nullptr;
+    QGridLayout* viewGrid_ = nullptr;
+    std::vector<Viewport*> views_;
+    std::vector<Viewport*> fourViews_;    // (Top, Front, Left: while split)
+    bool syncingViews_ = false;
+    qint64 othersPaintedAt_ = 0;
+    void wireView(Viewport* v);           // its signals to the window (every view's alike)
+    void setFourViews(bool on);
+    Viewport* newViewWindow();            // a 3D view in a window of its own
+    void dropView(Viewport* v);
+    QAction* fourViewsAct_ = nullptr;
+    QAction* poseModeAct_ = nullptr;
+    QAction* restPoseAct_ = nullptr;
     EntityInfoPanel* entityInfo_ = nullptr;
     MaterialsPanel* materials_ = nullptr;
     StylesPanel* styles_ = nullptr;
@@ -186,6 +202,8 @@ private:
     ScenePanel* scene_ = nullptr;
     EntityProperties* entityProps_ = nullptr;
     HierarchyPanel* hierarchy_ = nullptr;
+    class BonesPanel* bones_ = nullptr;
+    QDockWidget* bonesDock_ = nullptr;
     QDockWidget* hierarchyDock_ = nullptr;
     QAction* sceneAct_ = nullptr;      // Scene toolbar: shows the Properties panel
     PropertiesPanel* properties_ = nullptr;
