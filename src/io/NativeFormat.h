@@ -53,6 +53,27 @@ QJsonObject styleToJson(const RenderStyle& s);
 void styleFromJson(const QJsonObject& o, RenderStyle& s);
 
 QByteArray modelToJson(const ModelState& state, const QJsonObject& view = {});
+// Format 2 (what saveNative writes): a zip, model.json (the JSON above, version 2) and the files it names beside it:
+// textures/ (each picture once), shaders/ (custom GLSL), lightmaps/ (baked shadows). A .forma is whole by itself.
+// loadNative reads both (a zip, or the plain JSON of version 1).
+QByteArray modelToPackage(const ModelState& state, const QJsonObject& view = {});
+bool modelFromPackage(const QByteArray& zip, ModelState& state, QJsonObject* view = nullptr, QString* error = nullptr);
+bool isPackage(const QByteArray& bytes);   // (a zip: a .scena, or a .forma of version 2)
+
+// The formats as FORMATS.md (the ecosystem's root) declares them:
+//   .scena    a zip: scene.json, body.forma, skeleton.spina, materials/*.materia, lightmaps/ (what saveNative writes)
+//   .forma    a body: the shape alone (version 3); versions 1 (everything, plain JSON) and 2 (a zip) still read
+//   .materia  a material: a zip, material.json and its pictures and shader
+//   .spina    bones: the skeletons and their weights, for the same body
+QByteArray modelToScena(const ModelState& state, const QJsonObject& view = {});
+bool scenaToJson(const QByteArray& zip, QByteArray& json, QString* error = nullptr);   // (put back together: the one model's JSON)
+bool isScena(const QByteArray& bytes);
+bool modelFromBytes(const QByteArray& bytes, ModelState& state, QJsonObject* view = nullptr, QString* error = nullptr);   // (any of them)
+QByteArray modelToBody(const ModelState& state);
+QByteArray materialToMateria(const Material& m);
+bool materialFromMateria(const QByteArray& zip, Material& out, QString* error = nullptr);
+QByteArray modelToSpina(const ModelState& state);
+bool spinaIntoModel(const QByteArray& spinaJson, ModelState& state, QString* error = nullptr);   // (its bones on the model)
 bool modelFromJson(const QByteArray& json, ModelState& state, QJsonObject* view = nullptr, QString* error = nullptr);
 
 // One material as JSON (also the content of a library .fmat file).

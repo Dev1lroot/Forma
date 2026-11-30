@@ -66,7 +66,7 @@ public:
     void chooseRow(int row);
     void showLibrary(int index);
     // The categories of the Select page.
-    enum Library { InModel, Architectural, Colors, Textures };
+    enum Library { InModel, Architectural, Nature, Colors, Textures };
 
     const std::vector<Material>& colorLibrary() const { return colorLib_; }
     const std::vector<Material>& textureLibrary() const { return textureLib_; }

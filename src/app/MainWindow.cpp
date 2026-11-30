@@ -55,6 +55,8 @@
 #include <QDialogButtonBox>
 #include <QElapsedTimer>
 #include <QDockWidget>
+#include "DockTitle.h"
+#include "BakeDialog.h"
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -70,6 +72,7 @@
 #include <QProcess>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QSaveFile>
 #include <QSettings>
 #include <QUrl>
 #include <QDesktopServices>
@@ -95,7 +98,7 @@ Vec3 vec(const QJsonValue& j, const Vec3& def) {
     return a.size() == 3 ? Vec3(a[0].toDouble(), a[1].toDouble(), a[2].toDouble()) : def;
 }
 
-const char* kFileFilter = "Forma Model (*.forma)";
+const char* kFileFilter = "Forma Scene (*.scena)";
 
 } // namespace
 
@@ -271,6 +274,8 @@ void MainWindow::buildActions() {
     toolAction(ToolId::PlaceSpotLight, QStringLiteral("Spot Light"), QString());
     toolAction(ToolId::PlaceDirectionalLight, QStringLiteral("Directional Light"), QString());
     toolAction(ToolId::PlaceCamera, QStringLiteral("Place Camera"), QString());
+    toolAction(ToolId::PlaceSpawn, QStringLiteral("Spawn Point"), QString());
+    toolActions_[ToolId::PlaceSpawn]->setStatusTip(QStringLiteral("Mark where players come into this world in Spatia."));
     toolAction(ToolId::PlaceCharacter, QStringLiteral("Game Mode"), QStringLiteral("Ctrl+G"));
     toolActions_[ToolId::PlaceCharacter]->setObjectName(QStringLiteral("gamemode"));
     toolActions_[ToolId::PlaceCharacter]->setStatusTip(QStringLiteral("Place a character on the model and walk around it in a separate window."));
@@ -518,6 +523,9 @@ void MainWindow::buildMenus() {
     QMenu* imp = file->addMenu(Icons::get("import"), QStringLiteral("&Import"));
     imp->setObjectName(QStringLiteral("ImportMenu"));
     imp->addAction(acts_["importobj"]);
+    imp->addSection(QStringLiteral("Forma"));
+    imp->addAction(QStringLiteral("Bones (*.spina)…"), this, [this] { importSpina(); })->setObjectName(QStringLiteral("importspina"));
+    imp->addAction(QStringLiteral("Material (*.materia)…"), this, [this] { importMateria(); })->setObjectName(QStringLiteral("importmateria"));
     for (const LoadedPlugin& p : Plugins::all())   // (formats from plugins)
         if (FormatPlugin* f = p.format; f && f->canImport())
             imp->addAction(QStringLiteral("%1 (*.%2)…").arg(f->formatName(), f->extensions().join(", *.")), this, [this, f] { importPlugin(f); });
@@ -530,6 +538,9 @@ void MainWindow::buildMenus() {
     }
     QMenu* exp = file->addMenu(Icons::get("export"), QStringLiteral("&Export"));
     exp->setObjectName(QStringLiteral("ExportMenu"));
+    exp->addSection(QStringLiteral("Forma"));
+    exp->addAction(QStringLiteral("Body only (*.forma)…"), this, [this] { exportPart(QStringLiteral("forma")); })->setObjectName(QStringLiteral("exportbody"));
+    exp->addAction(QStringLiteral("Bones (*.spina)…"), this, [this] { exportPart(QStringLiteral("spina")); })->setObjectName(QStringLiteral("exportspina"));
     exp->addSection(QStringLiteral("3D Model"));
     exp->addAction(acts_["exportobj"]);
     exp->addAction(acts_["exportgltf"]);
@@ -549,7 +560,7 @@ void MainWindow::buildMenus() {
     exportSelMenu_->setToolTipsVisible(true);
     exportSelMenu_->menuAction()->setToolTip(QStringLiteral("Write only what is selected to a file"));
     {
-        QAction* own = exportSelMenu_->addAction(QStringLiteral("Forma model (*.forma)…"), this, [this] { exportSelection(); });
+        QAction* own = exportSelMenu_->addAction(QStringLiteral("Forma scene (*.scena)…"), this, [this] { exportSelection(); });
         own->setObjectName(QStringLiteral("exportsel_forma"));
         for (QAction* a : exp->actions()) {
             if (a->isSeparator()) {
@@ -670,6 +681,7 @@ void MainWindow::buildMenus() {
     arcs->addAction(toolActions_[ToolId::Arc]);
     QMenu* lightsMenu = draw->addMenu(Icons::get("light_point"), QStringLiteral("L&ights"));
     for (ToolId id : {ToolId::PlacePointLight, ToolId::PlaceSpotLight, ToolId::PlaceDirectionalLight}) lightsMenu->addAction(toolActions_[id]);
+    draw->addAction(toolActions_[ToolId::PlaceSpawn]);
     QMenu* shapes = draw->addMenu(QStringLiteral("&Shapes"));
     shapes->addAction(toolActions_[ToolId::Rectangle]);
     shapes->addAction(toolActions_[ToolId::Circle]);
@@ -693,6 +705,17 @@ void MainWindow::buildMenus() {
     for (ToolId id : {ToolId::Mountain, ToolId::Pit, ToolId::Flatten, ToolId::TextureBrush}) terraform->addAction(toolActions_[id]);
     QMenu* solids = tools->addMenu(Icons::get("solid_union"), QStringLiteral("&Solid Tools"));
     for (ToolId id : kSolidTools) solids->addAction(toolActions_[id]);
+    tools->addSeparator();
+    {   // shadows worked out once, kept with the model (for Spatia)
+        QAction* bake = tools->addAction(Icons::get("light_directional"), QStringLiteral("Bake S&hadows..."));
+        bake->setObjectName(QStringLiteral("bakeshadows"));
+        bake->setStatusTip(QStringLiteral("Work out the sun's shadows and the creases' darkening once, saved with the model for Spatia"));
+        connect(bake, &QAction::triggered, this, [this] {
+            BakeDialog dlg(&doc_, this);
+            connect(&dlg, &BakeDialog::baked, this, [this] { statusBar()->showMessage(QStringLiteral("Shadows baked: saved with the model")); });
+            dlg.exec();
+        });
+    }
     tools->addSeparator();
     tools->addAction(toolActions_[ToolId::Bend]);
     tools->addAction(toolActions_[ToolId::TexturePosition]);
@@ -737,6 +760,14 @@ void MainWindow::buildMenus() {
     connect(bars, &QMenu::aboutToShow, this, [this, bars] {
         bars->clear();
         for (QToolBar* tb : findChildren<QToolBar*>(Qt::FindDirectChildrenOnly)) bars->addAction(tb->toggleViewAction());
+        bars->addSeparator();
+        QAction* home = bars->addAction(QStringLiteral("&Dock All Toolbars"), this, [this] {
+            for (QToolBar* tb : findChildren<QToolBar*>(Qt::FindDirectChildrenOnly))
+                if (tb->isFloating()) dockToolbarHome(this, tb);
+        });
+        home->setObjectName(QStringLiteral("dockalltoolbars"));
+        const QList<QToolBar*> all = findChildren<QToolBar*>(Qt::FindDirectChildrenOnly);
+        home->setEnabled(std::any_of(all.begin(), all.end(), [](QToolBar* tb) { return tb->isFloating(); }));
     });
     win->addSeparator();
     // Panels (the docks are made after the menus: looked up when the menu opens).
@@ -814,7 +845,7 @@ void MainWindow::buildToolbars() {
     auto* scene = addToolBar(QStringLiteral("Scene"));
     scene->setObjectName("SceneToolbar");
     scene->setIconSize(QSize(24, 24));
-    for (ToolId id : {ToolId::PlacePointLight, ToolId::PlaceSpotLight, ToolId::PlaceDirectionalLight, ToolId::PlaceCamera})
+    for (ToolId id : {ToolId::PlacePointLight, ToolId::PlaceSpotLight, ToolId::PlaceDirectionalLight, ToolId::PlaceCamera, ToolId::PlaceSpawn})
         scene->addAction(toolActions_[id]);
     scene->addAction(acts_["addcamera"]);
     {
@@ -927,6 +958,10 @@ void MainWindow::buildToolbars() {
     gl->setRowStretch(r, 1);
     large->addWidget(grid);
     addToolBar(Qt::LeftToolBarArea, large);
+    for (QToolBar* tb : findChildren<QToolBar*>(Qt::FindDirectChildrenOnly)) {   // (undocked: a framed window, a close button)
+        tb->setProperty("formaHomeArea", int(toolBarArea(tb)));
+        giveToolbarFrame(tb);
+    }
 }
 
 void MainWindow::buildTray() {
@@ -945,6 +980,7 @@ void MainWindow::buildTray() {
         } else {
             dock->setWidget(content);
         }
+        giveDockTitleBar(dock);
         return dock;
     };
     entityInfo_ = new EntityInfoPanel(&doc_, viewport_, this);
@@ -999,6 +1035,7 @@ void MainWindow::buildTray() {
     hierarchyDock_->setObjectName("Hierarchy");
     hierarchy_ = new HierarchyPanel(&doc_, viewport_, acts_["explode"], acts_["delete"], acts_["entityprops"], hierarchyDock_);
     hierarchyDock_->setWidget(hierarchy_);
+    giveDockTitleBar(hierarchyDock_);
     hierarchyDock_->setMinimumWidth(230);
     addDockWidget(Qt::LeftDockWidgetArea, hierarchyDock_);
 }
@@ -1152,7 +1189,7 @@ void MainWindow::open() {
     if (!maybeSave()) return;
     QSettings s;
     QString path = QFileDialog::getOpenFileName(this, QStringLiteral("Open Model"), s.value("files/lastDir").toString(),
-                                                QStringLiteral("Forma Model (*.forma *.gsketch);;Wavefront OBJ (*.obj);;3D Printing (*.3mf *.amf *.stl *.ply *.off)") +
+                                                QStringLiteral("Forma (*.scena *.forma *.gsketch);;Forma Scene (*.scena);;Forma Body (*.forma);;Wavefront OBJ (*.obj);;3D Printing (*.3mf *.amf *.stl *.ply *.off)") +
                                                     (Plugins::fileFilters(false).isEmpty() ? QString() : ";;" + Plugins::fileFilters(false)));
     if (path.isEmpty()) return;
     s.setValue("files/lastDir", QFileInfo(path).absolutePath());
@@ -1206,7 +1243,8 @@ bool MainWindow::openFile(const QString& path) {
 }
 
 bool MainWindow::save() {
-    if (doc_.filePath.empty() || !QString::fromStdString(doc_.filePath).endsWith(".forma")) return saveAs();
+    // (a scene is saved as .scena; an older .forma, or a body alone, is offered as one beside it)
+    if (doc_.filePath.empty() || !QString::fromStdString(doc_.filePath).endsWith(".scena", Qt::CaseInsensitive)) return saveAs();
     QString err;
     if (doc_.posing()) doc_.exitPose();   // (the model is saved at rest)
     qInfo("save: %s", doc_.filePath.c_str());
@@ -1224,10 +1262,14 @@ bool MainWindow::save() {
 
 bool MainWindow::saveAs() {
     QSettings s;
-    QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Save Model"), s.value("files/lastDir").toString(),
-                                                QString::fromUtf8(kFileFilter));
+    QString start = s.value("files/lastDir").toString();
+    if (!doc_.filePath.empty()) {   // (an opened .forma: the same name, as a .scena)
+        const QFileInfo fi(QString::fromStdString(doc_.filePath));
+        start = fi.absoluteDir().filePath(fi.completeBaseName() + QStringLiteral(".scena"));
+    }
+    QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Save Scene"), start, QString::fromUtf8(kFileFilter));
     if (path.isEmpty()) return false;
-    if (!path.endsWith(".forma")) path += ".forma";
+    if (!path.endsWith(".scena", Qt::CaseInsensitive)) path += ".scena";
     s.setValue("files/lastDir", QFileInfo(path).absolutePath());
     doc_.filePath = path.toStdString();
     return save();
@@ -1349,15 +1391,68 @@ bool MainWindow::exportSelection(const std::function<void()>& exportFn) {
     }
     // As a model of its own.
     QSettings s;
-    QString path = QFileDialog::getSaveFileName(this, exportTitle(QStringLiteral("Forma Model")), s.value("files/lastDir").toString(),
-                                                QStringLiteral("Forma model (*.forma)"));
+    QString path = QFileDialog::getSaveFileName(this, exportTitle(QStringLiteral("Forma Scene")), s.value("files/lastDir").toString(),
+                                                QStringLiteral("Forma scene (*.scena)"));
     if (path.isEmpty()) return true;
-    if (!path.endsWith(".forma", Qt::CaseInsensitive)) path += ".forma";
+    if (!path.endsWith(".scena", Qt::CaseInsensitive)) path += ".scena";
     s.setValue("files/lastDir", QFileInfo(path).absolutePath());
     QString err;
     if (!saveNative(part, path, {}, &err)) QMessageBox::warning(this, QStringLiteral("Export"), err);
     else statusLabel_->setText(QStringLiteral("Exported the selection to %1").arg(path));
     return true;
+}
+
+void MainWindow::exportPart(const QString& ext) {
+    QSettings s;
+    const bool body = ext == QLatin1String("forma");
+    QString path = QFileDialog::getSaveFileName(this, exportTitle(body ? QStringLiteral("Forma Body") : QStringLiteral("Bones")),
+                                                s.value("files/lastDir").toString(),
+                                                body ? QStringLiteral("Forma body (*.forma)") : QStringLiteral("Forma bones (*.spina)"));
+    if (path.isEmpty()) return;
+    if (!path.endsWith("." + ext, Qt::CaseInsensitive)) path += "." + ext;
+    s.setValue("files/lastDir", QFileInfo(path).absolutePath());
+    if (doc_.posing()) doc_.exitPose();
+    QSaveFile f(path);
+    if (!f.open(QIODevice::WriteOnly)) return void(QMessageBox::warning(this, QStringLiteral("Export"), f.errorString()));
+    f.write(body ? modelToBody(doc_.state) : modelToSpina(doc_.state));
+    if (!f.commit()) return void(QMessageBox::warning(this, QStringLiteral("Export"), f.errorString()));
+    statusLabel_->setText(QStringLiteral("Exported %1").arg(path));
+}
+
+void MainWindow::importSpina(QString path) {
+    QSettings s;
+    if (path.isEmpty())
+        path = QFileDialog::getOpenFileName(this, QStringLiteral("Import Bones"), s.value("files/lastDir").toString(), QStringLiteral("Forma bones (*.spina)"));
+    if (path.isEmpty()) return;
+    QFile f(path);
+    QString err = f.open(QIODevice::ReadOnly) ? QString() : f.errorString();
+    if (doc_.posing()) doc_.exitPose();
+    doc_.beginOp("Import Bones");
+    if (err.isEmpty() && spinaIntoModel(f.readAll(), doc_.state, &err)) doc_.commitOp();
+    else {
+        doc_.cancelOp();
+        QMessageBox::warning(this, QStringLiteral("Import Bones"), QStringLiteral("Could not read %1:\n%2").arg(path, err));
+        return;
+    }
+    onDocChanged();
+    statusLabel_->setText(QStringLiteral("Bones from %1").arg(path));
+}
+
+void MainWindow::importMateria(QString path) {
+    QSettings s;
+    if (path.isEmpty())
+        path = QFileDialog::getOpenFileName(this, QStringLiteral("Import Material"), s.value("files/lastDir").toString(), QStringLiteral("Forma material (*.materia)"));
+    if (path.isEmpty()) return;
+    QFile f(path);
+    Material m;
+    QString err = f.open(QIODevice::ReadOnly) ? QString() : f.errorString();
+    if (!err.isEmpty() || !materialFromMateria(f.readAll(), m, &err))
+        return void(QMessageBox::warning(this, QStringLiteral("Import Material"), QStringLiteral("Could not read %1:\n%2").arg(path, err)));
+    doc_.beginOp("Import Material");
+    doc_.addMaterial(m);
+    doc_.commitOp();
+    onDocChanged();
+    statusLabel_->setText(QStringLiteral("Material %1 added").arg(QString::fromStdString(m.name)));
 }
 
 void MainWindow::exportObj() {
@@ -1770,6 +1865,10 @@ void MainWindow::deleteSelection() {
     // An edge between two faces in one plane goes and they become one face
     // (as with the Eraser); otherwise the faces it bounds go with it.
     for (Id e : doc_.selection.edges) m.eraseEdge(e, true);
+    for (Id v : doc_.selection.verts)   // (a vertex: the edges that meet at it, the faces as an edge's erasing takes them)
+        if (v >= 0 && v < (Id)m.vertices.size() && m.vertices[v].alive)
+            for (Id e : std::vector<Id>(m.vertexEdges(v).begin(), m.vertexEdges(v).end()))
+                if (m.edges[e].alive) m.eraseEdge(e, true);
     for (Id i : doc_.selection.instances) doc_.state.instances[i].alive = false;
     for (Id o : doc_.selection.objects) doc_.state.objects[o].alive = false;
     for (Id b : doc_.selection.bones) doc_.state.activeSkeleton().remove(b);   // (its children hang from its parent)
@@ -3036,7 +3135,8 @@ void MainWindow::dragEnterEvent(QDragEnterEvent* e) {
     if (e->mimeData()->hasUrls())
         for (const QUrl& u : e->mimeData()->urls()) {
             QString p = u.toLocalFile();
-            if (p.endsWith(".forma", Qt::CaseInsensitive) || p.endsWith(".gsketch", Qt::CaseInsensitive) || p.endsWith(".obj", Qt::CaseInsensitive) || isImageFile(p) ||
+            if (p.endsWith(".scena", Qt::CaseInsensitive) || p.endsWith(".materia", Qt::CaseInsensitive) || p.endsWith(".spina", Qt::CaseInsensitive) ||
+                p.endsWith(".forma", Qt::CaseInsensitive) || p.endsWith(".gsketch", Qt::CaseInsensitive) || p.endsWith(".obj", Qt::CaseInsensitive) || isImageFile(p) ||
                 Plugins::forFile(p, false)) {
                 e->acceptProposedAction();
                 return;
@@ -3048,8 +3148,16 @@ void MainWindow::dragEnterEvent(QDragEnterEvent* e) {
 void MainWindow::dropEvent(QDropEvent* e) {
     for (const QUrl& u : e->mimeData()->urls()) {
         QString p = u.toLocalFile();
-        if (p.endsWith(".forma", Qt::CaseInsensitive) || p.endsWith(".gsketch", Qt::CaseInsensitive)) {
+        if (p.endsWith(".scena", Qt::CaseInsensitive) || p.endsWith(".forma", Qt::CaseInsensitive) || p.endsWith(".gsketch", Qt::CaseInsensitive)) {
             if (maybeSave()) openFile(p);
+            break;
+        }
+        if (p.endsWith(".materia", Qt::CaseInsensitive)) {   // (into the model's materials)
+            importMateria(p);
+            break;
+        }
+        if (p.endsWith(".spina", Qt::CaseInsensitive)) {     // (bones onto the model)
+            importSpina(p);
             break;
         }
         if (p.endsWith(".obj", Qt::CaseInsensitive)) {
@@ -3176,6 +3284,7 @@ Viewport* MainWindow::newViewWindow() {
     v->setActiveBone(mainView_->activeBone());
     v->setShowBones(mainView_->showBones());
     dock->setWidget(v);
+    giveDockTitleBar(dock);
     views_.push_back(v);
     wireView(v);
     addDockWidget(Qt::RightDockWidgetArea, dock);

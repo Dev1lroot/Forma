@@ -348,6 +348,13 @@ void MaterialBrowser::rebuild() {
             e.name = QString::fromStdString(e.material.name);
             push(std::move(e));
         }
+        for (int i = 0; i < natureMaterialCount(); ++i) {
+            Entry e;
+            e.source = Entry::Pbr;
+            e.material = natureMaterial(i);
+            e.name = QString::fromStdString(e.material.name);
+            push(std::move(e));
+        }
         for (const Material& m : builtin_) {
             Entry e;
             e.source = Entry::Pbr;

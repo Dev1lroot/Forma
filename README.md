@@ -10,7 +10,8 @@
 ![Status: alpha](https://img.shields.io/badge/status-alpha-orange)
 
 **Forma** was formerly known as GNUSketch. Models saved as `.gsketch` (and library
-materials saved as `.gsmat`) still open; Forma saves `.forma` and `.fmat`. Settings,
+materials saved as `.gsmat`) still open; Forma saves scenes as `.scena` and materials as `.materia` (older `.forma` and `.fmat` still open; see
+[docs/FORMATS.md](docs/FORMATS.md)). Settings,
 prefabs, materials and plugins from GNUSketch are carried over on first start.
 
 **Forma is a free and open-source 3D modeller built around direct drawing and
@@ -50,7 +51,7 @@ Or by hand:
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
 cmake --build build -j
-./build/forma            # or: ./build/forma model.forma
+./build/forma            # or: ./build/forma model.scena
 ```
 
 Requirements: a C++20 compiler, CMake ≥ 3.21, Qt ≥ 6.4 (Core, Gui, Widgets, OpenGL,

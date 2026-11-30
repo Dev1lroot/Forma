@@ -47,6 +47,7 @@ const char* svgFor(const QString& n) {
         {"fx_hollow", R"svg(<rect x="3" y="4" width="18" height="16" rx="1.5" fill="#8ea0b5" stroke="#222" stroke-width="1.2"/><rect x="7" y="8" width="10" height="8" rx="1" fill="#fff" stroke="#222" stroke-width="1"/>)svg"},
         {"fx_thicken", R"svg(<path d="M3 17 A9 9 0 0 1 21 17 L17 17 A5 5 0 0 0 7 17 Z" fill="#8ea0b5" stroke="#222" stroke-width="1.2" stroke-linejoin="round"/><path d="M3 20 H7 M17 20 H21 M5 19 V21 M19 19 V21" stroke="#d04040" stroke-width="1"/>)svg"},
         {"fx_solidify", R"svg(<path d="M12 3 L20.5 7.5 L12 12 L3.5 7.5 Z" fill="#dfe6ee" stroke="#222" stroke-width="1.1" stroke-linejoin="round"/><path d="M3.5 7.5 L12 12 L12 21 L3.5 16.5 Z" fill="#8ea0b5" stroke="#222" stroke-width="1.1" stroke-linejoin="round"/><path d="M12 12 L20.5 7.5 L20.5 16.5 L12 21 Z" fill="#5f7590" stroke="#222" stroke-width="1.1" stroke-linejoin="round"/><path d="M14.5 13 L18.5 11 M14.5 16 L18.5 14" stroke="#fff" stroke-width="1"/>)svg"},
+        {"spawn_place", R"svg(<ellipse cx="12" cy="19" rx="8" ry="3" fill="#9fd89a" stroke="#223" stroke-width="1"/><circle cx="12" cy="5.5" r="2.6" fill="#4d9a48" stroke="#223" stroke-width="1"/><path d="M8.5 16.5 L9.5 10 Q12 8.6 14.5 10 L15.5 16.5 Z" fill="#4d9a48" stroke="#223" stroke-width="1" stroke-linejoin="round"/><path d="M16 19 L22 19 M19.5 17 L22 19 L19.5 21" fill="none" stroke="#223" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>)svg"},
         {"camera_place", R"svg(<rect x="2.5" y="7" width="13" height="10" rx="1.5" fill="#6d7c8e" stroke="#223" stroke-width="1"/><path d="M15.5 10.5 L21.5 7.5 L21.5 16.5 L15.5 13.5 Z" fill="#b9c4d1" stroke="#223" stroke-width="1" stroke-linejoin="round"/><circle cx="6" cy="4.5" r="2.2" fill="none" stroke="#223" stroke-width="1"/><circle cx="11.5" cy="4.5" r="2.2" fill="none" stroke="#223" stroke-width="1"/>)svg"},
         {"select", R"svg(<path d="M6 2.5 L6 19 L10 15.2 L12.8 21.5 L15.6 20.3 L12.9 14.2 L18.2 14.2 Z" fill="#111" stroke="#fff" stroke-width="1.1" stroke-linejoin="round"/>)svg"},
         {"eraser", R"svg(<g transform="rotate(-38 12 12)"><rect x="3" y="8" width="18" height="8.5" rx="1.6" fill="#f08a96" stroke="#7a2a33" stroke-width="1"/><rect x="3" y="8" width="6.5" height="8.5" rx="1.4" fill="#f4f1ec" stroke="#7a2a33" stroke-width="1"/><path d="M11 9.2 L19.5 9.2" stroke="#fbd0d6" stroke-width="1.2"/></g>)svg"},
@@ -242,6 +243,7 @@ QString toolIconName(ToolId id) {
     case ToolId::PlaceSpotLight: return "light_spot";
     case ToolId::PlaceDirectionalLight: return "light_directional";
     case ToolId::PlaceCamera: return "camera_place";
+    case ToolId::PlaceSpawn: return "spawn_place";
     }
     return "select";
 }

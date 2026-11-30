@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Forma - entry point.
+#include <cstdio>
+#include "io/NativeFormat.h"
+#include "core/Bake.h"
 #include "app/GameMode.h"
 #include "app/Log.h"
 #include "app/MainWindow.h"
 #include "app/SelfTest.h"
 #include "app/Theme.h"
 
+#include <QTemporaryDir>
 #include <QApplication>
 #include <QIcon>
 #include <QDesktopServices>
@@ -101,13 +105,42 @@ int main(int argc, char** argv) {
     parser.addOption(spawn);
     QCommandLineOption yaw("yaw", "Game Mode: direction the character looks (radians).", "angle", "0");
     parser.addOption(yaw);
+    QCommandLineOption bakeOpt("bake", "Bake the model's shadows (with its own saved sun) into it, save it, and exit (no window).", "model");
+    parser.addOption(bakeOpt);
+    QCommandLineOption bakeDetail("bake-detail", "--bake: texels a metre (default 8).", "texels", "8");
+    parser.addOption(bakeDetail);
     parser.addPositionalArgument("file", "Model to open (.forma or .obj)");
     parser.process(app);
+    // (the self-test changes settings and the asset library: never the user's own; Qt's test locations, ~/.qttest)
+    QTemporaryDir selfTestSettings;   // (a fresh one each run: the test starts from Forma's defaults)
+    if (parser.isSet(selfTest)) {
+        QStandardPaths::setTestModeEnabled(true);
+        QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, selfTestSettings.path());
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, selfTestSettings.path());
+    }
 
     auto ended = [](int code) { forma::Log::finish(); return code; };
     if (parser.isSet(glProbe)) return ended(forma::runGlProbe());
     if (parser.isSet(bench)) return ended(forma::runRenderBench(parser.value(bench), 120));
 
+    if (parser.isSet(bakeOpt)) {   // (headless: for builds; the sun as the model's view keeps it)
+        forma::Document doc;
+        QJsonObject view;
+        QString err;
+        const QString path = parser.value(bakeOpt);
+        if (!forma::loadNative(doc, path, &view, &err)) return std::fprintf(stderr, "bake: %s\n", qPrintable(err)), ended(1);
+        if (view.contains("style")) forma::styleFromJson(view["style"].toObject(), doc.style);
+        forma::BakeSettings s;
+        s.sun = doc.style.sunDirection(), s.texelsPerMeter = parser.value(bakeDetail).toDouble();
+        auto out = std::make_shared<forma::BakeData>();
+        std::string berr;
+        if (!forma::bakeShadows(doc.state, s, *out, {}, &berr)) return std::fprintf(stderr, "bake: %s\n", berr.c_str()), ended(1);
+        doc.state.bake = out;
+        if (!forma::saveNative(doc, path, view, &err)) return std::fprintf(stderr, "bake: %s\n", qPrintable(err)), ended(1);
+        std::printf("baked %s: %zu faces on %zu page(s) of %d px, %.3g texels/m\n", qPrintable(path), out->charts.size(), out->pages.size(),
+                    out->pageSize, out->texelsPerMeter);
+        return ended(0);
+    }
     if (parser.isSet(game)) {
         const QStringList p = parser.value(spawn).split(',');
         const forma::Vec3 feet = p.size() == 3 ? forma::Vec3(p[0].toDouble(), p[1].toDouble(), p[2].toDouble()) : forma::Vec3();

@@ -1636,6 +1636,7 @@ void Renderer::drawObjects(const Document& doc, const Camera& cam, double dpr) {
         if (!o.alive || o.hidden) continue;
         const bool sel = doc.selection.objects.count(i) > 0;
         Color c = sel ? Color::rgb8(0, 0, 255)
+                : o.kind == SceneObject::SpawnPoint ? Color::rgb8(40, 150, 50)
                 : !o.isLight() ? Color::rgb8(40, 40, 40)
                 : o.enabled    ? Color::rgb8(225, 150, 0)
                                : Color::rgb8(150, 150, 150);
@@ -1649,7 +1650,25 @@ void Renderer::drawObjects(const Document& doc, const Camera& cam, double dpr) {
         const Vec3 aim = o.aims() ? (o.target - o.pos).normalized() : Vec3(0, 0, -1);
         Vec3 u, v;
         planeBasis(aim, u, v);
-        if (o.kind == SceneObject::ViewCamera) {
+        if (o.kind == SceneObject::SpawnPoint) {
+            // A player's size where they come in: a ring on the ground, a figure 1.8 m tall, an arrow the way they face.
+            Vec3 face = o.target - o.pos;
+            face.z = 0;
+            face = face.length2() < 1e-12 ? Vec3(0, 1, 0) : face.normalized();
+            const Vec3 side(face.y, -face.x, 0), up(0, 0, 1);
+            circle(o.pos, Vec3(1, 0, 0), Vec3(0, 1, 0), 0.35, 28);
+            pushLine(lines, o.pos, o.pos + up * 1.45, c);
+            circle(o.pos + up * 1.62, face, up, 0.15, 16);
+            circle(o.pos + up * 1.62, side, up, 0.15, 16);
+            pushLine(lines, o.pos + up * 1.25 - side * 0.3, o.pos + up * 1.25 + side * 0.3, c);
+            pushLine(lines, o.pos + up * 0.9 - side * 0.15, o.pos + up * 0.9 + side * 0.15, c);
+            pushLine(lines, o.pos + up * 0.9 - side * 0.15, o.pos - side * 0.15, c);
+            pushLine(lines, o.pos + up * 0.9 + side * 0.15, o.pos + side * 0.15, c);
+            const Vec3 tip = o.pos + face * 0.9 + up * 0.02;
+            pushLine(lines, o.pos + face * 0.35 + up * 0.02, tip, c);
+            pushLine(lines, tip, tip - face * 0.2 + side * 0.12, c);
+            pushLine(lines, tip, tip - face * 0.2 - side * 0.12, c);
+        } else if (o.kind == SceneObject::ViewCamera) {
             // A small frustum in the camera's own axes.
             Vec3 right = aim.cross(Vec3(0, 0, 1));
             right = right.length2() < 1e-9 ? u : right.normalized();

@@ -18,6 +18,9 @@
 #include "render/OffscreenRenderer.h"
 #include "core/TextureMapping.h"
 
+#include <QGuiApplication>
+#include <QScreen>
+#include <QStyleOptionToolBar>
 #include <QDialog>
 #include <QDragEnterEvent>
 #include <QDir>
@@ -61,6 +64,10 @@
 #include <QMenuBar>
 #include <QToolBar>
 #include <QDockWidget>
+#include <QToolButton>
+#include "DockTitle.h"
+#include "BakeDialog.h"
+#include "core/Bake.h"
 #include <QFileInfo>
 #include "core/Components.h"
 #include "core/Primitives.h"
@@ -206,6 +213,112 @@ int runSelfTest(MainWindow& w) {
     d.pump();
     vp->setFocus();
     vp->camera().setViewport(vp->width(), vp->height());
+
+    // --- Vertices: Shift with nothing selected shows them; picked, they move ------
+    // (first: the steps after this one start from an empty model and the camera as it was)
+    {
+        const Camera cameraBefore = vp->camera();
+        doc.reset();
+        solidBoxAt(d.mesh(), Vec3(0, 0, 0), Vec3(2, 2, 2));
+        d.mesh().touch();
+        vp->camera().zoomExtents(Vec3(0, 0, 0), Vec3(2, 2, 2));
+        vp->setTool(ToolId::Select);
+        doc.selection.clear();
+        doc.notifySelection();
+        auto vertexNear = [&](const Vec3& p) {
+            for (Id v = 0; v < (Id)d.mesh().vertices.size(); ++v)
+                if (d.mesh().vertices[v].alive && (d.mesh().pos(v) - p).length() < 1e-6) return v;
+            return kNone;
+        };
+        const Id near = vertexNear(Vec3(0, 0, 2)), side = vertexNear(Vec3(2, 0, 2));
+        const QPointF pn = d.screen(Vec3(0, 0, 2)), ps = d.screen(Vec3(2, 0, 2));
+        vp->repaint();
+        d.pump();
+        auto* sel = dynamic_cast<SelectTool*>(vp->tool());
+        const int dotsBefore = sel ? sel->dotsShown() : -1;
+        QKeyEvent shiftDown(QEvent::KeyPress, Qt::Key_Shift, Qt::ShiftModifier);
+        QApplication::sendEvent(vp, &shiftDown);
+        d.move(pn + QPointF(40, 40), Qt::NoButton, Qt::ShiftModifier);   // (the cursor off the dot)
+        d.move(ps, Qt::NoButton, Qt::ShiftModifier);                      // (and onto the other: it lights up)
+        vp->repaint();
+        d.pump();
+        const int dots = sel ? sel->dotsShown() : -1;
+        std::printf("    vertex dots: %d before Shift, %d with it\n", dotsBefore, dots);
+        d.check(dotsBefore == 0 && dots == 7, "holding Shift with nothing selected shows the vertices the camera sees as dots (7 of the box's 8)");
+        d.click(pn, Qt::ShiftModifier);
+        d.check(near != kNone && doc.selection.verts == std::set<Id>{near} && doc.selection.onlyVerts(), "a click on a dot selects that vertex");
+        d.click(ps, Qt::ShiftModifier);
+        d.check(doc.selection.verts == std::set<Id>{near, side}, "Shift-click adds another vertex");
+        d.click(ps, Qt::ShiftModifier);
+        d.check(doc.selection.verts == std::set<Id>{near}, "and takes it away again");
+        QKeyEvent shiftUp(QEvent::KeyRelease, Qt::Key_Shift, Qt::NoModifier);
+        QApplication::sendEvent(vp, &shiftUp);
+        d.pump();
+        vp->setTool(ToolId::Move);
+        d.click(pn);
+        d.move(pn + QPointF(0, -40));
+        d.key(Qt::Key_Up);   // (along blue: up)
+        d.move(pn + QPointF(0, -60));
+        d.type("500");   // (mm: the model's units)
+        const Vec3 moved = d.mesh().pos(near);
+        d.check(doc.undoName() == "Move" && std::fabs(std::fabs(moved.z - 2) - 0.5) < 1e-6 && std::fabs(moved.x) < 1e-9 && std::fabs(moved.y) < 1e-9,
+                "Move moves the selected vertex alone");
+        d.check(d.mesh().pos(side).nearlyEquals(Vec3(2, 0, 2), 1e-9), "the vertices not selected stay");
+        doc.undo();
+        vp->setTool(ToolId::Select);
+        doc.selection.clear();
+        doc.notifySelection();
+        doc.reset();
+        vp->camera() = cameraBefore;
+    }
+
+    // --- Toolbars: undocked, a framed window with a close button; Window > Toolbars brings them back --
+    {
+        QToolBar* bar = nullptr;
+        for (QToolBar* tb : w.findChildren<QToolBar*>(Qt::FindDirectChildrenOnly))
+            if (tb->windowTitle() == QLatin1String("Views")) bar = tb;
+        d.check(bar && bar->isMovable(), "the Views toolbar is there and can be moved");
+        if (bar) {
+            // Undocked as Qt undocks one dragged off by its handle (a drag can't be faked reliably on a test display):
+            // a window of its own, frameless, then topLevelChanged
+            const QPoint at = bar->mapToGlobal(QPoint(0, 0)) + QPoint(300, 300);
+            bar->setWindowFlags(Qt::Tool | Qt::FramelessWindowHint);
+            bar->move(at);
+            bar->show();
+            emit bar->topLevelChanged(true);
+            d.pump();
+            d.check(bar->isFloating(), "an undocked toolbar floats");
+            waitMs(50);
+            QWidget* strip = toolbarTitle(bar);
+            QLabel* name = strip ? strip->findChild<QLabel*>(QStringLiteral("ToolbarTitleLabel")) : nullptr;
+            QToolButton* close = strip ? strip->findChild<QToolButton*>(QStringLiteral("ToolbarClose")) : nullptr;
+            d.check(bar->isFloating() && strip && strip->isVisible() && name && name->text() == QLatin1String("Views") && close && close->isVisible(),
+                    "an undocked toolbar has a title strip: its name and a close button");
+            d.check(strip && strip->geometry().bottom() + 1 == bar->frameGeometry().top() && strip->x() == bar->frameGeometry().x() &&
+                        strip->width() == bar->frameGeometry().width(),
+                    "the strip sits on the toolbar's top edge, as wide as it");
+            bar->move(bar->pos() + QPoint(40, 25));
+            waitMs(50);
+            d.check(strip && strip->geometry().bottom() + 1 == bar->frameGeometry().top() && strip->x() == bar->frameGeometry().x(),
+                    "and goes with it when it moves");
+            if (close) close->click();
+            waitMs(50);
+            d.check(!bar->isVisible() && !bar->toggleViewAction()->isChecked() && strip && !strip->isVisible(), "its close button hides it, strip and all");
+            QMenu* bars = w.findChild<QMenu*>(QStringLiteral("ToolbarsMenu"));
+            if (bars) emit bars->aboutToShow();
+            const bool listed = bars && std::any_of(bars->actions().begin(), bars->actions().end(), [&](QAction* a) { return a == bar->toggleViewAction(); });
+            bar->toggleViewAction()->trigger();
+            waitMs(50);
+            d.check(listed && bar->isVisible() && bar->isFloating() && strip && strip->isVisible(), "Window > Toolbars turns it on again, with its strip");
+            QAction* home = bars ? bars->findChild<QAction*>(QStringLiteral("dockalltoolbars")) : nullptr;
+            d.check(home && home->isEnabled(), "Window > Toolbars > Dock All Toolbars is there while one floats");
+            if (home) home->trigger();
+            waitMs(50);
+            d.check(!bar->isFloating() && bar->isVisible() && w.toolBarArea(bar) == Qt::TopToolBarArea && strip && !strip->isVisible(),
+                    "Dock All Toolbars puts it back where it was, without the strip");
+        }
+    }
+
 
     // Rectangle by two clicks on the ground.
     vp->setTool(ToolId::Rectangle);
@@ -622,7 +735,7 @@ int runSelfTest(MainWindow& w) {
         d.check((amx - amn).nearlyEquals(Vec3(2, 1, 1), 1e-6) && amn.nearlyEquals(Vec3(20, 0, 0), 1e-6),
                 "face grip scales a component along one axis about the opposite face");
         d.click(d.screen(Vec3(22, 0.5, 0.5)));
-        d.type("0.5");
+        d.type("500");   // (mm: the model's units)
         instanceBounds(doc.state, a, amn, amx);
         d.check((amx - amn).nearlyEquals(Vec3(1, 1, 1), 1e-6), "scale back with the moved grip");
 
@@ -2742,7 +2855,7 @@ int runSelfTest(MainWindow& w) {
         d.check(boxInst != kNone, "a component to make a prefab of");
         const QString prefabPath = w.savePrefabOf(boxInst, QStringLiteral("Crate"));
         d.check(!prefabPath.isEmpty() && prefabPath.startsWith(data.path()), "Save as Prefab writes a file in the data directory");
-        d.check(QFileInfo(prefabPath).suffix() == QLatin1String("forma"), "the prefab is a .forma file");
+        d.check(QFileInfo(prefabPath).suffix() == QLatin1String("scena"), "the prefab is a .scena file");
         {
             ModelState st;
             QString name;
@@ -4140,6 +4253,39 @@ int runSelfTest(MainWindow& w) {
                     dock("EnvironmentPanel")->findChild<StylesPanel*>(),
                 "Environment holds Sun and Styles (from the Window menu)");
         d.check(dock("AnimatorPanel") && dock("AnimatorPanel")->findChild<AnimatorPanel*>(), "the Animator is a panel");
+        {   // Tools > Bake Shadows: its dialog bakes the model with the Environment's sun, kept with it
+            d.check(w.findChild<QAction*>(QStringLiteral("bakeshadows")) != nullptr, "Tools has Bake Shadows");
+            doc.reset();
+            doc.mesh().drawPolyline({{-2, -2, 0}, {2, -2, 0}, {2, 2, 0}, {-2, 2, 0}}, true);
+            BakeDialog bd(&doc, &w);
+            QString berr;
+            d.check(bd.bake(&berr) && doc.state.bake && !doc.state.bake->pages.empty(), "the dialog bakes the model");
+            d.check(bd.state().startsWith(QStringLiteral("Baked:")), "and says it is baked");
+            doc.mesh().drawPolyline({{3, 3, 0}, {4, 3, 0}, {4, 4, 0}}, true);
+            d.check(bd.state().contains(QStringLiteral("changed since")), "a change since: it says the bake is stale");
+            bd.clear();
+            d.check(!doc.state.bake, "Clear takes it away");
+            doc.reset();
+        }
+        {   // each panel's title bar: minimize (folded to its title, again open), detach, close
+            QDockWidget* mats = dock("MaterialsPanel");
+            QToolButton* mini = mats ? mats->titleBarWidget()->findChild<QToolButton*>(QStringLiteral("DockMinimize")) : nullptr;
+            d.check(mini && mats->titleBarWidget()->findChild<QToolButton*>(QStringLiteral("DockFloat")) &&
+                        mats->titleBarWidget()->findChild<QToolButton*>(QStringLiteral("DockClose")),
+                    "a panel's title bar has minimize, detach and close");
+            for (const char* n : {"Hierarchy", "PropertiesPanel", "BonesPanel"})
+                d.check(dock(n) && dock(n)->titleBarWidget() && dock(n)->titleBarWidget()->findChild<QToolButton*>(QStringLiteral("DockMinimize")),
+                        (std::string(n) + " can be minimized").c_str());
+            if (mini) {
+                mini->click();
+                d.pump();
+                d.check(dockMinimized(mats) && mats->widget()->maximumHeight() == 0 && mats->maximumHeight() < 60, "minimized: only its title stays");
+                d.check(mats->width() >= dock("PropertiesPanel")->width() - 2, "minimized, it keeps the side's whole width");
+                mini->click();
+                d.pump();
+                d.check(!dockMinimized(mats) && mats->widget()->maximumHeight() > 10000 && mats->maximumHeight() > 10000, "again: open as it was");
+            }
+        }
         if (QAction* envAct = w.findChild<QAction*>(QStringLiteral("panel_environment"))) {
             envAct->trigger();
             d.pump();
@@ -4545,7 +4691,7 @@ int runSelfTest(MainWindow& w) {
 
     // --- Plugins: a browser with vendor and license, each one toggleable --------
     {
-        d.check(QApplication::applicationVersion() == QLatin1String("0.3.3"), "version 0.3.3");
+        d.check(QApplication::applicationVersion() == QLatin1String("0.4.0"), "version 0.4.0");
         QStringList names;
         bool details = true;
         for (const PluginInfo& p : Plugins::installed()) {

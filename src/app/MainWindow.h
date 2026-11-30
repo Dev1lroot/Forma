@@ -100,6 +100,9 @@ private:
     bool saveAs();
     void importObj();
     void exportObj();
+    void exportPart(const QString& ext);        // (the body alone, .forma, or the bones, .spina: FORMATS.md)
+    void importSpina(QString path = {});
+    void importMateria(QString path = {});
     void exportGltf();
     void exportStl();
     // 3D printing exports (io/PrintExport.h); asks for the unit, defaulting to the model's.

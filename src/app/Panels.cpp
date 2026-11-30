@@ -375,7 +375,7 @@ MaterialsPanel::MaterialsPanel(Document* doc, Viewport* vp, QWidget* parent) : Q
     auto* sl = new QVBoxLayout(sel);
     sl->setContentsMargins(0, 0, 0, 0);
     library_ = new QComboBox(sel);
-    library_->addItems({QStringLiteral("In Model"), QStringLiteral("Architectural"), QStringLiteral("Colors"), QStringLiteral("Textures")});
+    library_->addItems({QStringLiteral("In Model"), QStringLiteral("Architectural"), QStringLiteral("Nature"), QStringLiteral("Colors"), QStringLiteral("Textures")});
     auto* libRow = new QHBoxLayout();
     libRow->addWidget(library_, 1);
     auto* browserBtn = new QPushButton(QStringLiteral("Browser…"), sel);
@@ -523,11 +523,13 @@ void MaterialsPanel::rebuildList() {
             auto* it = add(swatch(&m, 58), QString::fromStdString(m.name), i);
             if (i == doc_->currentMaterial) it->setSelected(true);
         }
-    } else if (lib == Architectural) {
+    } else if (lib == Architectural || lib == Nature) {
         // Their maps take a moment: the globes come in as they get ready.
         QPixmap blank(58, 58);
         blank.fill(QColor(236, 236, 236));
-        for (int i = 0; i < architecturalMaterialCount(); ++i) add(blank, QString::fromStdString(architecturalMaterialName(i)), i);
+        const bool nature = lib == Nature;
+        const int n = nature ? natureMaterialCount() : architecturalMaterialCount();
+        for (int i = 0; i < n; ++i) add(blank, QString::fromStdString(nature ? natureMaterialName(i) : architecturalMaterialName(i)), i);
         globeTimer_->start();
     } else {
         const auto& src = lib == Colors ? colorLib_ : textureLib_;
@@ -545,7 +547,8 @@ void MaterialsPanel::rebuildList() {
 }
 
 void MaterialsPanel::fillGlobes() {
-    if (library_->currentIndex() != Architectural) {
+    const int lib = library_->currentIndex();
+    if (lib != Architectural && lib != Nature) {
         globeTimer_->stop();
         return;
     }
@@ -553,7 +556,8 @@ void MaterialsPanel::fillGlobes() {
     for (int r = 0; r < list_->count(); ++r) {
         QListWidgetItem* it = list_->item(r);
         if (it->data(Qt::UserRole + 2).toBool()) continue;
-        it->setIcon(QIcon(swatch(&architecturalMaterial(it->data(Qt::UserRole).toInt()), 58)));
+        const int i = it->data(Qt::UserRole).toInt();
+        it->setIcon(QIcon(swatch(lib == Nature ? &natureMaterial(i) : &architecturalMaterial(i), 58)));
         it->setData(Qt::UserRole + 2, true);
         return;
     }
@@ -578,6 +582,7 @@ void MaterialsPanel::chooseItem(QListWidgetItem* item) {
     switch (lib) {
     case InModel: doc_->currentMaterial = idx; break;
     case Architectural: doc_->currentMaterial = ensureInModel(architecturalMaterial(idx)); break;
+    case Nature: doc_->currentMaterial = ensureInModel(natureMaterial(idx)); break;
     case Colors: doc_->currentMaterial = ensureInModel(colorLib_[idx]); break;
     default: doc_->currentMaterial = ensureInModel(textureLib_[idx]); break;
     }
@@ -1022,6 +1027,9 @@ void InstructorPanel::showTool(ToolId id) {
         "Type a value: height above the surface &nbsp; Esc: cancel"}; break;
     case ToolId::PlaceDirectionalLight: i = {"Directional Light", "Adds parallel light from one direction, like a second sun. It does not fade with distance.",
         "Click where the marker goes, then the point it aims at. Only the direction matters.", "Type a value: height above the surface &nbsp; Esc: cancel"}; break;
+    case ToolId::PlaceSpawn: i = {"Spawn Point", "Marks where players come into this world in Spatia, and which way they face. With several, each player comes in at one of them.",
+        "Click the ground where they stand, then the way they face. Move it with the Move tool; its position and aim are in Window &gt; Scene.",
+        "Type a value: height above the ground &nbsp; Esc: cancel"}; break;
     case ToolId::PlaceCamera: i = {"Place Camera", "Puts a camera in the world to come back to.",
         "Click where it stands, then what it looks at. Double-click its marker, or use Window &gt; Scene, to look through it. Camera &gt; Add Camera From View saves the current view instead.",
         "Type a value: height above the surface &nbsp; Esc: cancel"}; break;

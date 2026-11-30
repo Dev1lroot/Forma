@@ -25,8 +25,18 @@ enum class ToolId {
     SolidUnion, SolidIntersect, SolidSubtract, SolidTrim, SolidSplit,
     PlaceCharacter, Bend, TexturePosition,
     PlacePointLight, PlaceSpotLight, PlaceDirectionalLight, PlaceCamera,
-    SolidKnife, Curve3D, Bone, WeightPaint
+    SolidKnife, Curve3D, Bone, WeightPaint, PlaceSpawn
 };
+// The tool that places a scene object of this kind (its icon too).
+inline ToolId placeToolFor(int sceneObjectKind) {
+    switch (sceneObjectKind) {
+    case 1: return ToolId::PlaceSpotLight;
+    case 2: return ToolId::PlaceDirectionalLight;
+    case 3: return ToolId::PlaceCamera;
+    case 4: return ToolId::PlaceSpawn;
+    default: return ToolId::PlacePointLight;
+    }
+}
 
 struct MouseEvent {
     double x = 0, y = 0;

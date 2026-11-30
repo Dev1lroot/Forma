@@ -7,6 +7,7 @@
 #include "core/Skeleton.h"
 #include "core/Effects.h"
 #include "core/Walker.h"
+#include "core/Bake.h"
 #include "core/Mesh.h"
 #include "core/MechParts.h"
 #include "core/Primitives.h"
@@ -2814,6 +2815,79 @@ int main() {
         back.setYaw(kPi);
         walkFor(back, 3, 1);
         CHECK(back.feet().x < -7);
+    });
+    test("walker: walks through what doesn't collide, and all inside it", [&] {
+        Document d;
+        solidBox(d.mesh(), Vec3(0, 0, 0), Vec3(1, 1, 3));
+        Selection all;
+        all.faces = allFaces(d.mesh());
+        Id a = makeComponent(d.state, all, "Bush");
+        Id b = cloneInstance(d.state, a);
+        d.state.instances[a].xf = Mat4::translation(Vec3(5, -0.5, 0));
+        d.state.instances[a].collides = false;   // (only seen: walked through)
+        d.state.instances[b].xf = Mat4::translation(Vec3(-6, -0.5, 0));   // (the same component, solid)
+        CollisionWorld world;
+        world.buildFromModel(d.state);
+        Walker w(world);
+        w.spawn(Vec3(0, 0, 0));
+        walkFor(w, 3, 1);
+        CHECK(w.feet().x > 6.5);
+        Walker back(world);
+        back.spawn(Vec3(0, 0, 0));
+        back.setYaw(kPi);
+        walkFor(back, 3, 1);
+        CHECK(back.feet().x > -6 + 0.14 - 1e-6 && back.feet().x < -4.5);
+        bool solidSeen = false, passSeen = false;
+        for (const PlacedInstance& p : placedInstances(d.state)) (p.collides ? solidSeen : passSeen) = true;
+        CHECK(solidSeen && passSeen);
+    });
+    test("bake: the sun's shadow under a box, the sky darkened beside it, a chart for every face", [&] {
+        Document d;
+        rect(d.mesh(), -5, -5, 5, 5, 0);   // (a floor 10 m across)
+        Mesh boxM;
+        solidBox(boxM, Vec3(-1, -1, 0), Vec3(1, 1, 2));
+        Selection none;
+        // (the box a component of its own, placed at the middle: its faces under an instance)
+        for (const Face& f : boxM.faces) (void)f;
+        Mesh& m = d.mesh();
+        solidBox(m, Vec3(-1, -1, 0.001), Vec3(1, 1, 2));
+        Selection boxSel;
+        for (Id f = 0; f < (Id)m.faces.size(); ++f)
+            if (m.faces[f].alive && m.faces[f].outer.size() == 4 && std::fabs(m.pos(m.faces[f].outer[0]).z) + std::fabs(m.pos(m.faces[f].outer[2]).z) > 0.002)
+                boxSel.faces.insert(f);
+        const Id inst = makeComponent(d.state, boxSel, "Box");
+        BakeSettings bs;
+        bs.sun = Vec3(0, 0, 1), bs.texelsPerMeter = 4, bs.sunRays = 4, bs.skyRays = 32, bs.skyDistance = 2, bs.pageSize = 512;
+        BakeData out;
+        std::string err;
+        CHECK(bakeShadows(d.state, bs, out, {}, &err));
+        CHECK(!out.pages.empty() && out.signature == bakeSignature(d.state));
+        // the floor's chart: what a point on it gets
+        auto at = [&](const Vec3& p) {
+            for (const BakeChart& c : out.charts) {
+                if (c.instance != kNone) continue;
+                const Mesh& fm = d.state.mesh;
+                const Face& F = fm.faces[c.face];
+                if (std::fabs(F.normal.z) < 0.9 || std::fabs(fm.pos(F.outer[0]).z) > 1e-6) continue;   // (the floor: either way up)
+                const double u = (p - c.origin).dot(c.u), v = (p - c.origin).dot(c.v);
+                if (u < 0 || v < 0 || u > 1 || v > 1) continue;
+                const int x = std::clamp((int)(u * out.pageSize), 0, out.pageSize - 1), y = std::clamp((int)(v * out.pageSize), 0, out.pageSize - 1);
+                const uint8_t* px = &out.pages[(size_t)c.page][((size_t)y * out.pageSize + x) * 4];
+                return std::pair<int, int>(px[0], px[1]);
+            }
+            return std::pair<int, int>(-1, -1);
+        };
+        const auto under = at(Vec3(0, 0, 0)), open = at(Vec3(4, 4, 0)), beside = at(Vec3(1.15, 0, 0));
+        CHECK(under.first >= 0 && under.first < 30);          // (in the box's shadow)
+        CHECK(open.first > 230 && open.second > 230);          // (in the open: sun and sky)
+        CHECK(beside.second >= 0 && beside.second < open.second - 40);   // (at the box's foot: less of the sky)
+        // every face has its chart, the box's under its instance
+        int boxCharts = 0;
+        for (const BakeChart& c : out.charts) boxCharts += c.instance == inst;
+        CHECK(boxCharts >= 5 && out.chart(inst, inst, out.charts.back().face) != nullptr);
+        // moved: stale
+        d.state.instances[inst].xf = Mat4::translation(Vec3(2, 0, 0));
+        CHECK(bakeSignature(d.state) != out.signature);
     });
     test("walker: terrain from the noise effect is walkable", [&] {
         Mesh m;

@@ -35,8 +35,20 @@ public:
     void mouseRelease(const MouseEvent& e) override;
     void mouseDoubleClick(const MouseEvent& e) override;
     void paintOverlay(QPainter& p) override;
+    bool keyPress(QKeyEvent* e) override;
+    bool keyRelease(QKeyEvent* e) override;
+    int dotsShown() const { return shownVerts_ ? int(dots_.size()) : 0; }   // (the vertices' dots last painted: 0 when none)
 
 private:
+    // Vertex mode: Shift held while nothing (or only vertices) is selected: every vertex seen shows as a dot to pick
+    bool vertexMode(Qt::KeyboardModifiers mods) const;
+    const std::vector<std::pair<Id, QPointF>>& visibleDots();
+    Id vertexAt(double x, double y);   // the seen vertex's dot within 9 px, or kNone
+    std::vector<std::pair<Id, QPointF>> dots_;
+    std::vector<double> dotsKey_;
+    Id hoverVert_ = kNone;
+    bool pressVerts_ = false, shownVerts_ = false;
+    Qt::KeyboardModifiers mods_;   // (as the last key or mouse event had them)
     void applyPick(Selection picked, Qt::KeyboardModifiers mods);
     void rectSelect(Qt::KeyboardModifiers mods);
     // What is under the cursor, passing by locked components (Hierarchy) as if they were not there.

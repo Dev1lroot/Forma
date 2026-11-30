@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(Forma VERSION 0.3.3 LANGUAGES CXX)
+project(Forma VERSION 0.4.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -24,6 +24,7 @@ add_library(forma_core SHARED
   src/core/Material.h src/core/Material.cpp
   src/core/Triangulate.h src/core/Triangulate.cpp
   src/core/Mesh.h src/core/Mesh.cpp
+  src/core/Bake.h src/core/Bake.cpp
   src/core/RoundCorners.h src/core/RoundCorners.cpp
   src/core/GearNotch.h src/core/GearNotch.cpp
   src/core/Slicer.h src/core/Slicer.cpp
@@ -103,7 +104,7 @@ add_executable(forma
   src/app/Viewport.h src/app/Viewport.cpp
   src/app/Icons.h src/app/Icons.cpp
   src/app/Panels.h src/app/Panels.cpp
-  src/app/MainWindow.h src/app/MainWindow.cpp
+  src/app/MainWindow.h src/app/MainWindow.cpp src/app/DockTitle.h src/app/DockTitle.cpp src/app/BakeDialog.h src/app/BakeDialog.cpp
   src/app/Plugins.h src/app/Plugins.cpp
   src/app/PluginBrowser.h src/app/PluginBrowser.cpp
   src/plugin/FormatPlugin.h

@@ -18,7 +18,8 @@ itself). The second half is the in-depth [reference](#reference).
 
 - **Toolbars** (Window → Toolbars shows or hides each): Standard, Views, Styles,
   Camera, Scene (lights and cameras), Solid Tools, and the large tool set on the left.
-- **Panels** (Window menu; drag them anywhere, they are remembered):
+- **Panels** (Window menu; drag them anywhere, they are remembered; each title bar has **minimize** (only its title
+  stays; again to open it), **detach** (a window of its own; again to put it back) and **close**):
   **Hierarchy** (everything in the model as a tree: search, show/hide, group, rename),
   **Properties** (the equipped tool's settings, or what is selected),
   **Materials**, **Instructor** (how the current tool works, F1), **Environment**
@@ -270,8 +271,10 @@ material in the Materials panel; painting with the default material erases.
 ![PBR materials in a low sun: oak floor, red brick, stone wall, marble, brushed steel, concrete, corrugated metal](docs/media/pbr.png)
 
 Drop an image on a face to texture it. The Materials panel and Browser hold colours,
-textures and a library of architectural PBR materials (bricks, stone, concrete,
-wood, tiles, metals, glass); the Material Editor makes your own **PBR** materials
+textures and two libraries of generated PBR materials: **Architectural** (bricks,
+stone, concrete, wood, tiles, metals, glass) and **Nature** (grass, dry grass, moss,
+soil, mud, sand, gravel, pebbles, rock, forest floor, tree bark, leaves, snow, ice,
+water); the Material Editor makes your own **PBR** materials
 (base colour, normal, metallic, roughness, occlusion, height, emission and opacity
 maps) and custom **GLSL surface shaders** with their own properties. The maps give
 real depth in grazing light, as above.
@@ -280,6 +283,9 @@ real depth in grazing light, as above.
 ![Red, green and blue lamps and a warm spot over shapes and a terrain](docs/media/lights.png)
 
 Point, spot and directional lights and cameras (Scene toolbar or Draw → Lights);
+**spawn points** (Draw → Spawn Point, or the Scene toolbar: click the ground, then the
+way to face) mark where players come into the world in Spatia, one at random each
+time when there are several;
 select one to edit it in Properties, Look Through a camera. The sun (Window →
 Environment) gives shadows; View → Render adds ambient occlusion and **Cinematic
 Lighting**: ray traced soft shadows from the sun and every light, and light rays in
@@ -396,7 +402,9 @@ and the other bones hang from them. Other bone names Spatia knows are in
 A component can be a **func_door**, **func_button** or **func_actor** (Tools →
 Properties): it plays its animation states in Game Mode when used or triggered, with
 targets and delays, and can run a **JavaScript** script. Any component can be a rigid
-body with mass, friction and bounce.
+body with mass, friction and bounce. **Collides** (on by default) makes it something to
+walk on and into, in Game Mode and in Spatia; turn it off for what is only seen
+(grass, leaves, a sculpture overhead) and players walk through it and all inside it.
 
 ## Game Mode
 ![Game Mode](docs/media/gamemode.png)
@@ -407,8 +415,19 @@ Collisions, stairs and slopes, physics bodies and scripted entities work as in a
 
 ## Files and 3D printing
 
-- **`.forma`**: open, documented JSON; everything is kept (n-gons, materials with
-  embedded images, components, animations, timeline, lights, view).
+- **`.scena`** (what Save writes): a zip, whole by itself: `scene.json` (lights, cameras, spawn points, entities,
+  timeline, bake, view), `body.forma` (the shape), `skeleton.spina` (the bones), `materials/*.materia` (each
+  material with its pictures and shader) and `lightmaps/`. Every format is declared in
+  [docs/FORMATS.md](docs/FORMATS.md).
+- **`.forma`**: a body, the shape alone (File → Export → Body only). Older `.forma` files, which held everything
+  (plain JSON, or the zip of format 2), still open; Save offers to save them as `.scena`.
+- **`.spina`**: the bones alone (File → Export → Bones; File → Import → Bones puts them on the same model).
+- **`.materia`**: one material (the Materials library keeps them so; File → Import → Material, or drop one on the
+  window). `.textura` is reserved for a texture format; any picture file stands in for now.
+- **Bake Shadows** (Tools → Bake Shadows…, or `forma --bake model.forma`): the sun's shadows (soft, as wide as the
+  sun's disc is set) and the creases' darkening, worked out once by rays over everything visible and saved with the
+  model as lightmaps, for Spatia to show. Detail (texels a metre), softness and how far creases reach are set there;
+  the sun is Window → Environment's. Once the geometry changes, the bake is stale and isn't saved till baked again.
 - **Import:** OBJ, 3MF, AMF, STL, PLY, OFF (File → Import, or Open). 3D printing files
   come in at their real size as a component, flat triangles joined back into faces.
 - **Export:** OBJ (n-gons), glTF 2.0 (PBR, lights, cameras), and for 3D printing 3MF

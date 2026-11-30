@@ -103,6 +103,9 @@ EntityProperties::EntityProperties(Document* doc, Viewport* vp, QWidget* parent)
     friction_ = number(0, 2, 0.05, QString());
     friction_->setToolTip(QStringLiteral("0 slides like ice; 1 grips like rubber"));
     bounce_ = number(0, 1, 0.05, QString());
+    collides_ = new QCheckBox(QStringLiteral("Collides: walked on and bumped into"), this);
+    collides_->setToolTip(QStringLiteral("Off for what is only seen (grass, leaves, a sculpture overhead): players walk through it, in Game Mode and in Spatia. What is inside it goes with it."));
+    phys->addWidget(collides_, 2, 0, 1, 6);
     phys->addWidget(physics_, 0, 0, 1, 6);
     phys->addWidget(new QLabel(QStringLiteral("Mass:"), this), 1, 0);
     phys->addWidget(mass_, 1, 1);
@@ -112,6 +115,7 @@ EntityProperties::EntityProperties(Document* doc, Viewport* vp, QWidget* parent)
     phys->addWidget(bounce_, 1, 5);
     generalLay->addLayout(phys);
     connect(physics_, &QCheckBox::toggled, this, [this](bool on) { edit("Physics", [&](EntityProps& e) { e.physics = on; }); });
+    connect(collides_, &QCheckBox::toggled, this, [this](bool on) { setCollides(on); });
     connect(mass_, &QDoubleSpinBox::valueChanged, this, [this](double v) { edit("Mass", [&](EntityProps& e) { e.mass = v; }); });
     connect(friction_, &QDoubleSpinBox::valueChanged, this, [this](double v) { edit("Friction", [&](EntityProps& e) { e.friction = v; }); });
     connect(bounce_, &QDoubleSpinBox::valueChanged, this, [this](double v) { edit("Bounce", [&](EntityProps& e) { e.bounce = v; }); });
@@ -314,6 +318,13 @@ void EntityProperties::setClass(const QString& classname) {
     });
 }
 
+void EntityProperties::setCollides(bool on) {
+    if (updating_ || !instance() || instance()->collides == on) return;
+    doc_->beginOp(on ? "Collides" : "Doesn't Collide");
+    instance()->collides = on;
+    doc_->commitOp();
+}
+
 void EntityProperties::setPhysics(bool on, double mass) {
     edit("Physics", [&](EntityProps& e) {
         e.physics = on;
@@ -363,6 +374,7 @@ void EntityProperties::refresh() {
     const bool isEntity = e.isEntity();
     for (QWidget* w : std::initializer_list<QWidget*>{start_, preset_, script_}) w->setEnabled(isEntity);
     physics_->setChecked(e.physics);
+    collides_->setChecked(in->collides);
     mass_->setValue(e.mass);
     friction_->setValue(e.friction);
     bounce_->setValue(e.bounce);

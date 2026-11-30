@@ -38,6 +38,7 @@ public:
     void setClass(const QString& classname);
     void choosePreset(const QString& name);
     void setPhysics(bool on, double mass);
+    void setCollides(bool on);   // walked on and bumped into (Game Mode, Spatia), or only seen
     QPlainTextEdit* scriptEdit() const { return script_; }
     QString message() const;
     // Targets tab.
@@ -80,6 +81,7 @@ private:
     QComboBox* start_;
     QListWidget* states_;
     QCheckBox* physics_;
+    QCheckBox* collides_;
     QDoubleSpinBox* mass_;
     QDoubleSpinBox* friction_;
     QDoubleSpinBox* bounce_;

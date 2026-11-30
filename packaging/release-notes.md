@@ -10,8 +10,23 @@ See the [README](https://github.com/Dev1lroot/Forma#readme) and the
 - **Linux:** `Forma-*-x86_64.AppImage`: make it executable (`chmod +x`) and run it.
   Built on Ubuntu 26.04 (needs a distribution of that age or newer).
 - **Windows (64-bit):** `Forma-*-windows-x64-setup.exe` installs it (Start menu,
-  desktop shortcut, opens .forma files); or unpack `Forma-*-windows-x64.zip`
+  desktop shortcut, opens .scena and .forma files); or unpack `Forma-*-windows-x64.zip`
   anywhere and run `bin\forma.exe`. Needs a graphics driver with OpenGL 3.3.
+
+### New in 0.4.0
+- **New file formats** (see [docs/FORMATS.md](https://github.com/Dev1lroot/Forma/blob/main/docs/FORMATS.md)): Forma
+  now saves a **`.scena`**, a zip that is whole by itself: the scene, its body (`.forma`), its bones (`.spina`),
+  each material (`.materia`, its pictures and shader inside) and its baked shadows. Older `.forma` files still
+  open; Save offers to keep them as `.scena`. File > Export > Body only / Bones, File > Import > Bones / Material.
+  The Materials library keeps `.materia` files, prefabs are `.scena`.
+- **Bake Shadows** (Tools > Bake Shadows, or `forma --bake model.scena`): soft sun shadows and crease darkening,
+  saved with the model for Spatia to show.
+- **Vertices:** hold Shift with nothing selected to see every vertex as a dot; click or drag to pick them, then
+  Move, Rotate or Scale just those.
+- **Toolbars:** an undocked toolbar has a title strip with its name and a close button; Window > Toolbars brings
+  it back, and Dock All Toolbars puts every one back.
+- Side panels can be minimized without losing their width; bones are drawn as Spatia Creator's tetrahedra.
+- The self-test no longer touches your own settings.
 
 ### New in 0.3.3
 - Gears that fit each other without the engineering: choose a tooth size and roughly

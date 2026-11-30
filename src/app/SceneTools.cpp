@@ -21,20 +21,27 @@
 namespace forma {
 
 PlaceObjectTool::PlaceObjectTool(Viewport* vp, ToolId id) : Tool(vp), id_(id) {
-    height_ = id == ToolId::PlaceDirectionalLight ? 5.0 : id == ToolId::PlaceCamera ? 1.6 : 2.0;
+    height_ = id == ToolId::PlaceDirectionalLight ? 5.0 : id == ToolId::PlaceCamera ? 1.6 : id == ToolId::PlaceSpawn ? 0.0 : 2.0;
 }
+
+static_assert(SceneObject::SpotLight == 1 && SceneObject::DirectionalLight == 2 && SceneObject::ViewCamera == 3 && SceneObject::SpawnPoint == 4,
+              "placeToolFor (Tool.h) counts the kinds so");
 
 SceneObject::Kind PlaceObjectTool::kind() const {
     switch (id_) {
     case ToolId::PlaceSpotLight: return SceneObject::SpotLight;
     case ToolId::PlaceDirectionalLight: return SceneObject::DirectionalLight;
     case ToolId::PlaceCamera: return SceneObject::ViewCamera;
+    case ToolId::PlaceSpawn: return SceneObject::SpawnPoint;
     default: return SceneObject::PointLight;
     }
 }
 
 QString PlaceObjectTool::status() const {
+    if (aiming_ && kind() == SceneObject::SpawnPoint) return QStringLiteral("Click the way players face when they come in. Esc cancels.");
     if (aiming_) return QStringLiteral("Click the point it aims at. Esc cancels.");
+    if (kind() == SceneObject::SpawnPoint)
+        return QStringLiteral("Click the ground where players come into the world; type a value to stand them that high above it.");
     return QStringLiteral("Click a surface or the ground to place it %1 above that point; type a value for another height.").arg(fmtLen(height_));
 }
 
@@ -83,14 +90,14 @@ void PlaceObjectTool::mousePress(const MouseEvent& e) {
 }
 
 SceneObject& placementDefaults(SceneObject::Kind kind) {
-    static SceneObject defs[4] = {};
+    static SceneObject defs[5] = {};
     static bool init = false;
     if (!init) {
-        for (int k = 0; k < 4; ++k) defs[k].kind = (SceneObject::Kind)k;
+        for (int k = 0; k < 5; ++k) defs[k].kind = (SceneObject::Kind)k;
         defs[SceneObject::DirectionalLight].intensity = 0.5;
         init = true;
     }
-    return defs[std::clamp((int)kind, 0, 3)];
+    return defs[std::clamp((int)kind, 0, 4)];
 }
 
 void PlaceObjectTool::place(const Vec3& target) {
@@ -268,7 +275,8 @@ ScenePanel::ScenePanel(Document* doc, Viewport* vp, QWidget* parent) : QWidget(p
     addRow->setContentsMargins(0, 0, 0, 0);
     struct Add { ToolId id; const char* tip; };
     for (const Add& a : {Add{ToolId::PlacePointLight, "Add a point light"}, Add{ToolId::PlaceSpotLight, "Add a spot light"},
-                         Add{ToolId::PlaceDirectionalLight, "Add a directional light"}, Add{ToolId::PlaceCamera, "Place a camera"}}) {
+                         Add{ToolId::PlaceDirectionalLight, "Add a directional light"}, Add{ToolId::PlaceCamera, "Place a camera"},
+                         Add{ToolId::PlaceSpawn, "Place a spawn point (where players come into the world in Spatia)"}}) {
         auto* b = new QToolButton(this);
         b->setIcon(Icons::get(Icons::toolIconName(a.id)));
         b->setIconSize(QSize(22, 22));
@@ -402,9 +410,7 @@ void ScenePanel::refresh() {
         for (int i = 0; i < names.size(); ++i) {
             auto* it = new QListWidgetItem(names[i], list_);
             it->setData(Qt::UserRole, ids[i]);
-            const ToolId tool = objs[ids[i]].kind == SceneObject::SpotLight ? ToolId::PlaceSpotLight
-                              : objs[ids[i]].kind == SceneObject::DirectionalLight ? ToolId::PlaceDirectionalLight
-                              : objs[ids[i]].kind == SceneObject::ViewCamera ? ToolId::PlaceCamera : ToolId::PlacePointLight;
+            const ToolId tool = placeToolFor(objs[ids[i]].kind);
             it->setIcon(Icons::get(Icons::toolIconName(tool)));
         }
     }
@@ -440,11 +446,11 @@ void ScenePanel::refresh() {
         show(range_, distance);
         show(cone_, o.kind == SceneObject::SpotLight);
         show(softness_, o.kind == SceneObject::SpotLight);
-        show(fov_, !light);
-        show(perspective_, !light);
+        show(fov_, o.isCamera());
+        show(perspective_, o.isCamera());
         show(target_[0]->parentWidget(), o.aims());
-        lookThrough_->setVisible(!light);
-        fromView_->setVisible(!light);
+        lookThrough_->setVisible(o.isCamera());
+        fromView_->setVisible(o.isCamera());
     }
     updating_ = false;
 }

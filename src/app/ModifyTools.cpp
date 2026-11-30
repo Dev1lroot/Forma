@@ -64,6 +64,8 @@ std::set<Id> selectionVertices(const Mesh& m, const Selection& s) {
             vs.insert(m.edges[e].v[0]);
             vs.insert(m.edges[e].v[1]);
         }
+    for (Id v : s.verts)
+        if (v >= 0 && v < (Id)m.vertices.size() && m.vertices[v].alive) vs.insert(v);
     return vs;
 }
 
@@ -103,7 +105,7 @@ void selectConnected(const Mesh& m, Selection& s) {
 QString SelectTool::status() const {
     if (vp_->doc().editingComponent())
         return QStringLiteral("Editing component: changes apply to every copy. Click outside it or press Esc to close it.");
-    return QStringLiteral("Select objects. Ctrl = add, Shift = add/subtract, Ctrl+Shift = subtract. Drag to select multiple; double-click a face to include its edges, triple-click for connected geometry, double-click a component to edit it.");
+    return QStringLiteral("Select objects. Ctrl = add, Shift = add/subtract, Ctrl+Shift = subtract. Drag to select multiple; double-click a face to include its edges, triple-click for connected geometry, double-click a component to edit it. Hold Shift with nothing selected to see the vertices: click or drag to pick them, then Move them.");
 }
 
 PickResult SelectTool::pickFree(double x, double y) {
@@ -138,12 +140,14 @@ void SelectTool::applyPick(Selection picked, Qt::KeyboardModifiers mods) {
         for (Id i : picked.instances) s.instances.erase(i);
         for (Id o : picked.objects) s.objects.erase(o);
         for (Id b : picked.bones) s.bones.erase(b);
+        for (Id v : picked.verts) s.verts.erase(v);
     } else if (ctrl) {
         s.faces.insert(picked.faces.begin(), picked.faces.end());
         s.edges.insert(picked.edges.begin(), picked.edges.end());
         s.instances.insert(picked.instances.begin(), picked.instances.end());
         s.objects.insert(picked.objects.begin(), picked.objects.end());
         s.bones.insert(picked.bones.begin(), picked.bones.end());
+        s.verts.insert(picked.verts.begin(), picked.verts.end());
     } else if (shift) {
         for (Id f : picked.faces)
             if (!s.faces.erase(f)) s.faces.insert(f);
@@ -155,6 +159,8 @@ void SelectTool::applyPick(Selection picked, Qt::KeyboardModifiers mods) {
             if (!s.objects.erase(o)) s.objects.insert(o);
         for (Id b : picked.bones)
             if (!s.bones.erase(b)) s.bones.insert(b);
+        for (Id v : picked.verts)
+            if (!s.verts.erase(v)) s.verts.insert(v);
     } else {
         s = picked;
     }
@@ -185,12 +191,19 @@ void SelectTool::mousePress(const MouseEvent& e) {
     }
     pressed_ = true;
     dragging_ = false;
+    pressVerts_ = vertexMode(e.mods);
     pressPos_ = curPos_ = QPointF(e.x, e.y);
 }
 
 void SelectTool::mouseMove(const MouseEvent& e) {
     lastMouse_ = e;
-    if (!pressed_) return;
+    mods_ = e.mods;
+    if (!pressed_) {   // (vertex mode: the dot under the cursor lights up)
+        const Id h = vertexMode(e.mods) ? vertexAt(e.x, e.y) : kNone;
+        if (h != hoverVert_ || vertexMode(e.mods) != shownVerts_) update();
+        hoverVert_ = h;
+        return;
+    }
     curPos_ = QPointF(e.x, e.y);
     if (!dragging_ && (curPos_ - pressPos_).manhattanLength() > 4) dragging_ = true;
     if (dragging_) update();
@@ -201,10 +214,23 @@ void SelectTool::mouseRelease(const MouseEvent& e) {
     pressed_ = false;
     if (dragging_) {
         dragging_ = false;
-        rectSelect(e.mods);
+        if (pressVerts_) {   // the vertices' dots inside the rectangle
+            const QRectF r = QRectF(pressPos_, curPos_).normalized();
+            Selection s;
+            for (const auto& [v, at] : visibleDots())
+                if (r.contains(at)) s.verts.insert(v);
+            applyPick(s, e.mods);
+        } else rectSelect(e.mods);
         update();
         return;
     }
+    if (pressVerts_)
+        if (const Id v = vertexAt(e.x, e.y); v != kNone) {
+            Selection s;
+            s.verts.insert(v);
+            applyPick(s, e.mods);
+            return;
+        }
     PickResult pr = pickFree(e.x, e.y);
     Selection s;
     const Id object = objectFree(e.x, e.y);
@@ -362,7 +388,81 @@ void SelectTool::rectSelect(Qt::KeyboardModifiers mods) {
     applyPick(s, mods);
 }
 
+bool SelectTool::vertexMode(Qt::KeyboardModifiers mods) const {
+    const Selection& s = vp_->doc().selection;
+    return (mods & Qt::ShiftModifier) && !(mods & Qt::ControlModifier) && !(vp_->doc().state.editing == kNone && vp_->doc().state.geometryLocked) &&
+           (s.empty() || s.onlyVerts());
+}
+
+const std::vector<std::pair<Id, QPointF>>& SelectTool::visibleDots() {
+    // the active mesh's vertices that the camera sees (not behind a face): worked out again only when the view or the
+    // geometry changes
+    const Mesh& m = mesh();
+    std::vector<double> key;
+    const Mat4 vpm = cam().viewProjection();
+    for (int i = 0; i < 16; ++i) key.push_back(vpm.m[i]);
+    key.push_back(vp_->width()), key.push_back(vp_->height()), key.push_back(double(reinterpret_cast<uintptr_t>(&m)));
+    double h = 0;
+    for (const Vertex& v : m.vertices) h = h * 1.000001 + (v.alive ? v.p.x * 3 + v.p.y * 5 + v.p.z * 7 + 1 : 0.5);
+    key.push_back(double(m.vertices.size())), key.push_back(h);
+    if (key == dotsKey_) return dots_;
+    dotsKey_ = std::move(key);
+    dots_.clear();
+    const QRectF view(-8, -8, vp_->width() + 16, vp_->height() + 16);
+    for (Id v = 0; v < (Id)m.vertices.size() && dots_.size() < 50000; ++v) {
+        if (!m.vertices[v].alive || m.vertexEdges(v).empty()) continue;
+        double x, y;
+        if (!cam().project(m.pos(v), x, y) || !view.contains(QPointF(x, y))) continue;
+        const Ray r = cam().ray(x, y);
+        const double tv = (m.pos(v) - r.origin).dot(r.dir);
+        double t = 1e300;
+        const Id f = engine().pickFace(x, y, &t);
+        if (f != kNone && t < tv - std::max(1e-4, tv * 1e-3)) continue;   // (behind a face)
+        dots_.push_back({v, QPointF(x, y)});
+    }
+    return dots_;
+}
+
+Id SelectTool::vertexAt(double x, double y) {
+    Id best = kNone;
+    double bd = 9 * 9;
+    for (const auto& [v, at] : visibleDots()) {
+        const double d = (at.x() - x) * (at.x() - x) + (at.y() - y) * (at.y() - y);
+        if (d < bd) bd = d, best = v;
+    }
+    return best;
+}
+
+bool SelectTool::keyPress(QKeyEvent* e) {
+    const bool r = Tool::keyPress(e);
+    mods_ = e->modifiers() | (e->key() == Qt::Key_Shift ? Qt::ShiftModifier : Qt::NoModifier);
+    if (e->key() == Qt::Key_Shift) hoverVert_ = vertexMode(e->modifiers() | Qt::ShiftModifier) ? vertexAt(lastMouse_.x, lastMouse_.y) : kNone, update();
+    return r;
+}
+
+bool SelectTool::keyRelease(QKeyEvent* e) {
+    const bool r = Tool::keyRelease(e);
+    mods_ = e->modifiers() & ~(e->key() == Qt::Key_Shift ? Qt::ShiftModifier : Qt::NoModifier);
+    if (e->key() == Qt::Key_Shift) hoverVert_ = kNone, update();
+    return r;
+}
+
 void SelectTool::paintOverlay(QPainter& p) {
+    shownVerts_ = vertexMode(mods_);
+    if (shownVerts_ || (pressed_ && pressVerts_)) {   // every vertex the camera sees, a dot; the one under the cursor larger
+        p.save();
+        p.setPen(QPen(QColor(255, 255, 255), 1));
+        p.setBrush(QColor(20, 20, 20));
+        for (const auto& [v, at] : visibleDots())
+            if (!doc().selection.verts.count(v)) p.drawEllipse(at, 2.6, 2.6);
+        if (hoverVert_ != kNone)
+            for (const auto& [v, at] : visibleDots())
+                if (v == hoverVert_) {
+                    p.setBrush(QColor(255, 170, 0));
+                    p.drawEllipse(at, 5, 5);
+                }
+        p.restore();
+    }
     if (!dragging_) return;
     QRectF r = QRectF(pressPos_, curPos_).normalized();
     bool crossing = curPos_.x() < pressPos_.x();

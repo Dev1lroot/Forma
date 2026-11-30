@@ -84,14 +84,14 @@ QString savePrefab(const ModelState& state, Id def, const QString& name, const Q
     }
     const QDir dir(assetDir(QStringLiteral("prefabs")));
     const QString base = safeFileName(name);
-    QString path = dir.filePath(base + QStringLiteral(".forma"));
-    for (int i = 2; QFileInfo::exists(path); ++i) path = dir.filePath(QStringLiteral("%1 %2.forma").arg(base).arg(i));
+    QString path = dir.filePath(base + QStringLiteral(".scena"));
+    for (int i = 2; QFileInfo::exists(path); ++i) path = dir.filePath(QStringLiteral("%1 %2.scena").arg(base).arg(i));
     QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly)) {
         if (error) *error = f.errorString();
         return {};
     }
-    f.write(modelToJson(prefab, view));
+    f.write(modelToScena(prefab, view));
     if (!f.commit()) {
         if (error) *error = f.errorString();
         return {};
@@ -107,7 +107,8 @@ bool loadPrefab(const QString& path, ModelState& out, QString* name, QImage* thu
     }
     QJsonObject view;
     ModelState st;
-    if (!modelFromJson(f.readAll(), st, &view, error)) return false;
+    const QByteArray bytes = f.readAll();   // (a .forma as it is now, a zip, or as it was, the plain JSON)
+    if (!modelFromBytes(bytes, st, &view, error)) return false;
     // A model that was saved by hand into the folder: its loose geometry and
     // components together make up the prefab.
     int roots = 0;
@@ -145,18 +146,19 @@ bool loadPrefab(const QString& path, ModelState& out, QString* name, QImage* thu
     return true;
 }
 
-QStringList prefabFiles() { return filesIn(assetDirs(QStringLiteral("prefabs")), {QStringLiteral("*.forma"), QStringLiteral("*.gsketch")}); }
+QStringList prefabFiles() {
+    return filesIn(assetDirs(QStringLiteral("prefabs")), {QStringLiteral("*.scena"), QStringLiteral("*.forma"), QStringLiteral("*.gsketch")});
+}
 
 QString saveLibraryMaterial(const Material& m, QString* error) {
-    const QString path = QDir(assetDir(QStringLiteral("materials"))).filePath(safeFileName(QString::fromStdString(m.name)) + QStringLiteral(".fmat"));
+    // (a .materia: FORMATS.md)
+    const QString path = QDir(assetDir(QStringLiteral("materials"))).filePath(safeFileName(QString::fromStdString(m.name)) + QStringLiteral(".materia"));
     QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly)) {
         if (error) *error = f.errorString();
         return {};
     }
-    QJsonObject root = materialToJson(m);
-    root["format"] = "Forma Material";
-    f.write(QJsonDocument(root).toJson(QJsonDocument::Compact));
+    f.write(materialToMateria(m));
     if (!f.commit()) {
         if (error) *error = f.errorString();
         return {};
@@ -164,12 +166,16 @@ QString saveLibraryMaterial(const Material& m, QString* error) {
     return path;
 }
 
-QStringList libraryMaterialFiles() { return filesIn(assetDirs(QStringLiteral("materials")), {QStringLiteral("*.fmat"), QStringLiteral("*.gsmat")}); }
+QStringList libraryMaterialFiles() {
+    return filesIn(assetDirs(QStringLiteral("materials")), {QStringLiteral("*.materia"), QStringLiteral("*.fmat"), QStringLiteral("*.gsmat")});
+}
 
 bool loadLibraryMaterial(const QString& path, Material& out) {
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) return false;
-    const QJsonDocument d = QJsonDocument::fromJson(f.readAll());
+    const QByteArray bytes = f.readAll();
+    if (isPackage(bytes)) return materialFromMateria(bytes, out);   // (a .materia; .fmat and .gsmat: the plain JSON they were)
+    const QJsonDocument d = QJsonDocument::fromJson(bytes);
     const QString format = d.isObject() ? d.object()["format"].toString() : QString();
     if (format != QLatin1String("Forma Material") && format != QLatin1String("GNUSketch Material")) return false; // (.gsmat from before the rename)
     out = materialFromJson(d.object());

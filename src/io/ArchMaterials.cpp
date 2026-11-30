@@ -359,12 +359,224 @@ const std::vector<Spec>& specs() {
     return all;
 }
 
+
+// Distance to the nearest and the second nearest of `cells` x `cells` jittered points (tiling): stones, leaves, cells.
+struct Cell {
+    float d1 = 9, d2 = 9;
+    int id = 0;
+};
+Cell worley(float u, float v, int cells, float jitter, int seed, float stretch = 1) {
+    Cell c;
+    const int cx = (int)std::floor(u * cells), cy = (int)std::floor(v * cells);
+    for (int y = cy - 1; y <= cy + 1; ++y)
+        for (int x = cx - 1; x <= cx + 1; ++x) {
+            const int hx = ((x % cells) + cells) % cells, hy = ((y % cells) + cells) % cells;
+            const float px = (x + 0.5f + (rnd(hx, hy, seed) - 0.5f) * jitter) / cells, py = (y + 0.5f + (rnd(hx, hy, seed + 1) - 0.5f) * jitter) / cells;
+            const float d = std::hypot((u - px) * stretch, v - py);
+            if (d < c.d1) {
+                c.d2 = c.d1;
+                c.d1 = d;
+                c.id = hash2(hx, hy, seed + 2) & 255;
+            } else if (d < c.d2) {
+                c.d2 = d;
+            }
+        }
+    return c;
+}
+
+// Grass seen from above: blades in clumps, darker at their roots, their tips paler and drier here and there.
+Pixel grass(float u, float w, const Rgb& root, const Rgb& tip, const Rgb& dry, float dryness, int seed) {
+    const float blade = noise(u, w, 192, seed), fine = noise(u, w, 384, seed + 1);
+    const float clump = fbm(u, w, 6, 4, seed + 2), patch = fbm(u, w, 3, 3, seed + 3);
+    const float h = blade * 0.6f + fine * 0.4f;
+    Pixel p;
+    p.color = lerp(root, tip, clamp01(h * 0.9f + clump * 0.3f));
+    p.color = lerp(p.color, dry, clamp01(box(0.55f, 0.85f, patch) * dryness + box(0.8f, 0.95f, fine) * 0.25f));
+    p.height = h * (0.7f + clump * 0.3f);
+    p.rough = 0.82f + fine * 0.15f;
+    return p;
+}
+
+const std::vector<Spec>& natureSpecs() {
+    static const std::vector<Spec> all = [] {
+        std::vector<Spec> v;
+        v.push_back({"Grass", 1.0, 1.0, 7.f, false, false,
+                     [](float u, float w) { return grass(u, w, rgb8(34, 64, 22), rgb8(104, 150, 50), rgb8(150, 148, 72), 0.35f, 201); }, {}});
+        v.push_back({"Dry Grass", 1.0, 1.0, 7.f, false, false,
+                     [](float u, float w) { return grass(u, w, rgb8(86, 78, 40), rgb8(186, 166, 98), rgb8(206, 190, 130), 0.6f, 211); }, {}});
+        v.push_back({"Moss", 0.8, 0.8, 9.f, true, false,
+                     [](float u, float w) {
+                         Pixel p;
+                         const float lump = fbm(u, w, 8, 5, 221), fine = noise(u, w, 256, 222);
+                         p.color = lerp(rgb8(36, 58, 18), rgb8(92, 126, 34), lump * 0.7f + fine * 0.3f);
+                         p.color = lerp(p.color, rgb8(140, 150, 60), box(0.78f, 0.95f, fine) * 0.4f);
+                         p.height = lump * 0.8f + fine * 0.2f;
+                         p.rough = 0.95f;
+                         return p;
+                     }, {}});
+        v.push_back({"Soil", 1.5, 1.5, 6.f, false, false,
+                     [](float u, float w) {
+                         Pixel p;
+                         const float big = fbm(u, w, 5, 5, 231), fine = noise(u, w, 220, 232);
+                         const float speck = box(0.86f, 0.92f, noise(u, w, 140, 233));
+                         p.color = lerp(rgb8(62, 44, 30), rgb8(110, 82, 56), big * 0.75f + fine * 0.25f);
+                         p.color = lerp(p.color, rgb8(150, 140, 126), speck * 0.7f);
+                         p.height = big * 0.6f + fine * 0.2f + speck * 0.3f;
+                         p.rough = 0.92f + fine * 0.08f;
+                         return p;
+                     }, {}});
+        v.push_back({"Mud", 2.0, 2.0, 5.f, false, false,
+                     [](float u, float w) {
+                         Pixel p;
+                         const float big = fbm(u, w, 4, 5, 241), fine = fbm(u, w, 64, 3, 242);
+                         const float wet = box(0.38f, 0.3f, big);   // (puddles where it is lowest)
+                         p.color = lerp(rgb8(70, 52, 36), rgb8(98, 76, 52), fine);
+                         p.color = lerp(p.color, rgb8(42, 32, 24), wet * 0.8f);
+                         p.height = big * 0.7f + fine * 0.3f * (1 - wet);
+                         p.rough = mixf(0.85f, 0.12f, wet);
+                         return p;
+                     }, {}});
+        v.push_back({"Sand", 2.0, 2.0, 4.f, false, false,
+                     [](float u, float w) {
+                         Pixel p;
+                         const float warp = fbm(u, w, 4, 3, 251), grain = noise(u, w, 384, 252);
+                         const float ripple = 0.5f + 0.5f * std::sin((w * 9 + warp * 1.5f) * 6.2832f);
+                         p.color = lerp(rgb8(196, 170, 124), rgb8(226, 206, 160), ripple * 0.4f + grain * 0.4f + warp * 0.2f);
+                         p.color = lerp(p.color, rgb8(120, 104, 82), box(0.9f, 0.97f, grain) * 0.5f);
+                         p.height = ripple * 0.6f + grain * 0.2f;
+                         p.rough = 0.9f;
+                         return p;
+                     }, {}});
+        v.push_back({"Gravel", 1.0, 1.0, 10.f, true, false,
+                     [](float u, float w) {
+                         const Cell c = worley(u, w, 16, 0.9f, 261);
+                         const float e = (c.d2 - c.d1) * 16, stone = box(0.02f, 0.25f, e);
+                         const float g = noise(u, w, 256, 262), shade = c.id / 255.f;
+                         Pixel p;
+                         const Rgb s = lerp(lerp(rgb8(98, 96, 92), rgb8(168, 164, 156), shade), rgb8(138, 120, 100), box(0.7f, 1.f, shade) * 0.6f);
+                         p.color = lerp(rgb8(44, 40, 36), lerp(s, rgb8(70, 68, 66), g * 0.3f), stone);
+                         p.height = stone * (0.5f + std::min(e, 0.6f) * 0.6f) + g * 0.05f;
+                         p.rough = 0.8f + g * 0.15f;
+                         return p;
+                     }, {}});
+        v.push_back({"Pebbles", 1.0, 1.0, 12.f, true, false,
+                     [](float u, float w) {
+                         const Cell c = worley(u, w, 8, 0.8f, 271, 1.3f);
+                         const float e = (c.d2 - c.d1) * 8, stone = box(0.03f, 0.2f, e);
+                         const float g = fbm(u, w, 64, 2, 272), shade = c.id / 255.f;
+                         static const Rgb tones[4] = {rgb8(130, 128, 124), rgb8(150, 132, 108), rgb8(96, 98, 104), rgb8(176, 170, 160)};
+                         Pixel p;
+                         p.color = lerp(rgb8(54, 48, 40), lerp(tones[c.id & 3], tones[(c.id >> 2) & 3], shade * 0.4f + g * 0.3f), stone);
+                         p.height = stone * (0.45f + std::sqrt(std::min(e, 0.7f)) * 0.55f);
+                         p.rough = mixf(0.95f, 0.45f + g * 0.25f, stone);
+                         return p;
+                     }, {}});
+        v.push_back({"Rock", 2.0, 2.0, 11.f, true, false,
+                     [](float u, float w) {
+                         Pixel p;
+                         const float big = fbm(u, w, 3, 6, 281), mid = fbm(u, w, 12, 4, 282), fine = noise(u, w, 256, 283);
+                         const float crack = 1 - box(0.0f, 0.035f, std::abs(fbm(u, w, 5, 4, 284) - 0.5f));
+                         const float strata = 0.5f + 0.5f * std::sin((w * 6 + big * 2) * 6.2832f);
+                         p.color = lerp(rgb8(92, 90, 86), rgb8(150, 146, 138), mid * 0.6f + strata * 0.25f + fine * 0.15f);
+                         p.color = lerp(p.color, rgb8(110, 96, 78), box(0.6f, 0.8f, big) * 0.35f);
+                         p.color = lerp(p.color, rgb8(40, 38, 36), crack * 0.8f);
+                         p.height = big * 0.5f + mid * 0.35f + fine * 0.1f - crack * 0.35f;
+                         p.rough = 0.82f + fine * 0.15f;
+                         return p;
+                     }, {}});
+        v.push_back({"Forest Floor", 1.5, 1.5, 9.f, true, false,
+                     [](float u, float w) {
+                         // Fallen leaves over soil, a twig here and there.
+                         const Cell c = worley(u, w, 14, 1.0f, 291, 1.8f);
+                         const float leaf = box(0.04f, 0.3f, (c.d2 - c.d1) * 14);
+                         const float shade = c.id / 255.f, g = fbm(u, w, 32, 3, 292);
+                         static const Rgb tones[4] = {rgb8(120, 74, 34), rgb8(150, 104, 44), rgb8(92, 60, 36), rgb8(110, 100, 48)};
+                         const float twig = box(0.0f, 0.012f, std::abs(frac(u * 3 + fbm(u, w, 4, 2, 293) * 1.5f) - 0.5f)) * box(0.62f, 0.7f, fbm(u, w, 6, 2, 294));
+                         Pixel p;
+                         p.color = lerp(rgb8(46, 34, 24), lerp(tones[c.id & 3], rgb8(60, 44, 28), shade * 0.5f + g * 0.2f), leaf);
+                         p.color = lerp(p.color, rgb8(74, 58, 40), twig);
+                         p.height = leaf * (0.5f + shade * 0.3f) + twig * 0.4f + g * 0.1f;
+                         p.rough = 0.9f;
+                         return p;
+                     }, {}});
+        v.push_back({"Tree Bark", 0.8, 1.2, 14.f, true, false,
+                     [](float u, float w) {
+                         // Ridges running up the trunk, split by deep fissures that wander.
+                         const float warp = fbm(u, w, 4, 4, 301);
+                         const float x = u * 9 + warp * 1.6f;
+                         const float ridge = std::pow(std::abs(std::sin(x * 3.14159f)), 0.6f);
+                         const float plates = box(0.3f, 0.6f, fbm(u, w, 16, 3, 302));
+                         const float g = noise(u, w, 256, 303);
+                         Pixel p;
+                         p.color = lerp(rgb8(44, 34, 26), lerp(rgb8(96, 80, 64), rgb8(132, 118, 100), plates * 0.6f + g * 0.4f), ridge);
+                         p.color = lerp(p.color, rgb8(86, 98, 62), box(0.7f, 0.85f, fbm(u, w, 6, 3, 304)) * 0.3f * ridge);
+                         p.height = ridge * (0.6f + plates * 0.3f) + g * 0.08f;
+                         p.rough = 0.9f + g * 0.1f;
+                         return p;
+                     }, {}});
+        v.push_back({"Leaves", 1.0, 1.0, 8.f, true, false,
+                     [](float u, float w) {
+                         // A canopy's leaves, overlapping, dark gaps between them.
+                         const Cell c = worley(u, w, 10, 1.0f, 311, 1.6f);
+                         const float leaf = box(0.03f, 0.25f, (c.d2 - c.d1) * 10), shade = c.id / 255.f;
+                         const float vein = box(0.0f, 0.02f, std::abs(frac(u * 10 + 0.5f) - 0.5f)) * leaf;
+                         Pixel p;
+                         p.color = lerp(rgb8(16, 32, 12), lerp(rgb8(46, 96, 30), rgb8(96, 140, 46), shade), leaf);
+                         p.color = lerp(p.color, rgb8(120, 160, 70), vein * 0.4f);
+                         p.height = leaf * (0.6f + shade * 0.4f);
+                         p.rough = mixf(0.95f, 0.55f, leaf);
+                         return p;
+                     }, {}});
+        v.push_back({"Snow", 2.0, 2.0, 3.f, false, false,
+                     [](float u, float w) {
+                         Pixel p;
+                         const float drift = fbm(u, w, 4, 5, 321), fine = noise(u, w, 384, 322);
+                         p.color = lerp(rgb8(206, 216, 230), rgb8(246, 248, 252), drift * 0.7f + fine * 0.3f);
+                         p.height = drift * 0.8f + fine * 0.1f;
+                         p.rough = box(0.97f, 0.995f, fine) > 0.5f ? 0.2f : 0.7f;   // (sparkles)
+                         return p;
+                     }, {}});
+        v.push_back({"Ice", 2.0, 2.0, 2.f, false, false,
+                     [](float u, float w) {
+                         Pixel p;
+                         const float big = fbm(u, w, 4, 4, 331);
+                         const Cell c = worley(u, w, 6, 1.0f, 332);
+                         const float crack = 1 - box(0.0f, 0.015f, c.d2 - c.d1);
+                         p.color = lerp(rgb8(150, 190, 210), rgb8(210, 232, 242), big);
+                         p.color = lerp(p.color, rgb8(236, 246, 250), crack * 0.7f);
+                         p.height = 0.5f + big * 0.1f - crack * 0.2f;
+                         p.rough = 0.06f + crack * 0.3f;
+                         return p;
+                     },
+                     [](Material& m) { m.opacity = 0.85f; }});
+        v.push_back({"Water", 3.0, 3.0, 3.f, false, false,
+                     [](float u, float w) {
+                         Pixel p;
+                         const float wave = fbm(u, w, 6, 4, 341), ripple = 0.5f + 0.5f * std::sin((u * 7 + w * 4 + wave * 3) * 6.2832f);
+                         p.color = lerp(rgb8(22, 62, 84), rgb8(46, 102, 124), wave * 0.6f + ripple * 0.2f);
+                         p.height = wave * 0.7f + ripple * 0.3f;
+                         p.rough = 0.04f;
+                         return p;
+                     },
+                     [](Material& m) {
+                         m.opacity = 0.7f;
+                         m.maps[MapOcclusion] = MaterialMap();
+                     }});
+        return v;
+    }();
+    return all;
+}
+
 struct Slot {
     std::once_flag once;
     Material material;
 };
 std::vector<Slot>& allSlots() {
     static std::vector<Slot> s(specs().size());
+    return s;
+}
+std::vector<Slot>& natureSlots() {
+    static std::vector<Slot> s(natureSpecs().size());
     return s;
 }
 
@@ -379,10 +591,20 @@ const Material& architecturalMaterial(int index) {
     return slot.material;
 }
 
+int natureMaterialCount() { return (int)natureSpecs().size(); }
+std::string natureMaterialName(int index) { return natureSpecs()[index].name; }
+
+const Material& natureMaterial(int index) {
+    Slot& slot = natureSlots()[index];
+    std::call_once(slot.once, [&] { build(natureSpecs()[index], slot.material); });
+    return slot.material;
+}
+
 void prepareArchitecturalMaterials() {
     static std::once_flag started;
     std::call_once(started, [] {
         for (int i = 0; i < architecturalMaterialCount(); ++i) QThreadPool::globalInstance()->start([i] { architecturalMaterial(i); });
+        for (int i = 0; i < natureMaterialCount(); ++i) QThreadPool::globalInstance()->start([i] { natureMaterial(i); });
     });
 }
 

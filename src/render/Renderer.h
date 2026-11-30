@@ -56,6 +56,23 @@ struct Preview {
     void line(const Vec3& a, const Vec3& b, const Color& c, float w = 1.0f, Dash d = Dash::None, bool depth = false) {
         lines.push_back({a, b, c, w, d, depth});
     }
+    // a bone as Spatia's Creator Companion shows it: a see-through tetrahedron, its base round the head (the side laid
+    // to its parent), its point at the tail; c's alpha its see-through-ness
+    void bone(const Vec3& head, const Vec3& tail, const Color& c) {
+        Vec3 dir = tail - head;
+        const double len = dir.length();
+        if (len < 1e-9) return;
+        dir = dir / len;
+        const Vec3 u = (std::fabs(dir.z) < 0.9 ? dir.cross(Vec3(0, 0, 1)) : dir.cross(Vec3(1, 0, 0))).normalized(), v = dir.cross(u);
+        const double r = len * 0.14;
+        const Vec3 base = head + dir * (len * 0.12);
+        Vec3 k[3];
+        for (int i = 0; i < 3; ++i) k[i] = base + (u * std::cos(i * 2.0943951) + v * std::sin(i * 2.0943951)) * r;
+        for (int i = 0; i < 3; ++i) {
+            polys.push_back({{head, k[i], k[(i + 1) % 3]}, c});
+            polys.push_back({{k[i], k[(i + 1) % 3], tail}, c});
+        }
+    }
 };
 
 class Renderer : protected QOpenGLFunctions_3_3_Core {

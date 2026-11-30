@@ -107,7 +107,8 @@ void Viewport::setTool(ToolId id) {
     case ToolId::PlacePointLight:
     case ToolId::PlaceSpotLight:
     case ToolId::PlaceDirectionalLight:
-    case ToolId::PlaceCamera: tool_ = std::make_unique<PlaceObjectTool>(this, id); break;
+    case ToolId::PlaceCamera:
+    case ToolId::PlaceSpawn: tool_ = std::make_unique<PlaceObjectTool>(this, id); break;
     }
     inference_->resetMemory();
     vcbLabel_ = tool_->vcbLabel();
@@ -225,7 +226,8 @@ void Viewport::paintGL() {
         pv.hideFaceSelection = tmp.hideFaceSelection;
     }
     if (dropHoverFace_ >= 0) pv.highlightFaces.insert(dropHoverFace_);
-    if (showBones_) {   // each bone: head to tail, with a joint at its head and a thin line up to its parent's tail
+    if (showBones_) {   // each bone a see-through tetrahedron, head to tail (the chosen ones more solid), a joint at its head, a
+                        // thin line up to its parent's tail
         const Skeleton& sk = doc_->state.activeSkeleton();
         for (Id b = 0; b < (Id)sk.bones.size(); ++b) {   // (as shown: posed in Pose Mode)
             const Bone& bn = sk.bones[b];
@@ -233,7 +235,9 @@ void Viewport::paintGL() {
             const bool selected = doc_->selection.bones.count(b) > 0, hot = b == activeBone_ || selected;
             const Color c = selected ? Color::rgb8(255, 120, 0) : hot ? Color::rgb8(255, 160, 0) : doc_->posing() ? Color::rgb8(70, 200, 110) : Color::rgb8(40, 170, 240);
             const Vec3 h = doc_->boneHead(b), t = doc_->boneTail(b);
-            pv.line(h, t, bn.locked && !hot ? Color::rgb8(120, 140, 155) : c, hot ? 4.5f : 2.5f);   // (locked: greyed)
+            Color fill = bn.locked && !hot ? Color::rgb8(120, 140, 155) : c;   // (locked: greyed)
+            fill.a = selected ? 0.8f : hot ? 0.6f : 0.3f;
+            pv.bone(h, t, fill);
             pv.markers.push_back({h, Preview::MarkerKind::Endpoint});
             if (bn.parent >= 0 && bn.parent < (Id)sk.bones.size() && sk.bones[bn.parent].alive)
                 pv.line(doc_->boneTail(bn.parent), h, Color::rgb8(40, 170, 240), 1.0f, Dash::Dotted);
@@ -244,7 +248,11 @@ void Viewport::paintGL() {
         const Color faded = Color::rgb8(120, 150, 175);
         auto drawRig = [&](const Skeleton& sk, const Mat4& xf) {
             for (const Bone& bn : sk.bones)
-                if (bn.alive && !bn.hidden) pv.line(xf.transformPoint(bn.head), xf.transformPoint(bn.tail), faded, 1.5f, Dash::Dashed);
+                if (bn.alive && !bn.hidden) {
+                    Color f = faded;
+                    f.a = 0.15f;
+                    pv.bone(xf.transformPoint(bn.head), xf.transformPoint(bn.tail), f);
+                }
         };
         if (st.editing != kNone) drawRig(st.skeleton, Mat4());
         bool anyRig = false;
@@ -330,6 +338,17 @@ void Viewport::setFixedView(const QString& name, const Vec3& dir) {
 
 void Viewport::paintOverlay(QPainter& p, const Preview& pv) {
     using MK = Preview::MarkerKind;
+    if (!doc_->selection.verts.empty()) {   // selected vertices: a blue dot each, whatever tool is out
+        const Mesh& m = doc_->mesh();
+        p.save();
+        p.setPen(QPen(QColor(255, 255, 255), 1.2));
+        p.setBrush(QColor(0, 110, 230));
+        for (Id v : doc_->selection.verts) {
+            double x, y;
+            if (v >= 0 && v < (Id)m.vertices.size() && m.vertices[v].alive && camera_.project(m.pos(v), x, y)) p.drawEllipse(QPointF(x, y), 4, 4);
+        }
+        p.restore();
+    }
     for (const auto& m : pv.markers) {
         double x, y;
         if (!camera_.project(m.p, x, y)) continue;

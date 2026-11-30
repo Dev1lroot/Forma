@@ -14,7 +14,11 @@ std::string architecturalMaterialName(int index);
 // The material, with its maps generated on first use (a fraction of a second).
 // Safe from any thread; the same object comes back every time.
 const Material& architecturalMaterial(int index);
-// Starts generating them all in the background.
+// Nature: grass, soil, sand, gravel, rock, bark, leaves, snow, water ... (the same, their maps generated too).
+int natureMaterialCount();
+std::string natureMaterialName(int index);
+const Material& natureMaterial(int index);
+// Starts generating them all (both kinds) in the background.
 void prepareArchitecturalMaterials();
 
 } // namespace forma

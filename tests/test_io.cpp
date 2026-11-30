@@ -3,6 +3,8 @@
 #include "core/Components.h"
 #include "core/Document.h"
 #include "io/ArchMaterials.h"
+#include "core/Bake.h"
+#include <set>
 #include "io/AssetLibrary.h"
 #include "io/EntityScript.h"
 #include "core/Animation.h"
@@ -88,11 +90,8 @@ int main(int argc, char** argv) {
         Document d;
         d.mesh().drawPolyline({{0, 0, 0}, {2, 0, 0}, {2, 1, 0}, {0, 1, 0}}, true);
         QString p = dir.filePath("old.gsketch");
-        CHECK(saveNative(d, p, {}));
-        QFile f(p);
-        CHECK(f.open(QIODevice::ReadOnly));
-        QByteArray json = f.readAll();
-        f.close();
+        QFile f(p);   // (a GNUSketch file is the plain JSON, format 1)
+        QByteArray json = modelToJson(d.state);
         CHECK(json.contains("\"format\":\"Forma\""));
         json.replace("\"format\":\"Forma\"", "\"format\":\"GNUSketch\"");
         CHECK(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
@@ -259,6 +258,12 @@ int main(int argc, char** argv) {
         cam.fov = 60;
         cam.perspective = false;
         d.addObject(cam);
+        SceneObject spawn;
+        spawn.kind = SceneObject::SpawnPoint;
+        spawn.name = "Start";
+        spawn.pos = Vec3(2, 3, 0.2);
+        spawn.target = Vec3(2, 9, 0.2);
+        d.addObject(spawn);
         SceneObject gone = cam;
         gone.alive = false;
         d.state.objects.push_back(gone);
@@ -269,18 +274,94 @@ int main(int argc, char** argv) {
         CHECK(loadNative(e, p, nullptr));
         CHECK(e.state.materials.size() == 1);
         CHECK(sameMaterial(e.state.materials[0], d.state.materials[0]));
-        CHECK(e.state.objects.size() == 2); // deleted objects are not saved
+        CHECK(e.state.objects.size() == 3); // deleted objects are not saved
         const SceneObject& s0 = e.state.objects[0];
         CHECK(s0.kind == SceneObject::SpotLight && s0.name == "Key" && s0.pos.nearlyEquals(Vec3(1, 2, 3), 1e-9) && !s0.enabled);
         CHECK(s0.intensity == 7 && s0.range == 9 && s0.coneAngle == 33 && s0.softness == 0.5);
         const SceneObject& s1 = e.state.objects[1];
         CHECK(s1.kind == SceneObject::ViewCamera && s1.fov == 60 && !s1.perspective && s1.target.nearlyEquals(Vec3(1, 1, 1), 1e-9));
+        const SceneObject& s2 = e.state.objects[2];
+        CHECK(s2.kind == SceneObject::SpawnPoint && s2.name == "Start" && !s2.isLight() && !s2.isCamera());
+        CHECK(s2.pos.nearlyEquals(Vec3(2, 3, 0.2), 1e-9) && s2.target.nearlyEquals(Vec3(2, 9, 0.2), 1e-9));
 
         // A plain material stays small in the file.
         Material plain;
         plain.name = "Plain";
         const QJsonObject pj = materialToJson(plain);
         CHECK(!pj.contains("maps") && !pj.contains("pbr") && !pj.contains("shader"));
+        {   // format 2: a zip, the model and its pictures (each once) beside it; the plain JSON still opens
+            QFile zf(p);
+            CHECK(zf.open(QIODevice::ReadOnly));
+            const QByteArray zbytes = zf.readAll();
+            CHECK(isPackage(zbytes));
+            std::map<QString, QByteArray> files;
+            CHECK(readZip(zbytes, files));
+            // a .scena (FORMATS.md): scene.json, its body, each material a .materia (its pictures inside it)
+            CHECK(isScena(zbytes) && files.count(QStringLiteral("scene.json")) == 1 && files.count(QStringLiteral("body.forma")) == 1);
+            const QJsonObject sj = QJsonDocument::fromJson(files[QStringLiteral("scene.json")]).object();
+            CHECK(sj["format"].toString() == "Scena" && sj["materials"].toArray().size() == 1 && sj.contains("objects") && !sj.contains("vertices"));
+            const QJsonObject bodyJ = QJsonDocument::fromJson(files[QStringLiteral("body.forma")]).object();
+            CHECK(bodyJ["format"].toString() == "Forma" && bodyJ["version"].toInt() == 3 && bodyJ.contains("faces") && !bodyJ.contains("materials") &&
+                  !bodyJ.contains("objects"));
+            const QByteArray mat0 = files[sj["materials"].toArray()[0].toString()];
+            std::map<QString, QByteArray> mfiles;
+            CHECK(isPackage(mat0) && readZip(mat0, mfiles) && mfiles.count(QStringLiteral("material.json")) == 1);
+            int pictures = 0;
+            for (const auto& [n, b] : mfiles) pictures += n.startsWith(QStringLiteral("textures/"));
+            CHECK(pictures >= 1 && !mfiles[QStringLiteral("material.json")].contains("\"data\""));   // (no picture inside the JSON)
+            // a .materia alone, as the library keeps one
+            Material mback;
+            CHECK(materialFromMateria(materialToMateria(d.state.materials[0]), mback) && sameMaterial(mback, d.state.materials[0]));
+            // a .forma body alone opens (its faces white: no materials)
+            const QString bodyPath = dir.filePath("body.forma");
+            QFile bfo(bodyPath);
+            CHECK(bfo.open(QIODevice::WriteOnly) && bfo.write(modelToBody(d.state)) > 0);
+            bfo.close();
+            Document eb;
+            CHECK(loadNative(eb, bodyPath, nullptr) && eb.state.materials.empty() && eb.mesh().faces.size() == d.mesh().faces.size());
+            // the zip of format 2 (model.json and its files) still opens
+            {
+                const QString v2p = dir.filePath("v2.forma");
+                QFile v2f(v2p);
+                CHECK(v2f.open(QIODevice::WriteOnly) && v2f.write(modelToPackage(d.state)) > 0);
+                v2f.close();
+                Document e3;
+                CHECK(loadNative(e3, v2p, nullptr) && e3.state.materials.size() == 1 && sameMaterial(e3.state.materials[0], d.state.materials[0]));
+            }
+            const QString old = dir.filePath("old.forma");
+            QFile of(old);
+            CHECK(of.open(QIODevice::WriteOnly) && of.write(modelToJson(d.state)) > 0);
+            of.close();
+            Document e2;
+            CHECK(loadNative(e2, old, nullptr) && e2.state.materials.size() == 1 && sameMaterial(e2.state.materials[0], d.state.materials[0]));
+        }
+        {   // baked shadows: saved as pictures beside the model (lightmaps/), read back the same; once the geometry
+            // changes, no longer saved
+            Document bd;
+            bd.mesh().drawPolyline({{-3, -3, 0}, {3, -3, 0}, {3, 3, 0}, {-3, 3, 0}}, true);
+            bd.mesh().drawPolyline({{-1, -1, 2}, {1, -1, 2}, {1, 1, 2}, {-1, 1, 2}}, true);   // (a roof over its middle)
+            BakeSettings bs;
+            bs.sun = Vec3(0, 0, 1), bs.texelsPerMeter = 4, bs.sunRays = 2, bs.skyRays = 4, bs.pageSize = 256;
+            auto bk = std::make_shared<BakeData>();
+            CHECK(bakeShadows(bd.state, bs, *bk));
+            bd.state.bake = bk;
+            const QString bp = dir.filePath("baked.scena");
+            CHECK(saveNative(bd, bp, {}));
+            QFile bf(bp);
+            CHECK(bf.open(QIODevice::ReadOnly));
+            std::map<QString, QByteArray> bfiles;
+            CHECK(readZip(bf.readAll(), bfiles));
+            int maps = 0;
+            for (const auto& [n, b] : bfiles) maps += n.startsWith(QStringLiteral("lightmaps/"));
+            CHECK(maps == (int)bk->pages.size());
+            Document back2;
+            CHECK(loadNative(back2, bp, nullptr) && back2.state.bake && back2.state.bake->charts.size() == bk->charts.size());
+            CHECK(back2.state.bake && back2.state.bake->pages[0] == bk->pages[0] && back2.state.bake->signature == bakeSignature(back2.state));
+            bd.mesh().drawPolyline({{5, 5, 0}, {6, 5, 0}, {6, 6, 0}}, true);   // (changed: the bake no longer fits)
+            CHECK(saveNative(bd, bp, {}));
+            Document back3;
+            CHECK(loadNative(back3, bp, nullptr) && !back3.state.bake);
+        }
         std::printf("[ ok ] PBR materials, lights and cameras save/load\n");
 
         // glTF: the maps, lights and cameras come along.
@@ -369,10 +450,10 @@ int main(int argc, char** argv) {
         thumb.fill(Qt::green);
         QString err;
         const QString p1 = savePrefab(d.state, def, "Table", thumb, &err);
-        CHECK(!p1.isEmpty() && p1.endsWith("/prefabs/Table.forma"));
+        CHECK(!p1.isEmpty() && p1.endsWith("/prefabs/Table.scena"));
         // Never overwrites; odd names stay inside the folder.
         const QString p2 = savePrefab(d.state, def, "Table", thumb);
-        CHECK(p2.endsWith("/Table 2.forma") && QFile::exists(p1));
+        CHECK(p2.endsWith("/Table 2.scena") && QFile::exists(p1));
         const QString p3 = savePrefab(d.state, def, "../../evil/na:me", {});
         CHECK(QFileInfo(p3).absolutePath() == QFileInfo(p1).absolutePath());
         CHECK(prefabFiles().size() == 3);
@@ -465,6 +546,41 @@ int main(int argc, char** argv) {
         CHECK(modelFromJson(modelToJson(d.state), back) && back.materials.size() == d.state.materials.size());
         CHECK(sameMaterial(back.materials[0], d.state.materials[0]));
         std::printf("[ ok ] architectural materials\n");
+    }
+    {
+        // Nature's: the same, each its own
+        CHECK(natureMaterialCount() >= 12);
+        std::set<std::string> names;
+        for (int i = 0; i < natureMaterialCount(); ++i) {
+            const Material& m = natureMaterial(i);
+            names.insert(m.name);
+            CHECK(m.name == natureMaterialName(i) && m.pbr && m.hasTexture() && m.hasMap(MapNormal) && m.hasMap(MapRoughness));
+            const QImage base = decodeTexture(m.texture);
+            CHECK(!base.isNull() && base.width() == 512);
+            CHECK(m.texture.data->size() < 400 * 1024);
+        }
+        CHECK(names.size() == size_t(natureMaterialCount()) && names.count("Grass") && names.count("Tree Bark") && names.count("Water"));
+        for (int i = 0; i < natureMaterialCount(); ++i)
+            for (int k = 0; k < architecturalMaterialCount(); ++k) CHECK(natureMaterialName(i) != architecturalMaterialName(k));
+        std::printf("[ ok ] nature materials\n");
+    }
+    {
+        // A component that doesn't collide stays so (and one that does says nothing of it)
+        ModelState st;
+        ComponentDef def;
+        def.name = "Bush";
+        def.uid = "bushuid";
+        st.defs.push_back(def);
+        Instance a, b;
+        a.def = b.def = 0;
+        a.collides = false;
+        st.instances = {a, b};
+        const QByteArray bytes = modelToJson(st);
+        const QJsonObject j = QJsonDocument::fromJson(bytes).object();
+        CHECK(j["instances"].toArray()[0].toObject()["collision"] == QJsonValue(false) && !j["instances"].toArray()[1].toObject().contains("collision"));
+        ModelState back;
+        CHECK(modelFromJson(bytes, back) && back.instances.size() == 2 && !back.instances[0].collides && back.instances[1].collides);
+        std::printf("[ ok ] collision saved\n");
     }
     {
         // A door panel and a button, the way the Properties window sets them up.

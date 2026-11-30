@@ -255,9 +255,7 @@ void HierarchyPanel::rebuild() {
         if (!o.alive) continue;
         auto* it = new QTreeWidgetItem(tree_);
         fill(it, QString::fromStdString(o.name), !o.hidden, ObjectKind, i, QStringLiteral("o%1").arg(i), {}, o.locked);
-        const ToolId tool = o.kind == SceneObject::SpotLight ? ToolId::PlaceSpotLight
-                          : o.kind == SceneObject::DirectionalLight ? ToolId::PlaceDirectionalLight
-                          : o.kind == SceneObject::ViewCamera ? ToolId::PlaceCamera : ToolId::PlacePointLight;
+        const ToolId tool = placeToolFor(o.kind);
         it->setIcon(0, Icons::get(Icons::toolIconName(tool)));
     }
     addSkeleton(nullptr, st.skeleton, -1, {}, QString());
