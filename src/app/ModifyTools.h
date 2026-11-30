@@ -37,8 +37,12 @@ public:
     void paintOverlay(QPainter& p) override;
 
 private:
-    void applyPick(const Selection& picked, Qt::KeyboardModifiers mods);
+    void applyPick(Selection picked, Qt::KeyboardModifiers mods);
     void rectSelect(Qt::KeyboardModifiers mods);
+    // What is under the cursor, passing by locked components (Hierarchy) as if they were not there.
+    PickResult pickFree(double x, double y);
+    Id objectFree(double x, double y);
+    Id boneAt(double x, double y);   // a bone (shown, not locked) under the cursor, or kNone
     bool pressed_ = false, dragging_ = false;
     QPointF pressPos_, curPos_;
     QElapsedTimer dblTimer_;
@@ -168,6 +172,9 @@ protected:
     // selected bones. At rest: every point moving (theirs, and other bones' joined to them), where it was. In Pose
     // Mode: the bones posed (those without a selected bone above them), the pose before, and the matrices then
     std::vector<std::tuple<Id, int, Vec3>> boneOrig_;
+    // Move with nothing selected, from a bone's head (0) or tail (1): only that point moves (and the bones joined there)
+    Id pointBone_ = kNone;
+    int pointPart_ = 0;
     bool posingBones_ = false;
     std::vector<Id> poseRoots_;
     std::vector<Mat4> poseOrig_, poseXfOrig_;

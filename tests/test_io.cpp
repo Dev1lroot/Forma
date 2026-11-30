@@ -1202,6 +1202,34 @@ on("trigger", function (arg) {
         st.skeleton.setWeight(vb, hb, 0.5f);
         ModelState back;
         check(modelFromJson(modelToJson(st), back), "reads back");
+        {   // a component's own rig: saved with it, its weights by its vertices, its parts' bindings by the file's numbers
+            ModelState rig;
+            ComponentDef cd;
+            cd.name = "Rigged";
+            cd.mesh.drawLine(Vec3(0, 0, 0), Vec3(0, 0, 1));
+            Bone rb;
+            rb.name = "spine", rb.head = Vec3(0, 0, 0), rb.tail = Vec3(0, 0, 1);
+            const Id sb = cd.skeleton.add(rb);
+            cd.skeleton.setWeight(cd.mesh.findVertex(Vec3(0, 0, 1)), sb, 1);
+            rig.defs.push_back(cd);
+            ComponentDef part;
+            part.name = "Hat";
+            part.mesh.drawLine(Vec3(0, 0, 0), Vec3(0, 0.1, 0));
+            rig.defs.push_back(part);
+            Instance body, hat;
+            body.def = 0;
+            hat.def = 1, hat.parent = 0;
+            rig.instances.push_back(body);
+            rig.instances.push_back(hat);
+            rig.defs[0].skeleton.bind(1, sb);
+            ModelState rb2;
+            check(modelFromJson(modelToJson(rig), rb2), "a rigged component reads back");
+            const Skeleton& cs = rb2.defs.empty() ? Skeleton() : rb2.defs[0].skeleton;
+            check(rb2.skeleton.empty() && cs.bones.size() == 1 && cs.find("spine") == 0, "its bones are its own, not the model's");
+            const VertexWeights* cw = rb2.defs.empty() ? nullptr : cs.weightsOf(rb2.defs[0].mesh.findVertex(Vec3(0, 0, 1)));
+            check(cw && cw->weight[0] == 1.0f, "its weights by its own vertices");
+            check(cs.bindings.size() == 1 && rb2.instances[cs.bindings[0].instance].def == 1, "the part inside it bound to its bone");
+        }
         const Skeleton& sk = back.skeleton;
         check(sk.bones.size() == 2 && sk.find("chest") == 0 && sk.find("hand.R") == 1, "the living bones, in order");
         check(sk.bones.size() == 2 && sk.bones[1].parent == 0 && std::fabs(sk.bones[1].roll - 0.25) < 1e-9, "parent and roll");

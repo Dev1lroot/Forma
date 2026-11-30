@@ -7,6 +7,7 @@
 #include "SceneTools.h"
 #include "Hierarchy.h"
 #include "BonesPanel.h"
+#include "Log.h"
 #include "EntityProperties.h"
 #include "core/Animation.h"
 #include "io/AssetLibrary.h"
@@ -70,6 +71,8 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSettings>
+#include <QUrl>
+#include <QDesktopServices>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QStatusBar>
@@ -110,6 +113,7 @@ MainWindow::MainWindow() {
 
     doc_.onChanged = [this] { onDocChanged(); };
     doc_.onSelectionChanged = [this] { onSelectionChanged(); };
+    doc_.onHistory = [](const std::string& what) { qInfo("%s", what.c_str()); };
 
     buildActions();
     buildMenus();
@@ -216,7 +220,7 @@ void MainWindow::buildActions() {
     poseModeAct_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+P")));
     poseModeAct_->setToolTip(QStringLiteral("Pose Mode (Ctrl+Shift+P): select bones and turn them with Rotate; the painted model bends with them"));
     connect(poseModeAct_, &QAction::triggered, this, [this](bool on) {
-        if (on && doc_.state.skeleton.bones.empty()) {
+        if (on && doc_.state.activeSkeleton().bones.empty()) {
             poseModeAct_->setChecked(false);
             statusLabel_->setText(QStringLiteral("No bones to pose: make some with the Bone tool, or Window > Bones > Avatar Bones."));
             return;
@@ -766,6 +770,7 @@ void MainWindow::buildMenus() {
     help->addAction(acts_["instructor"]);
     help->addAction(acts_["shortcuts"]);
     help->addAction(QStringLiteral("&Plugins…"), this, [this] { showPlugins(); });
+    help->addAction(QStringLiteral("Open &Log Folder"), this, [] { QDesktopServices::openUrl(QUrl::fromLocalFile(Log::folder())); });
     help->addSeparator();
     help->addAction(acts_["about"]);
 }
@@ -1155,6 +1160,7 @@ void MainWindow::open() {
 }
 
 bool MainWindow::openFile(const QString& path) {
+    qInfo("open: %s", qPrintable(path));
     viewport_->cancelTool();
     QString err;
     if (FormatPlugin* f = Plugins::forFile(path, false)) {
@@ -1203,7 +1209,9 @@ bool MainWindow::save() {
     if (doc_.filePath.empty() || !QString::fromStdString(doc_.filePath).endsWith(".forma")) return saveAs();
     QString err;
     if (doc_.posing()) doc_.exitPose();   // (the model is saved at rest)
+    qInfo("save: %s", doc_.filePath.c_str());
     if (!saveNative(doc_, QString::fromStdString(doc_.filePath), viewState(), &err)) {
+        qWarning("save failed: %s", qPrintable(err));
         QMessageBox::warning(this, QStringLiteral("Save"), err);
         return false;
     }
@@ -1764,6 +1772,7 @@ void MainWindow::deleteSelection() {
     for (Id e : doc_.selection.edges) m.eraseEdge(e, true);
     for (Id i : doc_.selection.instances) doc_.state.instances[i].alive = false;
     for (Id o : doc_.selection.objects) doc_.state.objects[o].alive = false;
+    for (Id b : doc_.selection.bones) doc_.state.activeSkeleton().remove(b);   // (its children hang from its parent)
     m.removeOrphanVertices();
     m.touch();
     doc_.selection.clear();
@@ -1784,6 +1793,7 @@ void MainWindow::selectAll() {
     const auto& objs = doc_.state.objects;
     for (Id i = 0; i < (Id)objs.size() && !doc_.editingComponent() && doc_.style.showObjects; ++i)
         if (objs[i].alive) doc_.selection.objects.insert(i);
+    doc_.dropLocked(doc_.selection);   // (locked things: passed by)
     doc_.notifySelection();
 }
 
@@ -1794,6 +1804,7 @@ void MainWindow::hideSelection() {
     for (Id e : doc_.selection.edges) doc_.mesh().edges[e].hidden = true;
     for (Id i : doc_.selection.instances) doc_.state.instances[i].hidden = true;
     for (Id o : doc_.selection.objects) doc_.state.objects[o].hidden = true;
+    for (Id b : doc_.selection.bones) doc_.state.activeSkeleton().bones[b].hidden = true;
     doc_.mesh().touch();
     doc_.selection.clear();
     doc_.commitOp();
@@ -1806,6 +1817,9 @@ void MainWindow::unhideAll() {
     for (Edge& e : doc_.mesh().edges) e.hidden = false;
     for (Instance& i : doc_.state.instances) i.hidden = false;
     for (SceneObject& o : doc_.state.objects) o.hidden = false;
+    for (Bone& b : doc_.state.skeleton.bones) b.hidden = false;
+    for (ComponentDef& d : doc_.state.defs)
+        for (Bone& b : d.skeleton.bones) b.hidden = false;
     doc_.mesh().touch();
     doc_.commitOp();
 }

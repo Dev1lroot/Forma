@@ -72,6 +72,8 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QHeaderView>
+#include <QStyleOptionViewItem>
 #include <QClipboard>
 #include <QElapsedTimer>
 #include <QMimeData>
@@ -1340,7 +1342,7 @@ int runSelfTest(MainWindow& w) {
             d.check(all, "3D Curve: Enter makes it edges");
             doc.undo();
             // The Bone tool: click, click makes a bone; the next click carries the chain on (hanging from it);
-            // a tail's grip dragged with blue locked goes straight up; Ctrl+click removes one
+            // with the Move tool, a tail's point dragged with blue locked goes straight up; Ctrl+click removes one
             {
                 vp->setStandardView(Vec3(0, 0, -1));
                 vp->camera().zoomExtents(Vec3(349, -2, 0), Vec3(354, 2, 0));
@@ -1361,45 +1363,72 @@ int runSelfTest(MainWindow& w) {
                 vp->camera().zoomExtents(Vec3(349, -1, -1), Vec3(353, 3, 2));
                 d.pump();
                 const Vec3 t0 = sk.bones[before + 1].tail;
+                doc.selection.clear();
+                vp->setTool(ToolId::Move);
                 vp->tool()->holdAxis(2);
                 d.drag(d.screen(t0), d.screen(t0 + Vec3(0, 0, 0.8)));
                 vp->tool()->holdAxis(-1);
                 const Vec3 t1 = sk.bones[before + 1].tail;
                 d.check(std::fabs(t1.x - t0.x) < 1e-9 && std::fabs(t1.y - t0.y) < 1e-9 && t1.z > 0.3 && sk.bones[before + 1].head.nearlyEquals(Vec3(351, 1, 0), 1e-9),
-                        "Bone: dragging a tail's grip with blue locked moves only the tail, straight up");
+                        "Bone: the Move tool drags a tail's point with blue locked: only the tail moves, straight up");
                 doc.undo();
                 d.check(sk.bones[before + 1].tail.nearlyEquals(t0, 1e-9), "Bone: a move is one undo step");
+                vp->setTool(ToolId::Bone);
                 const Vec3 mid = (sk.bones[before].head + sk.bones[before].tail) * 0.5;
                 d.click(d.screen(mid), Qt::ControlModifier);
                 d.check(!sk.bones[before].alive && sk.bones[before + 1].parent == kNone, "Bone: Ctrl+click removes a bone, its child let go");
                 doc.undo(), doc.undo(), doc.undo();
             }
-            // The Bone tool: while a chain is being drawn, a click on a bone's point already there ends the chain and
-            // picks that point up (click, move, click puts it right)
+            // The Bone tool adds bones from the points there (a tail: a child; a head: a branch) and never moves them;
+            // the Select tool selects bones (not a locked one); Move drags a bone's point, the bones joined there with it
             {
                 vp->setStandardView(Vec3(0, 0, -1));
                 vp->camera().zoomExtents(Vec3(349, -2, 0), Vec3(356, 2, 0));
                 d.pump();
                 eng.resetMemory();
+                doc.selection.clear();
                 const size_t before = doc.state.skeleton.bones.size();
+                const Id A = Id(before), B = Id(before + 1), C = Id(before + 2);
                 vp->setTool(ToolId::Bone);
                 auto* bt = dynamic_cast<BoneTool*>(vp->tool());
                 d.click(d.screen(Vec3(350, 0, 0)));
-                d.click(d.screen(Vec3(351, 0, 0)));   // (a bone; the chain goes on from its tail)
+                d.click(d.screen(Vec3(351, 0, 0)));
+                d.key(Qt::Key_Escape);
+                d.click(d.screen(Vec3(351, 0, 0)));   // A's tail: a child from there
+                d.click(d.screen(Vec3(352, 0, 0)));
+                d.key(Qt::Key_Escape);
+                d.click(d.screen(Vec3(350, 0, 0)));   // A's head: a branch from there
+                d.click(d.screen(Vec3(350, -1, 0)));
+                d.key(Qt::Key_Escape);
                 const Skeleton& sk = doc.state.skeleton;
-                d.click(d.screen(Vec3(350, 0, 0)));   // (its head: picked up, no new bone)
-                d.check(sk.bones.size() == before + 1, "Bone: a click on a bone's point during a chain makes no new bone");
-                d.click(d.screen(Vec3(350, -1, 0)));  // (where it goes)
-                d.check(bt && !bt->busy() && sk.bones[before].head.nearlyEquals(Vec3(350, -1, 0), 0.05),
-                        "Bone: ...it picks the point up, and the next click puts it there");
-                // with the Select tool in hand, a bone's point dragged moves it (the Bone tool takes over)
+                d.check(bt && !bt->busy() && sk.bones.size() == before + 3 && sk.bones[B].parent == A && sk.bones[B].head.nearlyEquals(sk.bones[A].tail, 1e-9) &&
+                            sk.bones[C].parent == kNone && sk.bones[C].head.nearlyEquals(sk.bones[A].head, 1e-9) &&
+                            sk.bones[A].head.nearlyEquals(Vec3(350, 0, 0), 0.05),
+                        "Bone: a click on a bone's point adds a bone from there (off a tail a child, off a head a branch)");
+                const Vec3 headA = sk.bones[A].head;
+                d.drag(d.screen(headA), d.screen(headA + Vec3(0, -1.5, 0)));
+                d.key(Qt::Key_Escape);
+                d.check(sk.bones[A].head.nearlyEquals(headA, 1e-9), "Bone: the Bone tool does not move a bone's point");
                 vp->setTool(ToolId::Select);
-                const Vec3 tail = sk.bones[before].tail;
-                d.drag(d.screen(tail), d.screen(tail + Vec3(0, 1, 0)));
-                d.check(vp->toolId() == ToolId::Bone && sk.bones[before].tail.nearlyEquals(tail + Vec3(0, 1, 0), 0.05),
-                        "Bone: with the Select tool, dragging a bone's point moves it");
+                const Vec3 midA = (sk.bones[A].head + sk.bones[A].tail) * 0.5;
+                d.click(d.screen(midA));
+                d.check(vp->toolId() == ToolId::Select && doc.selection.bones == std::set<Id>{A} && doc.selection.count() == 1,
+                        "Bone: the Select tool selects a bone clicked");
+                d.click(d.screen(sk.bones[B].tail));
+                d.check(doc.selection.bones == std::set<Id>{B}, "Bone: ...and one clicked at its point (the tool stays)");
+                doc.state.skeleton.bones[A].locked = true;
+                d.click(d.screen(midA));
+                d.check(doc.selection.bones.empty(), "Bone: a locked bone is passed by when selecting");
+                doc.state.skeleton.bones[A].locked = false;
+                doc.selection.clear();
+                vp->setTool(ToolId::Move);
+                const Vec3 tailA = sk.bones[A].tail;
+                d.drag(d.screen(tailA), d.screen(tailA + Vec3(0, 1, 0)));
+                d.check(sk.bones[A].tail.nearlyEquals(tailA + Vec3(0, 1, 0), 0.05) && sk.bones[B].head.nearlyEquals(sk.bones[A].tail, 1e-9) &&
+                            sk.bones[A].head.nearlyEquals(headA, 1e-9),
+                        "Bone: the Move tool drags a bone's point, the child's head joined there with it");
                 vp->setTool(ToolId::Select);
-                doc.undo(), doc.undo(), doc.undo();
+                doc.undo(), doc.undo(), doc.undo(), doc.undo();
             }
             // Weight Paint: a column of rings, two bones up it; dragging over its top gives it to the upper bone (and
             // takes it from the lower), Ctrl takes it off again; a stroke is one undo step; the heat map shows while painting
@@ -3565,6 +3594,146 @@ int runSelfTest(MainWindow& w) {
         d.check(doc.state.defs[doc.state.instances[a].def].name == "Crate", "renaming a row renames the component");
         hp->findObject(lampId)->setText(0, QStringLiteral("Key Light"));
         d.check(doc.state.objects[lampId].name == "Key Light", "and a light");
+        // Locking: still shown, but selecting (a row, or a click in the view) passes it by.
+        {
+            tree->clearSelection();
+            doc.selection.clear();
+            hp->findInstance(a)->setCheckState(2, Qt::Checked);
+            d.check(doc.state.instances[a].locked && !doc.state.instances[a].hidden, "ticking Lock locks a component (it stays shown)");
+            hp->findInstance(a)->setSelected(true);
+            d.check(doc.selection.instances.count(a) == 0, "a locked row does not select it");
+            tree->clearSelection();
+            vp->setTool(ToolId::Select);
+            Vec3 mn, mx;
+            const bool placed = instanceBounds(doc.state, a, mn, mx);
+            const Vec3 top((mn.x + mx.x) / 2, (mn.y + mx.y) / 2, mx.z);
+            d.click(d.screen(top));
+            d.check(placed && doc.selection.instances.count(a) == 0, "nor does a click on it in the view");
+            hp->findInstance(a)->setCheckState(2, Qt::Unchecked);
+            d.click(d.screen(top));
+            d.check(doc.selection.instances.count(a) == 1, "unlocked, the click selects it again");
+            // the bone tree is a branch of the Hierarchy
+            doc.beginOp("Add Bone");
+            Bone bn;
+            bn.name = "spine";
+            bn.head = Vec3(0, 0, 0), bn.tail = Vec3(0, 0, 1);
+            const Id bone = doc.state.skeleton.add(bn);
+            doc.commitOp();
+            doc.notifyChanged();
+            hp->refresh();
+            d.check(hp->skeletonRow() && hp->findBone(bone) && hp->findBone(bone)->parent() == hp->skeletonRow(), "the Hierarchy lists the bones under Skeleton");
+            tree->clearSelection();
+            hp->findBone(bone)->setSelected(true);
+            d.check(doc.selection.bones == std::set<Id>{bone} && vp->activeBone() == bone, "a bone's row selects it (and picks it for the Bones panel)");
+            tree->clearSelection();
+            // (ticks clicked as a person does: the tree is rebuilt after, never under the click; that crashed once)
+            auto clickTick = [&](QTreeWidgetItem* it, int col) {
+                tree->scrollToItem(it);
+                d.pump();
+                const QRect row = tree->visualItemRect(it);
+                QStyleOptionViewItem opt;
+                opt.initFrom(tree->viewport());
+                opt.rect = QRect(tree->header()->sectionViewportPosition(col), row.top(), tree->header()->sectionSize(col), row.height());
+                opt.features = QStyleOptionViewItem::HasCheckIndicator;
+                const QPointF at = tree->style()->subElementRect(QStyle::SE_ItemViewItemCheckIndicator, &opt, tree).center();
+                for (QEvent::Type t : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+                    QMouseEvent e(t, at, tree->viewport()->mapToGlobal(at), Qt::LeftButton,
+                                  t == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+                    QApplication::sendEvent(tree->viewport(), &e);
+                }
+                d.pump();
+            };
+            clickTick(hp->findBone(bone), 2);
+            d.check(doc.state.skeleton.bones[bone].locked && doc.selection.bones.empty(), "a bone locks (its tick clicked)");
+            clickTick(hp->findBone(bone), 1);
+            d.check(doc.state.skeleton.bones[bone].hidden && hp->findBone(bone) && hp->findBone(bone)->checkState(1) == Qt::Unchecked,
+                    "and hides; the tree, rebuilt, says so");
+            clickTick(hp->findBone(bone), 1);
+            d.check(!doc.state.skeleton.bones[bone].hidden, "clicked again, it shows (no crash)");
+            doc.undo();
+            for (int k = 0; k < 5; ++k) doc.undo();
+            d.check(!doc.state.instances[a].locked && (bone >= (Id)doc.state.skeleton.bones.size() || !doc.state.skeleton.bones[bone].alive),
+                    "undo takes the locks and the bone back");
+            tree->clearSelection();
+            doc.selection.clear();
+            doc.notifySelection();
+        }
+        // Drag and drop restructures: a component into another and back out (staying where it is), the loose
+        // geometry into a component, a bone onto a bone; nothing goes into itself.
+        {
+            using Ref = HierarchyPanel::RowRef;
+            const Mat4 xa = doc.state.instances[a].xf;
+            const int defFaces = doc.state.defs[doc.state.instances[b].def].mesh.aliveFaceCount();
+            Ref ra = HierarchyPanel::refOf(hp->findInstance(a)), rb = HierarchyPanel::refOf(hp->findInstance(b));
+            d.check(hp->drop({ra}, &rb, 0, true) && doc.state.instances[a].parent == doc.state.instances[b].def,
+                    "dropping a component onto another puts it inside");
+            const Mat4 world = doc.state.instances[b].xf * doc.state.instances[a].xf;
+            bool same = true;
+            for (int k = 0; k < 16; ++k) same = same && std::fabs(world.m[k] - xa.m[k]) < 1e-9;
+            d.check(same, "...where it was");
+            d.check(hp->findInstance(a) && hp->findInstance(a)->parent() == hp->findInstance(b), "the tree shows it inside");
+            rb = HierarchyPanel::refOf(hp->findInstance(b));
+            Ref inner = HierarchyPanel::refOf(hp->findInstance(a));
+            d.check(!hp->drop({rb}, &inner, 0, false), "a component cannot go inside what is inside it");
+            d.check(hp->drop({inner}, nullptr, 3, true) && doc.state.instances[a].parent == kNone, "dropped on the empty space, it comes back out");
+            same = true;
+            for (int k = 0; k < 16; ++k) same = same && std::fabs(doc.state.instances[a].xf.m[k] - xa.m[k]) < 1e-9;
+            d.check(same, "...still where it was");
+            const int loose = doc.state.mesh.aliveFaceCount();
+            Ref rg = HierarchyPanel::refOf(hp->geometryRow());
+            rb = HierarchyPanel::refOf(hp->findInstance(b));
+            d.check(loose > 0 && hp->drop({rg}, &rb, 0, true) && doc.state.mesh.aliveFaceCount() == 0 &&
+                        doc.state.defs[doc.state.instances[b].def].mesh.aliveFaceCount() == defFaces + loose,
+                    "the loose geometry dropped onto a component goes inside it");
+            for (int k = 0; k < 3; ++k) doc.undo();
+            d.check(doc.state.mesh.aliveFaceCount() == loose && doc.state.instances[a].parent == kNone, "each drop is one undo step");
+            doc.beginOp("Bones");
+            Bone b1, b2;
+            b1.name = "upper", b1.head = Vec3(0, 0, 0), b1.tail = Vec3(0, 0, 1);
+            b2.name = "lower", b2.head = Vec3(1, 0, 0), b2.tail = Vec3(1, 0, 1);
+            const Id u = doc.state.skeleton.add(b1), l = doc.state.skeleton.add(b2);
+            doc.commitOp();
+            hp->refresh();
+            Ref ru = HierarchyPanel::refOf(hp->findBone(u)), rl = HierarchyPanel::refOf(hp->findBone(l));
+            d.check(hp->drop({rl}, &ru, 0, true) && doc.state.skeleton.bones[l].parent == u && hp->findBone(l)->parent() == hp->findBone(u),
+                    "a bone dropped onto a bone hangs from it");
+            ru = HierarchyPanel::refOf(hp->findBone(u)), rl = HierarchyPanel::refOf(hp->findBone(l));
+            d.check(!hp->drop({ru}, &rl, 0, false), "not onto its own child");
+            Ref rs = HierarchyPanel::refOf(hp->skeletonRow());
+            d.check(hp->drop({rl}, &rs, 0, true) && doc.state.skeleton.bones[l].parent == kNone, "onto Skeleton: it hangs from nothing");
+            // the Skeleton dropped onto a component: packed into it, its geometry skinned to all its bones
+            rs = HierarchyPanel::refOf(hp->skeletonRow());
+            rb = HierarchyPanel::refOf(hp->findInstance(b));
+            const Id bdef = doc.state.instances[b].def;
+            d.check(hp->drop({rs}, &rb, 0, true) && doc.state.defs[bdef].skeleton.bones.size() == 2 &&
+                        !doc.state.defs[bdef].skeleton.weights.empty() && (int)doc.state.defs[bdef].skeleton.weights.size() ==
+                        [&] { int n = 0; for (const Vertex& v : doc.state.defs[bdef].mesh.vertices) n += v.alive; return n; }(),
+                    "the Skeleton dropped onto a component goes inside it, every vertex of it weighted");
+            bool modelEmpty = true;
+            for (const Bone& x : doc.state.skeleton.bones) modelEmpty = modelEmpty && !x.alive;
+            bool listed = false;
+            for (int k = 0; hp->findInstance(b) && k < hp->findInstance(b)->childCount(); ++k)
+                listed = listed || hp->findInstance(b)->child(k)->text(0) == QStringLiteral("Skeleton");
+            d.check(modelEmpty && listed && !hp->skeletonRow(), "the Hierarchy shows the rig under the component");
+            doc.undo();
+            // Bind Selection with the bones and the component selected: the same
+            hp->refresh();
+            doc.selection.clear();
+            doc.selection.bones = {u, l};
+            doc.selection.instances = {b};
+            doc.notifySelection();
+            QPushButton* bindBtn = nullptr;
+            for (QPushButton* pb : w.findChildren<QPushButton*>())
+                if (pb->text() == QStringLiteral("Bind Selection")) bindBtn = pb;
+            if (bindBtn) bindBtn->setEnabled(true), bindBtn->click();
+            d.check(bindBtn && doc.state.defs[bdef].skeleton.bones.size() == 2 && doc.state.skeleton.boneOf(b) == kNone,
+                    "Bind Selection with several bones skins the component (not one bone, rigid)");
+            doc.undo();
+            for (int k = 0; k < 3; ++k) doc.undo();
+            tree->clearSelection();
+            doc.selection.clear();
+            doc.notifySelection();
+        }
         // Grouping and taking apart.
         tree->clearSelection();
         hp->findInstance(a)->setSelected(true);

@@ -372,6 +372,15 @@ tail. Name it, parent it, and type its head, tail and roll. **Try pose** turns t
 picked bone while you drag, then springs back. Bones are drawn over the model, the
 picked one in orange, and saved with it (`"skeleton"` in the .forma file).
 
+Bones can live inside a component, packed with its geometry: **Make Component** (or **Group**) with bones
+selected takes them in, and so does **Bind Selection** with several bones (or the whole Skeleton) and one
+component selected, or the Skeleton dragged onto the component in the Hierarchy. Then the component is
+*skinned*: its geometry is weighted to those bones (near a joint to both, so it bends smoothly), and every copy
+of it has the rig, like its geometry (Make Unique gives a copy its own). Open the component to see, move or
+paint its bones; outside it they are drawn faded. In the file they are the component's own `"skeleton"`, in its
+coordinates; Spatia gives each placed copy its own bones. **Bind Selection** with one bone picked still makes
+the selected components rigid parts of that bone.
+
 **Avatar Bones** sets up a whole humanoid for [Spatia](../Spatia), sized to the model, in a T-pose facing +Y:
 - `hips`, `spine`, `chest`, `neck`, `head`;
 - each side's `shoulder`, `upper_arm`, `lower_arm`, `hand`, `upper_leg`, `lower_leg`, `foot`, `toes` (`.L` / `.R`);

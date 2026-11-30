@@ -1076,8 +1076,8 @@ bool Renderer::outsideView(const MeshGpu& g, const Mat4& xf, const Mat4& viewPro
 uint64_t Renderer::heatKey(const Document& doc, Id def) const {
     if (doc.style.faceStyle != RenderStyle::BoneWeights) return 0;
     uint64_t k = 0x9E3779B97F4A7C15ull ^ (uint64_t(int64_t(heatBone_) + 2) * 1000003ull);
-    const Skeleton& sk = doc.state.skeleton;
-    if (def == kNone) {
+    const Skeleton& sk = doc.state.activeSkeleton();
+    if (def == doc.state.activeDef()) {   // (the mesh being edited: its vertices weighted by the bones of its level)
         for (const VertexWeights& w : sk.weights) {
             k = k * 1315423911ull ^ uint64_t(uint32_t(w.vertex));
             for (int i = 0; i < 4; ++i) {
@@ -1118,8 +1118,8 @@ void Renderer::buildMesh(MeshGpu& g, const Mesh& m, const Document& doc, Id def)
     std::unordered_map<Id, float> heatOf;
     float defHeat = -1;
     if (heat) {
-        const Skeleton& sk = doc.state.skeleton;
-        if (def == kNone) {
+        const Skeleton& sk = doc.state.activeSkeleton();
+        if (def == doc.state.activeDef()) {
             for (const VertexWeights& w : sk.weights)
                 for (int i = 0; i < 4; ++i)
                     if (w.bone[i] == heatBone_ && heatBone_ != kNone) heatOf[w.vertex] = w.weight[i];

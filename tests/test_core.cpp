@@ -5333,5 +5333,77 @@ int main() {
         CHECK(!d.posing() && d.state.mesh.vertices[v].p.nearlyEquals(Vec3(0, 0, 2), 1e-12));
     });
 
+    test("bones packed into a component with their geometry: cloned with it, baked when opened, out when exploded", [] {
+        ModelState st;
+        // a column of two edges, a bone along each, the top vertex weighted to the upper bone
+        const std::vector<Id> lo = st.mesh.drawLine(Vec3(2, 0, 0), Vec3(2, 0, 1)), hi = st.mesh.drawLine(Vec3(2, 0, 1), Vec3(2, 0, 2));
+        Bone a, b;
+        a.name = "low", a.head = Vec3(2, 0, 0), a.tail = Vec3(2, 0, 1);
+        const Id A = st.skeleton.add(a);
+        b.name = "up", b.parent = A, b.head = Vec3(2, 0, 1), b.tail = Vec3(2, 0, 2);
+        const Id B = st.skeleton.add(b);
+        const Id top = st.mesh.findVertex(Vec3(2, 0, 2));
+        st.skeleton.setWeight(top, B, 1);
+        Selection sel;
+        sel.edges.insert(lo.begin(), lo.end());
+        sel.edges.insert(hi.begin(), hi.end());
+        sel.bones = {A, B};
+        const Id inst = makeComponent(st, sel, "Arm");
+        CHECK(inst != kNone);
+        const ComponentDef& d = st.defs[st.instances[inst].def];
+        CHECK(st.skeleton.empty() && d.skeleton.bones.size() == 2 && d.skeleton.bones[1].parent == 0);
+        // in the component's own coordinates (its axes at the box's lowest corner: the column's foot)
+        CHECK(d.skeleton.bones[0].head.nearlyEquals(Vec3(0, 0, 0), 1e-9) && d.skeleton.bones[1].tail.nearlyEquals(Vec3(0, 0, 2), 1e-9));
+        const Id topIn = d.mesh.findVertex(Vec3(0, 0, 2));
+        const VertexWeights* w = d.skeleton.weightsOf(topIn);
+        CHECK(topIn != kNone && w && w->bone[0] == 1 && w->weight[0] == 1.0f);   // (the weight went in with it)
+        // a copy shares it; opening one bakes the bones to where it stands, closing puts them back
+        const Id copy = cloneInstance(st, inst);
+        st.instances[copy].xf = Mat4::translation(Vec3(10, 0, 0)) * st.instances[copy].xf;
+        openComponent(st, copy);
+        CHECK(&st.activeSkeleton() == &st.defs[st.instances[copy].def].skeleton);
+        CHECK(st.activeSkeleton().bones[0].head.nearlyEquals(Vec3(12, 0, 0), 1e-9));
+        closeComponent(st);
+        CHECK(st.defs[st.instances[copy].def].skeleton.bones[0].head.nearlyEquals(Vec3(0, 0, 0), 1e-9));
+        // Make Unique gives a copy its own rig
+        makeUnique(st, {copy});
+        CHECK(st.instances[copy].def != st.instances[inst].def && st.defs[st.instances[copy].def].skeleton.bones.size() == 2);
+        // exploded, the bones come back out, where they stand, the weight on the vertex that came out
+        explodeInstance(st, copy);
+        const Id lowOut = st.skeleton.find("low");   // (the two moved in before are still in the list, dead)
+        CHECK(lowOut != kNone && st.skeleton.bones[lowOut].alive && st.skeleton.bones[lowOut].head.nearlyEquals(Vec3(12, 0, 0), 1e-9));
+        const VertexWeights* back = st.skeleton.weightsOf(st.mesh.findVertex(Vec3(12, 0, 2)));
+        CHECK(back && back->weight[0] == 1.0f && st.skeleton.bones[back->bone[0]].name == "up");
+    });
+
+    test("skinning a component with several bones: they go inside it, its geometry weighted to them all", [] {
+        ModelState st;
+        ComponentDef d;
+        d.name = "Body";
+        d.mesh.drawLine(Vec3(0, 0, 0), Vec3(0, 0, 1));
+        d.mesh.drawLine(Vec3(0, 0, 1), Vec3(0, 0, 2));
+        st.defs.push_back(d);
+        Instance in;
+        in.def = 0;
+        in.xf = Mat4::translation(Vec3(5, 0, 0));
+        st.instances.push_back(in);
+        Bone a, b;
+        a.name = "low", a.head = Vec3(5, 0, 0), a.tail = Vec3(5, 0, 1);
+        const Id A = st.skeleton.add(a);
+        b.name = "up", b.parent = A, b.head = Vec3(5, 0, 1), b.tail = Vec3(5, 0, 2);
+        const Id B = st.skeleton.add(b);
+        st.skeleton.bind(0, A);   // (rigid before: skinned after)
+        CHECK(packRigInto(st, 0, {A, B}));
+        const Skeleton& sk = st.defs[0].skeleton;
+        CHECK(st.skeleton.empty() && st.skeleton.bindings.empty() && sk.bones.size() == 2);
+        CHECK(sk.bones[0].head.nearlyEquals(Vec3(0, 0, 0), 1e-9));   // (in the component's coordinates)
+        const VertexWeights* foot = sk.weightsOf(st.defs[0].mesh.findVertex(Vec3(0, 0, 0)));
+        const VertexWeights* knee = sk.weightsOf(st.defs[0].mesh.findVertex(Vec3(0, 0, 1)));
+        const VertexWeights* head = sk.weightsOf(st.defs[0].mesh.findVertex(Vec3(0, 0, 2)));
+        CHECK(foot && foot->bone[0] == 0 && foot->weight[0] == 1.0f);
+        CHECK(head && head->bone[0] == 1 && head->weight[0] == 1.0f);
+        CHECK(knee && knee->bone[1] != kNone && std::fabs(knee->weight[0] - 0.5f) < 1e-6);   // (the joint: shared, it bends smoothly)
+    });
+
     return g_failed ? 1 : 0;
 }

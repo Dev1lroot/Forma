@@ -9,13 +9,11 @@
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QHBoxLayout>
-#include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSlider>
-#include <QTreeWidget>
 #include <QVBoxLayout>
 
 #include <cmath>
@@ -38,12 +36,9 @@ BonesPanel::BonesPanel(Document* doc, Viewport* vp, QWidget* parent) : QWidget(p
     auto* lay = new QVBoxLayout(this);
     lay->setContentsMargins(4, 4, 4, 4);
 
-    tree_ = new QTreeWidget(this);
-    tree_->setHeaderLabels({QStringLiteral("Bone"), QStringLiteral("Parts")});
-    tree_->header()->setStretchLastSection(false);
-    tree_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
-    tree_->setMinimumHeight(140);
-    lay->addWidget(tree_, 1);
+    picked_ = new QLabel(this);   // (the bones themselves are listed in the Hierarchy)
+    picked_->setWordWrap(true);
+    lay->addWidget(picked_);
 
     auto* row = new QHBoxLayout;
     add_ = new QPushButton(QStringLiteral("Add Bone"), this);
@@ -92,7 +87,9 @@ BonesPanel::BonesPanel(Document* doc, Viewport* vp, QWidget* parent) : QWidget(p
 
     auto* row2 = new QHBoxLayout;
     bind_ = new QPushButton(QStringLiteral("Bind Selection"), this);
-    bind_->setToolTip(QStringLiteral("The selected components follow the picked bone as rigid parts"));
+    bind_->setToolTip(QStringLiteral("One bone picked: the selected components follow it as rigid parts. Several bones selected (or the "
+                                     "whole Skeleton) with one component: skinned, the bones go inside it and its geometry is weighted "
+                                     "to them all, so it bends; its copies have the rig too"));
     unbind_ = new QPushButton(QStringLiteral("Unbind"), this);
     weights_ = new QPushButton(QStringLiteral("Auto Weights"), this);
     weights_->setToolTip(QStringLiteral("Every loose vertex follows its nearest bone"));
@@ -115,9 +112,6 @@ BonesPanel::BonesPanel(Document* doc, Viewport* vp, QWidget* parent) : QWidget(p
     info_->setWordWrap(true);
     lay->addWidget(info_);
 
-    connect(tree_, &QTreeWidget::currentItemChanged, this, [this] {
-        if (!updating_) showBone();
-    });
     connect(add_, &QPushButton::clicked, this, &BonesPanel::addBone);
     connect(remove_, &QPushButton::clicked, this, &BonesPanel::removeBone);
     connect(avatar_, &QPushButton::clicked, this, &BonesPanel::addAvatarBones);
@@ -132,11 +126,8 @@ BonesPanel::BonesPanel(Document* doc, Viewport* vp, QWidget* parent) : QWidget(p
     connect(swings_, &QCheckBox::toggled, this, [this](bool) { edited(); });
     for (auto* b : {stiffness_, damping_, gravity_}) connect(b, &QDoubleSpinBox::editingFinished, this, &BonesPanel::edited);
     if (vp_)
-        connect(vp_, &Viewport::boneChosen, this, [this](Id b) {
-            rebuild();
-            for (QTreeWidgetItemIterator it(tree_); *it; ++it)
-                if ((*it)->data(0, Qt::UserRole).toInt() == b) tree_->setCurrentItem(*it);
-            if (b == kNone) tree_->setCurrentItem(nullptr);
+        connect(vp_, &Viewport::activeBoneChanged, this, [this](Id) {
+            if (!updating_) showBone();
         });
     connect(show_, &QCheckBox::toggled, this, [this](bool on) {
         if (vp_) vp_->setShowBones(on);
@@ -162,10 +153,8 @@ BonesPanel::BonesPanel(Document* doc, Viewport* vp, QWidget* parent) : QWidget(p
 }
 
 Id BonesPanel::currentBone() const {
-    QTreeWidgetItem* it = tree_->currentItem();
-    if (!it) return kNone;
-    const Id b = it->data(0, Qt::UserRole).toInt();
-    const Skeleton& sk = doc_->state.skeleton;
+    const Id b = vp_ ? vp_->activeBone() : kNone;
+    const Skeleton& sk = doc_->state.activeSkeleton();
     return b >= 0 && b < (Id)sk.bones.size() && sk.bones[b].alive ? b : kNone;
 }
 
@@ -174,43 +163,17 @@ void BonesPanel::refresh() {
     rebuild();
 }
 
-void BonesPanel::rebuild() {
-    // (the bone picked: the view's, when it has one, a tool may have picked it; else the list's)
-    const Id keep = vp_ && vp_->activeBone() != kNone ? vp_->activeBone() : currentBone();
-    updating_ = true;
-    tree_->clear();
-    const Skeleton& sk = doc_->state.skeleton;
-    std::map<Id, int> parts;
-    for (const BoneBinding& x : sk.bindings)
-        if (x.instance >= 0 && x.instance < (Id)doc_->state.instances.size() && doc_->state.instances[x.instance].alive) ++parts[x.bone];
-    std::map<Id, int> verts;
-    for (const VertexWeights& w : sk.weights)
-        for (int k = 0; k < 4; ++k)
-            if (w.bone[k] != kNone) ++verts[w.bone[k]];
-    std::map<Id, QTreeWidgetItem*> items;
-    QTreeWidgetItem* current = nullptr;
-    for (Id b : sk.order()) {
-        const Bone& bn = sk.bones[b];
-        auto pit = items.find(bn.parent);
-        auto* it = pit != items.end() ? new QTreeWidgetItem(pit->second) : new QTreeWidgetItem(tree_);
-        it->setText(0, QString::fromStdString(bn.name));
-        QString p;
-        if (parts[b]) p += QStringLiteral("%1 part%2").arg(parts[b]).arg(parts[b] == 1 ? "" : "s");
-        if (verts[b]) p += (p.isEmpty() ? QString() : QStringLiteral(", ")) + QStringLiteral("%1 v").arg(verts[b]);
-        it->setText(1, p);
-        it->setData(0, Qt::UserRole, b);
-        items[b] = it;
-        if (b == keep) current = it;
-    }
-    tree_->expandAll();
-    if (current) tree_->setCurrentItem(current);
-    updating_ = false;
-    showBone();
+void BonesPanel::rebuild() { showBone(); }
+
+void BonesPanel::pickBone(Id b) {
+    if (!vp_) return;
+    vp_->setActiveBone(b);
+    emit vp_->boneChosen(b);
 }
 
 void BonesPanel::showBone() {
     const Id b = currentBone();
-    const Skeleton& sk = doc_->state.skeleton;
+    const Skeleton& sk = doc_->state.activeSkeleton();
     updating_ = true;
     parent_->clear();
     parent_->addItem(QStringLiteral("(none)"), -1);
@@ -234,6 +197,17 @@ void BonesPanel::showBone() {
     } else {
         name_->clear();
     }
+    if (on) {
+        int parts = 0, verts = 0;
+        for (const BoneBinding& x : sk.bindings)
+            parts += x.bone == b && x.instance >= 0 && x.instance < (Id)doc_->state.instances.size() && doc_->state.instances[x.instance].alive;
+        for (const VertexWeights& w : sk.weights)
+            for (int k = 0; k < 4; ++k) verts += w.bone[k] == b;
+        picked_->setText(QStringLiteral("<b>%1</b>: %2 part%3, %4 weighted vertices")
+                             .arg(QString::fromStdString(sk.bones[b].name).toHtmlEscaped()).arg(parts).arg(parts == 1 ? "" : "s").arg(verts));
+    } else {
+        picked_->setText(QStringLiteral("No bone picked: click one in the view (Select tool) or in the Hierarchy."));
+    }
     int alive = 0;
     for (const Bone& x : sk.bones) alive += x.alive;
     info_->setText(alive ? QStringLiteral("%1 bone%2, %3 bound part%4, %5 weighted vertices")
@@ -241,7 +215,6 @@ void BonesPanel::showBone() {
                                .arg(sk.weights.size())
                          : QStringLiteral("No bones yet. \"Avatar Bones\" sets up a whole humanoid (hands with five fingers each), named as Spatia knows them."));
     updating_ = false;
-    if (vp_) vp_->setActiveBone(b);
 }
 
 void BonesPanel::selectionChanged() {
@@ -249,7 +222,7 @@ void BonesPanel::selectionChanged() {
 }
 
 void BonesPanel::addBone() {
-    Skeleton& sk = doc_->state.skeleton;
+    Skeleton& sk = doc_->state.activeSkeleton();
     Bone b;
     const Id from = currentBone();
     if (from != kNone) { // on from the picked bone, as long as it
@@ -278,18 +251,18 @@ void BonesPanel::addBone() {
     const Id id = sk.add(b);
     doc_->commitOp();
     doc_->notifyChanged();
+    pickBone(id);
     rebuild();
-    for (QTreeWidgetItemIterator it(tree_); *it; ++it)
-        if ((*it)->data(0, Qt::UserRole).toInt() == id) tree_->setCurrentItem(*it);
 }
 
 void BonesPanel::removeBone() {
     const Id b = currentBone();
     if (b == kNone) return;
     doc_->beginOp("Remove Bone");
-    doc_->state.skeleton.remove(b);
+    doc_->state.activeSkeleton().remove(b);
     doc_->commitOp();
     doc_->notifyChanged();
+    pickBone(kNone);
     rebuild();
 }
 
@@ -328,7 +301,7 @@ void BonesPanel::addAvatarBones() {
     double height = 1.75;
     if (any && mx.z - mn.z > 0.5 && mx.z - mn.z < 4) base = Vec3((mn.x + mx.x) / 2, (mn.y + mx.y) / 2, mn.z), height = mx.z - mn.z;
     doc_->beginOp("Avatar Bones");
-    Skeleton& sk = st.skeleton;
+    Skeleton& sk = st.activeSkeleton();
     humanoid::addHumanoid(sk, base, height);
     // the components named head / hand.L / hand.R: bound to their bones
     for (const auto& [name, inst] : {std::pair<const char*, Id>{humanoid::kHead, headInst}, {humanoid::kHandL, leftInst}, {humanoid::kHandR, rightInst}}) {
@@ -343,10 +316,33 @@ void BonesPanel::addAvatarBones() {
 
 void BonesPanel::bindSelection(bool bind) {
     const Id b = currentBone();
-    if (bind && b == kNone) return;
     if (doc_->selection.instances.empty()) return;
+    // several bones selected (the whole Skeleton, say) with a component: skinned. The bones go inside it, so every
+    // copy of it has them, and its geometry is weighted to them all (it bends at the joints)
+    if (bind && doc_->selection.bones.size() >= 2) {
+        if (doc_->selection.instances.size() != 1) {
+            info_->setText(QStringLiteral("To skin with several bones, select one component (Group several into one first)."));
+            return;
+        }
+        const Id inst = *doc_->selection.instances.begin();
+        doc_->beginOp("Skin to Bones");
+        if (!packRigInto(doc_->state, inst, doc_->selection.bones)) {
+            doc_->cancelOp();
+            return;
+        }
+        doc_->selection.bones.clear();
+        doc_->commitOp();
+        doc_->notifySelection();
+        doc_->notifyChanged();
+        if (vp_) vp_->setActiveBone(kNone);
+        rebuild();
+        info_->setText(QStringLiteral("Skinned: the bones are inside the component now (open it to see or paint its weights); "
+                                      "every copy of it has them."));
+        return;
+    }
+    if (bind && b == kNone) return;
     doc_->beginOp(bind ? "Bind to Bone" : "Unbind");
-    for (Id i : doc_->selection.instances) doc_->state.skeleton.bind(i, bind ? b : kNone);
+    for (Id i : doc_->selection.instances) doc_->state.activeSkeleton().bind(i, bind ? b : kNone);
     doc_->commitOp();
     doc_->notifyChanged();
     rebuild();
@@ -354,7 +350,7 @@ void BonesPanel::bindSelection(bool bind) {
 
 void BonesPanel::autoWeights() {
     doc_->beginOp("Auto Weights");
-    doc_->state.skeleton.autoWeights(doc_->state.mesh);
+    doc_->state.activeSkeleton().autoWeights(doc_->state.activeMesh());
     doc_->commitOp();
     doc_->notifyChanged();
     rebuild();
@@ -364,7 +360,7 @@ void BonesPanel::edited() {
     if (updating_) return;
     const Id b = currentBone();
     if (b == kNone) return;
-    Skeleton& sk = doc_->state.skeleton;
+    Skeleton& sk = doc_->state.activeSkeleton();
     Bone nb = sk.bones[b];
     const std::string name = name_->text().trimmed().toStdString();
     if (!name.empty() && name != nb.name && sk.find(name) == kNone) nb.name = name;
@@ -394,7 +390,7 @@ void BonesPanel::posePreview(int degrees) {
     if (b == kNone) return;
     ModelState& st = doc_->state;
     st = poseBase_;
-    const Skeleton& sk = st.skeleton;
+    const Skeleton& sk = st.activeSkeleton();
     std::vector<BonePose> pose(sk.bones.size());
     pose[b].axis = Vec3(1, 0, 0); // (about the bone's own X: a bend)
     pose[b].angle = degrees * M_PI / 180.0;
@@ -403,16 +399,16 @@ void BonesPanel::posePreview(int degrees) {
         if (x.instance >= 0 && x.instance < (Id)st.instances.size() && x.bone >= 0 && x.bone < (Id)m.size())
             st.instances[x.instance].xf = m[x.bone] * st.instances[x.instance].xf;
     for (const VertexWeights& w : sk.weights) {
-        if (w.vertex < 0 || w.vertex >= (Id)st.mesh.vertices.size()) continue;
-        const Vec3 p0 = poseBase_.mesh.vertices[w.vertex].p;
+        if (w.vertex < 0 || w.vertex >= (Id)st.activeMesh().vertices.size()) continue;
+        const Vec3 p0 = poseBase_.activeMesh().vertices[w.vertex].p;
         Vec3 p;
         float sum = 0;
         for (int k = 0; k < 4; ++k)
             if (w.bone[k] >= 0 && w.bone[k] < (Id)m.size() && w.weight[k] > 0)
                 p = p + m[w.bone[k]].transformPoint(p0) * w.weight[k], sum += w.weight[k];
-        if (sum > 0) st.mesh.vertices[w.vertex].p = p / sum;
+        if (sum > 0) st.activeMesh().vertices[w.vertex].p = p / sum;
     }
-    st.mesh.markGeometryMoved();
+    st.activeMesh().markGeometryMoved();
     if (vp_) vp_->update();
 }
 

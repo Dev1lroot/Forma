@@ -109,6 +109,7 @@ add_executable(forma
   src/plugin/FormatPlugin.h
   src/plugin/ToolPlugin.h
   src/app/SelfTest.h src/app/SelfTest.cpp
+  src/app/Log.h src/app/Log.cpp
 )
 if(WIN32)
   # The program's icon in Explorer and the task bar; no console window.
@@ -119,6 +120,21 @@ target_link_libraries(forma PRIVATE forma_io Qt6::Widgets Qt6::OpenGL Qt6::OpenG
 target_compile_definitions(forma PRIVATE FORMA_SOURCE_DIR="${CMAKE_SOURCE_DIR}" FORMA_VERSION="${PROJECT_VERSION}")
 target_compile_options(forma PRIVATE -Wall -Wextra)
 
+if(NOT WIN32)
+  # a crash's backtrace (in the log) names the program's own functions too
+  set_target_properties(forma PROPERTIES ENABLE_EXPORTS ON)
+endif()
+
+# Installing over a Forma that is running: the old files are removed first, never written over. A program keeps
+# running from what it loaded (the old file lives on until it closes), where overwriting a library it has loaded
+# crashes it; and a copy that failed halfway cannot be left looking "up to date".
+install(CODE [[
+  file(GLOB _old "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/bin/forma" "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/lib*/libforma_*"
+                 "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/lib*/forma/plugins/*")
+  if(_old)
+    file(REMOVE ${_old})
+  endif()
+]])
 install(TARGETS forma RUNTIME DESTINATION bin)
 # The libraries find each other beside themselves (the program finds them in ../lib).
 set_target_properties(forma_core forma_io PROPERTIES INSTALL_RPATH "$ORIGIN")

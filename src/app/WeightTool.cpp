@@ -16,11 +16,11 @@ double WeightTool::radius = 40;
 double WeightTool::strength = 0.35;
 
 QString WeightTool::status() const {
-    if (vp_->activeBone() == kNone || vp_->activeBone() >= (Id)vp_->doc().state.skeleton.bones.size())
+    if (vp_->activeBone() == kNone || vp_->activeBone() >= (Id)vp_->doc().state.activeSkeleton().bones.size())
         return QStringLiteral("Pick a bone first (Window > Bones, or click one with the Bone tool, or Alt+click the model).");
     return QStringLiteral("Drag over the model to give it to \"%1\" (red: all of it); Ctrl+drag takes it off, Shift+drag smooths, Alt+click picks a bone. "
                           "[ ] the brush's size.")
-        .arg(QString::fromStdString(vp_->doc().state.skeleton.bones[vp_->activeBone()].name));
+        .arg(QString::fromStdString(vp_->doc().state.activeSkeleton().bones[vp_->activeBone()].name));
 }
 
 void WeightTool::activate() {
@@ -45,8 +45,8 @@ QCursor WeightTool::cursor() const { return Qt::CrossCursor; }
 
 int WeightTool::dab(double x, double y, int mode) {
     const Id bone = vp_->activeBone();
-    Skeleton& sk = doc().state.skeleton;
-    const Mesh& m = doc().state.mesh;
+    Skeleton& sk = doc().state.activeSkeleton();
+    const Mesh& m = doc().state.activeMesh();
     if (bone == kNone || bone >= (Id)sk.bones.size() || !sk.bones[bone].alive) return 0;
     // the vertices under the brush (as the view shows them; those facing away from it left out), and how near the middle
     std::vector<std::pair<Id, float>> under;
@@ -104,8 +104,8 @@ void WeightTool::mousePress(const MouseEvent& e) {
     if (e.button != Qt::LeftButton) return;
     mouseX_ = e.x, mouseY_ = e.y;
     if (e.alt()) {   // the bone that pulls the vertex under the cursor most: picked
-        const Skeleton& sk = doc().state.skeleton;
-        const Mesh& m = doc().state.mesh;
+        const Skeleton& sk = doc().state.activeSkeleton();
+        const Mesh& m = doc().state.activeMesh();
         double best = 1e18;
         Id bestV = kNone;
         for (Id v = 0; v < (Id)m.vertices.size(); ++v) {

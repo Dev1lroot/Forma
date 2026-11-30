@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Forma - the Bones panel: a skeleton for the model (core/Skeleton.h).
 //
-// Bones are added, named, parented and placed here (head and tail, roll);
+// The bone picked (in the view, or in the Hierarchy, where the bone tree is) is
+// named, parented and placed here (head and tail, roll); bones are added here too;
 // the selected component instances are bound to a bone (they follow it as
 // rigid parts) and the loose geometry can be weighted to the nearest bones.
 // "Avatar Bones" lays out the bones a Spatia avatar is driven by: a head and
@@ -21,7 +22,6 @@ class QLabel;
 class QLineEdit;
 class QPushButton;
 class QSlider;
-class QTreeWidget;
 
 namespace forma {
 
@@ -38,6 +38,7 @@ public:
 private:
     void rebuild();
     void showBone();
+    void pickBone(Id b);     // the view's picked bone (the Hierarchy and this panel follow it)
     void addBone();
     void removeBone();
     void addAvatarBones();
@@ -48,7 +49,7 @@ private:
 
     Document* doc_;
     Viewport* vp_;
-    QTreeWidget* tree_;
+    QLabel* picked_;
     QLineEdit* name_;
     QComboBox* parent_;
     QDoubleSpinBox* head_[3];

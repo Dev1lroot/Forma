@@ -106,7 +106,30 @@ QString SelectTool::status() const {
     return QStringLiteral("Select objects. Ctrl = add, Shift = add/subtract, Ctrl+Shift = subtract. Drag to select multiple; double-click a face to include its edges, triple-click for connected geometry, double-click a component to edit it.");
 }
 
-void SelectTool::applyPick(const Selection& picked, Qt::KeyboardModifiers mods) {
+PickResult SelectTool::pickFree(double x, double y) {
+    const std::set<Id> saved = engine().ignoredInstances;
+    const ModelState& st = doc().state;
+    for (Id i = 0; i < (Id)st.instances.size(); ++i)
+        if (st.instances[i].alive && st.instances[i].locked) engine().ignoredInstances.insert(i);
+    PickResult pr = engine().pick(x, y);
+    engine().ignoredInstances = saved;
+    if (st.editing == kNone && st.geometryLocked && pr.instance == kNone) pr.face = pr.edge = kNone;
+    return pr;
+}
+
+Id SelectTool::objectFree(double x, double y) {
+    const Id o = engine().pickObject(x, y);
+    return o != kNone && doc().state.objects[o].locked ? kNone : o;
+}
+
+Id SelectTool::boneAt(double x, double y) {
+    if (!vp_->showBones()) return kNone;
+    BoneTool probe(vp_);
+    return probe.partAt(x, y).bone;
+}
+
+void SelectTool::applyPick(Selection picked, Qt::KeyboardModifiers mods) {
+    doc().dropLocked(picked);
     Selection& s = doc().selection;
     bool ctrl = mods & Qt::ControlModifier, shift = mods & Qt::ShiftModifier;
     if (ctrl && shift) {
@@ -114,11 +137,13 @@ void SelectTool::applyPick(const Selection& picked, Qt::KeyboardModifiers mods) 
         for (Id e : picked.edges) s.edges.erase(e);
         for (Id i : picked.instances) s.instances.erase(i);
         for (Id o : picked.objects) s.objects.erase(o);
+        for (Id b : picked.bones) s.bones.erase(b);
     } else if (ctrl) {
         s.faces.insert(picked.faces.begin(), picked.faces.end());
         s.edges.insert(picked.edges.begin(), picked.edges.end());
         s.instances.insert(picked.instances.begin(), picked.instances.end());
         s.objects.insert(picked.objects.begin(), picked.objects.end());
+        s.bones.insert(picked.bones.begin(), picked.bones.end());
     } else if (shift) {
         for (Id f : picked.faces)
             if (!s.faces.erase(f)) s.faces.insert(f);
@@ -128,8 +153,15 @@ void SelectTool::applyPick(const Selection& picked, Qt::KeyboardModifiers mods) 
             if (!s.instances.erase(i)) s.instances.insert(i);
         for (Id o : picked.objects)
             if (!s.objects.erase(o)) s.objects.insert(o);
+        for (Id b : picked.bones)
+            if (!s.bones.erase(b)) s.bones.insert(b);
     } else {
         s = picked;
+    }
+    if (picked.bones.size() == 1) {   // the bone clicked is the one the Bones panel edits
+        const Id b = *picked.bones.begin();
+        vp_->setActiveBone(b);
+        emit vp_->boneChosen(b);
     }
     doc().notifySelection();
     update();
@@ -141,7 +173,7 @@ void SelectTool::mousePress(const MouseEvent& e) {
     if (dblTimer_.isValid() && dblTimer_.elapsed() < QApplication::doubleClickInterval() &&
         std::hypot(e.x - dblPos_.x(), e.y - dblPos_.y()) < 6) {
         dblTimer_.invalidate();
-        PickResult pr = engine().pick(e.x, e.y);
+        PickResult pr = pickFree(e.x, e.y);
         if (pr.face != kNone || pr.edge != kNone) {
             Selection s;
             if (pr.face != kNone) s.faces.insert(pr.face);
@@ -173,10 +205,12 @@ void SelectTool::mouseRelease(const MouseEvent& e) {
         update();
         return;
     }
-    PickResult pr = engine().pick(e.x, e.y);
+    PickResult pr = pickFree(e.x, e.y);
     Selection s;
-    const Id object = engine().pickObject(e.x, e.y);
-    if (object != kNone) {
+    const Id object = objectFree(e.x, e.y);
+    if (const Id bone = boneAt(e.x, e.y); bone != kNone) {   // bones are drawn over the model: they come first
+        s.bones.insert(bone);
+    } else if (object != kNone) {
         s.objects.insert(object);
     } else if (pr.instance != kNone) {
         s.instances.insert(pr.instance);
@@ -202,14 +236,15 @@ void SelectTool::mouseRelease(const MouseEvent& e) {
 void SelectTool::mouseDoubleClick(const MouseEvent& e) {
     dblTimer_.start();
     dblPos_ = QPointF(e.x, e.y);
-    const Id object = engine().pickObject(e.x, e.y);
+    if (boneAt(e.x, e.y) != kNone) return;   // (a bone: the click selected it)
+    const Id object = objectFree(e.x, e.y);
     if (object != kNone) {
         // Double-clicking a camera looks through it.
         dblTimer_.invalidate();
         vp_->lookThrough(object);
         return;
     }
-    PickResult pr = engine().pick(e.x, e.y);
+    PickResult pr = pickFree(e.x, e.y);
     if (pr.instance != kNone) {
         // Edit the component in place.
         doc().openComponent(pr.instance);
@@ -305,6 +340,24 @@ void SelectTool::rectSelect(Qt::KeyboardModifiers mods) {
     for (Id i = 0; i < (Id)st.objects.size() && st.editing == kNone && doc().style.showObjects; ++i) {
         double x, y;
         if (st.objects[i].alive && !st.objects[i].hidden && cam().project(st.objects[i].pos, x, y) && r.contains(QPointF(x, y))) s.objects.insert(i);
+    }
+    if (vp_->showBones()) {   // bones: wholly inside (window), or touched (crossing)
+        const Skeleton& sk = st.activeSkeleton();
+        for (Id b = 0; b < (Id)sk.bones.size(); ++b) {
+            if (!sk.bones[b].alive || sk.bones[b].hidden) continue;
+            double ax, ay, bx, by;
+            if (!cam().project(doc().boneHead(b), ax, ay) || !cam().project(doc().boneTail(b), bx, by)) continue;
+            const QPointF a(ax, ay), c(bx, by);
+            bool hit = r.contains(a) && r.contains(c);
+            if (!hit && crossing) {
+                hit = r.contains(a) || r.contains(c);
+                const QLineF seg(a, c);
+                const QLineF sides[4] = {QLineF(r.topLeft(), r.topRight()), QLineF(r.topRight(), r.bottomRight()),
+                                         QLineF(r.bottomRight(), r.bottomLeft()), QLineF(r.bottomLeft(), r.topLeft())};
+                for (const QLineF& sd : sides) hit = hit || seg.intersects(sd, nullptr) == QLineF::BoundedIntersection;
+            }
+            if (hit) s.bones.insert(b);
+        }
     }
     applyPick(s, mods);
 }
@@ -941,21 +994,35 @@ bool TransformTool::keyPress(QKeyEvent* e) {
 bool TransformTool::keyRelease(QKeyEvent* e) { return Tool::keyRelease(e); }
 
 bool TransformTool::ensureSelection(const MouseEvent& e) {
+    pointBone_ = kNone;
     if (!doc().selection.empty()) return true;
-    if (vp_->showBones()) {   // a bone under the cursor: it
+    if (vp_->showBones()) {   // a bone under the cursor: it (Move from its head or tail: just that point)
         BoneTool probe(vp_);
         const BoneTool::Part part = probe.partAt(e.x, e.y);
         if (part.bone != kNone) {
+            vp_->setActiveBone(part.bone);
+            emit vp_->boneChosen(part.bone);
+            if (id() == ToolId::Move && part.part != 2 && !doc().posing()) {
+                pointBone_ = part.bone;
+                pointPart_ = part.part;
+                return true;
+            }
             doc().selection.clear();
             doc().selection.bones.insert(part.bone);
-            vp_->setActiveBone(part.bone);
             doc().notifySelection();
             return true;
         }
     }
+    // (locked components, lights and geometry: passed by, as if they were not there)
+    const ModelState& st = doc().state;
+    const std::set<Id> savedIgnored = engine().ignoredInstances;
+    for (Id i = 0; i < (Id)st.instances.size(); ++i)
+        if (st.instances[i].alive && st.instances[i].locked) engine().ignoredInstances.insert(i);
     PickResult pr = engine().pick(e.x, e.y);
+    engine().ignoredInstances = savedIgnored;
     Selection s;
-    const Id object = engine().pickObject(e.x, e.y);
+    Id object = engine().pickObject(e.x, e.y);
+    if (object != kNone && st.objects[object].locked) object = kNone;
     if (object != kNone) {
         s.objects.insert(object);
     } else if (pr.instance != kNone) {
@@ -966,6 +1033,7 @@ bool TransformTool::ensureSelection(const MouseEvent& e) {
     } else if (pr.face != kNone) {
         s.faces.insert(pr.face);
     }
+    doc().dropLocked(s);
     if (s.empty()) return false;
     doc().selection = s;
     doc().notifySelection();
@@ -981,7 +1049,7 @@ bool TransformTool::begin(const char* opName, bool copy) {
         copy_ = false;
         poseOrig_ = doc().poseTurns();
         poseXfOrig_ = doc().poseMatrices();
-        const Skeleton& sk = doc().state.skeleton;
+        const Skeleton& sk = doc().state.activeSkeleton();
         poseRoots_.clear();
         for (Id b : sel0.bones) {
             bool under = false;
@@ -1025,8 +1093,14 @@ bool TransformTool::begin(const char* opName, bool copy) {
     for (Id o : doc().selection.objects) objOrig_[o] = {doc().state.objects[o].pos, doc().state.objects[o].target};
     boneOrig_.clear();
     {   // the selected bones' points, and every bone point joined to them (they move together: none come apart)
-        const Skeleton& sk = doc().state.skeleton;
+        const Skeleton& sk = doc().state.activeSkeleton();
         std::set<std::pair<Id, int>> seen;
+        if (pointBone_ >= 0 && pointBone_ < (Id)sk.bones.size() && sk.bones[pointBone_].alive) {
+            const Vec3 at = pointPart_ ? sk.bones[pointBone_].tail : sk.bones[pointBone_].head;
+            for (const auto& pk : sk.pointsAt(at, 1e-6))
+                if (seen.insert(pk).second) boneOrig_.push_back({pk.first, pk.second, at});
+        }
+        pointBone_ = kNone;
         for (Id b : doc().selection.bones) {
             if (b < 0 || b >= (Id)sk.bones.size() || !sk.bones[b].alive) continue;
             for (int k = 0; k < 2; ++k) {
@@ -1054,7 +1128,7 @@ bool TransformTool::begin(const char* opName, bool copy) {
 void TransformTool::applyPose(const Mat4& mt) {
     // each bone posed turns as mt does: about its head (posed), so it stays on its parent; the root (with no parent)
     // moves as mt does too. Its new turn: what puts its frame where mt takes it, under its parent as posed
-    const Skeleton& sk = doc().state.skeleton;
+    const Skeleton& sk = doc().state.activeSkeleton();
     std::vector<Mat4> turns = poseOrig_;
     turns.resize(sk.bones.size());
     for (Id b : poseRoots_) {
@@ -1078,7 +1152,7 @@ void TransformTool::applyPose(const Mat4& mt) {
 
 void TransformTool::applyLive(const Mat4& mt) {
     if (posingBones_) return applyPose(mt);
-    for (const auto& [b, k, at] : boneOrig_) (k ? doc().state.skeleton.bones[b].tail : doc().state.skeleton.bones[b].head) = mt.transformPoint(at);
+    for (const auto& [b, k, at] : boneOrig_) (k ? doc().state.activeSkeleton().bones[b].tail : doc().state.activeSkeleton().bones[b].head) = mt.transformPoint(at);
     Mesh& m = mesh();
     for (auto& [v, p] : orig_) m.vertices[v].p = mt.transformPoint(p);
     for (Id f : affectedFaces_) m.recomputeNormal(f);
@@ -1100,7 +1174,7 @@ void TransformTool::finish(const Mat4& mt) {
         refreshStatus();
         return;
     }
-    for (const auto& [b, k, at] : boneOrig_) (k ? doc().state.skeleton.bones[b].tail : doc().state.skeleton.bones[b].head) = mt.transformPoint(at);
+    for (const auto& [b, k, at] : boneOrig_) (k ? doc().state.activeSkeleton().bones[b].tail : doc().state.activeSkeleton().bones[b].head) = mt.transformPoint(at);
     Mesh& m = mesh();
     for (auto& [v, p] : orig_) m.vertices[v].p = p;
     m.markGeometryMoved();
