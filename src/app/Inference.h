@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Forma - inference engine: snaps the cursor to endpoints, midpoints,
 // edges, faces, axis directions and "from point" alignments. Components
 // (other than the moved ones) offer the same snaps as loose geometry.

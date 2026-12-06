@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Forma - drawing tools: Line, Freehand, Rectangle, Circle, Polygon, Arc, 3D Curve.
 #pragma once
 

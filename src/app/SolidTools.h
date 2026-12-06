@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Forma - Solid tools: Union, Intersect, Subtract, Trim and Split on
 // component instances.
 #pragma once

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Forma - main application window.
 #pragma once
 
@@ -27,6 +27,8 @@ class QTemporaryDir;
 
 namespace forma {
 
+class Api;
+class Session;
 class FormatPlugin;
 class ToolPlugin;
 struct PrimitiveParams;
@@ -238,6 +240,27 @@ private:
 
     // Pastes images from the clipboard (image data or image files) as planes.
     bool pasteImages(const QMimeData* md);
+
+    // Collaborate menu, the command API and the Script Console (Collab.cpp)
+public:
+    Api& api() { return *api_; }
+    Session& session() { return *session_; }
+private:
+    void buildCollab();
+    void addViewMethods();
+    void hostSession();
+    void joinSession();
+    void updateCollabUi();
+    void showScriptConsole();
+    std::unique_ptr<Api> api_;
+    Session* session_ = nullptr;
+    class QMenu* collabMenu_ = nullptr;
+    QLabel* collabLabel_ = nullptr;
+    QDockWidget* scriptDock_ = nullptr;
+    class HistoryPanel* history_ = nullptr;
+    QDockWidget* historyDock_ = nullptr;
+    class QTimer* presenceTimer_ = nullptr;
+    QJsonObject lastPresence_;
 };
 
 } // namespace forma

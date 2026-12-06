@@ -51,7 +51,7 @@ target_include_directories(forma_core PUBLIC src)
 target_compile_options(forma_core PRIVATE -Wall -Wextra)
 
 # ---- application --------------------------------------------------------------
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets OpenGL OpenGLWidgets Svg Qml)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets OpenGL OpenGLWidgets Svg Qml Network)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
@@ -66,9 +66,11 @@ add_library(forma_io SHARED
   src/io/AssetLibrary.h src/io/AssetLibrary.cpp
   src/io/ArchMaterials.h src/io/ArchMaterials.cpp
   src/io/EntityScript.h src/io/EntityScript.cpp
+  src/io/Api.h src/io/Api.cpp
+  src/io/Session.h src/io/Session.cpp
 )
 find_package(ZLIB REQUIRED)
-target_link_libraries(forma_io PUBLIC forma_core Qt6::Core Qt6::Gui Qt6::Qml PRIVATE ZLIB::ZLIB)
+target_link_libraries(forma_io PUBLIC forma_core Qt6::Core Qt6::Gui Qt6::Qml Qt6::Network PRIVATE ZLIB::ZLIB)
 target_compile_options(forma_io PRIVATE -Wall -Wextra)
 
 add_executable(forma
@@ -107,6 +109,8 @@ add_executable(forma
   src/app/Panels.h src/app/Panels.cpp
   src/app/MainWindow.h src/app/MainWindow.cpp src/app/DockTitle.h src/app/DockTitle.cpp src/app/BakeDialog.h src/app/BakeDialog.cpp
   src/app/Plugins.h src/app/Plugins.cpp
+  src/app/Collab.cpp
+  src/app/HistoryPanel.h src/app/HistoryPanel.cpp
   src/app/PluginBrowser.h src/app/PluginBrowser.cpp
   src/plugin/FormatPlugin.h
   src/plugin/ToolPlugin.h
@@ -118,7 +122,7 @@ if(WIN32)
   target_sources(forma PRIVATE packaging/forma.rc)
   set_target_properties(forma PROPERTIES WIN32_EXECUTABLE ON)
 endif()
-target_link_libraries(forma PRIVATE forma_io Qt6::Widgets Qt6::OpenGL Qt6::OpenGLWidgets Qt6::Svg)
+target_link_libraries(forma PRIVATE forma_io Qt6::Widgets Qt6::OpenGL Qt6::OpenGLWidgets Qt6::Svg Qt6::Network)
 target_compile_definitions(forma PRIVATE FORMA_SOURCE_DIR="${CMAKE_SOURCE_DIR}" FORMA_VERSION="${PROJECT_VERSION}")
 target_compile_options(forma PRIVATE -Wall -Wextra)
 
@@ -138,6 +142,7 @@ install(CODE [[
   endif()
 ]])
 install(TARGETS forma RUNTIME DESTINATION bin)
+install(PROGRAMS tools/forma_api.py DESTINATION bin RENAME forma-api)
 # The libraries find each other beside themselves (the program finds them in ../lib).
 set_target_properties(forma_core forma_io PROPERTIES INSTALL_RPATH "$ORIGIN")
 install(TARGETS forma_core forma_io LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
@@ -205,6 +210,10 @@ if(FORMA_BUILD_TESTS)
   target_link_libraries(forma_io_tests PRIVATE forma_io)
   target_compile_definitions(forma_io_tests PRIVATE FORMA_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
   add_test(NAME io COMMAND forma_io_tests)
+
+  add_executable(forma_api_tests tests/test_api.cpp)
+  target_link_libraries(forma_api_tests PRIVATE forma_io)
+  add_test(NAME api COMMAND forma_api_tests)
 
   add_executable(forma_valve_tests tests/test_valve.cpp)
   target_link_libraries(forma_valve_tests PRIVATE forma_valve_format forma_io)

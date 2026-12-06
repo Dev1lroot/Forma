@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Renders the README pictures on a private virtual X server (nothing shows on
 # the desktop) and assembles the animated GIFs into docs/.
 # Usage: tools/readme-media.sh [build-dir]   (needs python3 with Pillow)

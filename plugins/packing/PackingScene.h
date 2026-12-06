@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Forma plugin: Packing Solver - between the model and the 2D solver.
 //
 // The selected faces (in one plane) are the area; the selected components are

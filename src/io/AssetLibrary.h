@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Forma - files shared between models, kept in the application's data
 // directory: prefabs (share/prefabs/*.forma), materials (share/materials/*.fmat)
 // and texture images (share/textures).

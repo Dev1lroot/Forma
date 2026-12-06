@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Forma - everything in the model as a tree: select, group, hide, lock, rename.
 // The skeleton's bones are a branch of it too. Rows are dragged onto others to
 // restructure: a component into a component or group (or out, onto the empty

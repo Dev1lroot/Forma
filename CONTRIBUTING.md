@@ -30,9 +30,9 @@ New geometry behaviour should come with a test in `tests/test_core.cpp`.
 
 * C++20, 4-space indentation, ~120 columns, `camelCase` methods, `trailing_` members.
 * The geometry kernel in `src/core` has no Qt dependency. Keep it that way.
-* Every source file starts with `// SPDX-License-Identifier: GPL-3.0-or-later`.
+* Every source file starts with `// SPDX-License-Identifier: AGPL-3.0-or-later`.
 
 ## License
 
 By contributing you agree that your contributions are licensed under the
-GNU General Public License v3.0 or later.
+GNU Affero General Public License v3.0 or later.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Tests of the Valve exports (plugins/valve/ValveFormat.h).
 #include "ValveFormat.h"
 #include "core/Components.h"

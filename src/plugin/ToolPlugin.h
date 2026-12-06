@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Forma - tool plugins: commands that work on the model.
 //
 // A tool plugin is a shared library (a Qt plugin) that adds a command to the

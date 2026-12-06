@@ -1,0 +1,293 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Headless tests for the command API (io/Api.h) and sessions (io/Session.h): the local socket, and a host and an
+// editor talking over the loopback network in one process.
+#include "io/Api.h"
+#include "io/Session.h"
+
+#include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QGuiApplication>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QLocalSocket>
+#include <QTcpSocket>
+#include <QTemporaryDir>
+#include <QThread>
+
+#include <cstdio>
+#include <functional>
+
+using namespace forma;
+
+static int g_failed = 0, g_passed = 0;
+#define CHECK(cond)                                                                    \
+    do {                                                                               \
+        if (cond) ++g_passed;                                                          \
+        else { ++g_failed; std::printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); } \
+    } while (0)
+
+static bool waitFor(const std::function<bool()>& cond, int ms = 5000) {
+    QElapsedTimer t;
+    t.start();
+    while (!cond()) {
+        if (t.elapsed() > ms) return false;
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        QThread::msleep(2);
+    }
+    return true;
+}
+
+static QJsonValue call(Api& api, const char* method, const QJsonObject& p = {}, QString* err = nullptr) {
+    QString e;
+    QJsonValue r = api.call(method, p, &e);
+    if (err) *err = e;
+    else if (!e.isEmpty()) std::printf("  (%s: %s)\n", method, qPrintable(e));
+    return r;
+}
+
+static QJsonArray pt(double x, double y, double z) { return {x, y, z}; }
+static QJsonObject square(double s = 1) {
+    return {{"points", QJsonArray{pt(0, 0, 0), pt(s, 0, 0), pt(s, s, 0), pt(0, s, 0)}}};
+}
+
+int main(int argc, char** argv) {
+    qputenv("QT_QPA_PLATFORM", "offscreen");
+    QGuiApplication app(argc, argv);
+    QTemporaryDir dir;
+
+    {   // geometry, history, grouping
+        Document d;
+        Api api(d);
+        int edits = 0;
+        api.onEdited = [&](const QString&) { ++edits; };
+        const QJsonObject r = call(api, "mesh.polygon", square()).toObject();
+        CHECK(r["faces"].toArray().size() == 1);
+        const int f = r["faces"].toArray()[0].toInt();
+        call(api, "mesh.pushPull", {{"face", f}, {"distance", 0.5}});
+        CHECK(d.mesh().aliveFaceCount() == 6);
+        CHECK(call(api, "doc.info").toObject()["faces"].toInt() == 6);
+        CHECK(edits == 2);
+        CHECK(d.undoName() == "API: mesh.pushPull");
+        CHECK(call(api, "history.undo").toBool());
+        CHECK(d.mesh().aliveFaceCount() == 1);
+        CHECK(call(api, "history.redo").toBool());
+        CHECK(d.mesh().aliveFaceCount() == 6);
+
+        // one step for many calls
+        const size_t steps = d.undoStackSize();
+        call(api, "op.begin", {{"name", "Two boxes"}});
+        call(api, "primitive.add", {{"kind", "box"}, {"component", "A"}, {"translate", pt(3, 0, 0)}});
+        call(api, "primitive.add", {{"kind", "box"}, {"component", "B"}, {"translate", pt(5, 0, 0)}});
+        call(api, "op.commit");
+        CHECK(d.undoStackSize() == steps + 1);
+        CHECK(d.undoName() == "Two boxes");
+        const QJsonArray insts = call(api, "instance.list").toArray();
+        CHECK(insts.size() == 2);
+        CHECK(insts[0].toObject()["name"].toString() == "A");
+        const QJsonArray b = insts[1].toObject()["bounds"].toArray();
+        CHECK(std::fabs(b[0].toArray()[0].toDouble() - 4.5) < 1e-9);   // a 1 m box centred on x = 5
+
+        // a failed call changes nothing and leaves no step
+        QString err;
+        const size_t before = d.undoStackSize();
+        call(api, "mesh.pushPull", {{"face", 9999}, {"distance", 1}}, &err);
+        CHECK(!err.isEmpty());
+        CHECK(d.undoStackSize() == before);
+        call(api, "no.such", {}, &err);
+        CHECK(err.contains("unknown method"));
+
+        // the history, with who made each step
+        d.author = "Me";
+        call(api, "mesh.line", {{"a", pt(20, 0, 0)}, {"b", pt(21, 0, 0)}});
+        const QJsonObject hl = call(api, "history.list").toObject();
+        const QJsonArray hs = hl["steps"].toArray();
+        CHECK(hl["index"].toInt() == hs.size());
+        CHECK(hs.last().toObject()["author"].toString() == "Me" && hs.last().toObject()["name"].toString() == "API: mesh.line");
+        CHECK(call(api, "history.jump", {{"index", 1}}).toBool());
+        CHECK(d.historyIndex() == 1 && d.mesh().aliveFaceCount() == 1 && d.history().size() == (size_t)hs.size());
+        CHECK(call(api, "history.jump", {{"index", hs.size()}}).toBool());
+        CHECK(d.historyIndex() == (size_t)hs.size());
+        call(api, "history.jump", {{"index", 999}}, &err);
+        CHECK(!err.isEmpty());
+
+        // materials
+        const int m = call(api, "material.add", {{"name", "Red"}, {"color", "#ff0000"}}).toInt();
+        CHECK(call(api, "material.paint", {{"faces", QJsonArray{f}}, {"material", "Red"}}).toInt() == 1);
+        CHECK(d.mesh().faces[f].front.material == m);
+
+        // transforms
+        const int before2 = d.mesh().aliveVertexCount();
+        Vec3 mn0, mx0, mn, mx;
+        bool any = false;
+        d.mesh().bounds(mn0, mx0, any);
+        call(api, "mesh.transform", {{"all", true}, {"translate", pt(0, 0, 1)}});
+        d.mesh().bounds(mn, mx, any);
+        CHECK(any && std::fabs(mn.z - mn0.z - 1) < 1e-9);
+        CHECK(d.mesh().aliveVertexCount() == before2);
+
+        // raw meshes
+        const QJsonArray tri = call(api, "mesh.add", {{"vertices", QJsonArray{pt(10, 0, 0), pt(11, 0, 0), pt(10, 1, 0), pt(11, 1, 0)}},
+                                                      {"faces", QJsonArray{QJsonArray{0, 1, 3, 2}}}})
+                                   .toArray();
+        CHECK(tri.size() == 1 && tri[0].toInt() >= 0);
+    }
+
+    {   // scripts: one step, exceptions undo, files refused to remote callers
+        Document d;
+        Api api(d);
+        const QJsonObject r = call(api, "script.eval", {{"code", R"(
+            var f = forma.mesh.polygon({points: [[0,0,0],[1,0,0],[1,1,0],[0,1,0]]}).faces[0];
+            forma.mesh.pushPull({face: f, distance: 2});
+            log("faces", forma.doc.info().faces);
+            forma.doc.info().faces * 10;
+        )"}}).toObject();
+        CHECK(r["value"].toInt() == 60);
+        CHECK(r["log"].toArray().size() == 1 && r["log"].toArray()[0].toString() == "faces 6");
+        CHECK(d.undoStackSize() == 1);
+        QString err;
+        call(api, "script.eval", {{"code", "forma.primitive.add({kind:'sphere'}); throw new Error('stop');"}}, &err);
+        CHECK(err.contains("stop"));
+        CHECK(d.mesh().aliveFaceCount() == 6);   // (the sphere went with the exception)
+        CHECK(d.undoStackSize() == 1);
+        {
+            Api::RemoteScope remote(api);
+            call(api, "doc.save", {{"path", dir.filePath("x.forma")}}, &err);
+            CHECK(err.contains("remote"));
+            call(api, "script.eval", {{"code", QStringLiteral("forma.doc.save({path: '%1'})").arg(dir.filePath("y.forma"))}}, &err);
+            CHECK(err.contains("remote"));
+        }
+        CHECK(!QFile::exists(dir.filePath("x.forma")) && !QFile::exists(dir.filePath("y.forma")));
+        call(api, "doc.save", {{"path", dir.filePath("z.forma")}}, &err);
+        CHECK(err.isEmpty() && QFile::exists(dir.filePath("z.forma")));
+    }
+
+    {   // the local socket
+        Document d;
+        Api api(d);
+        Session s(d, api);
+        QString err;
+        CHECK(s.startLocalApi(&err, dir.filePath("api.sock")));
+        QLocalSocket c;
+        c.connectToServer(s.localApiPath());
+        CHECK(c.waitForConnected(2000));
+        c.write("{\"name\":\"Claude\"}\n{\"id\":1,\"subscribe\":true}\n{\"id\":7,\"method\":\"mesh.polygon\",\"params\":{\"points\":[[0,0,0],[1,0,0],[1,1,0]]}}\n");
+        QByteArray got;
+        const bool three = waitFor([&] { got += c.readAll(); return got.count('\n') >= 3; });   // subscribe ack, answer, event
+        if (!three) std::printf("  got: %s\n", got.constData());
+        CHECK(three);
+        const QList<QByteArray> lines = got.trimmed().split('\n');
+        bool answered = false, evented = false;
+        for (const QByteArray& l : lines) {
+            const QJsonObject o = QJsonDocument::fromJson(l).object();
+            if (o["id"].toInt() == 7) answered = o["result"].toObject()["faces"].toArray().size() == 1;
+            if (o["event"].toString() == "changed") evented = true;
+        }
+        CHECK(answered);
+        CHECK(evented);
+        CHECK(d.mesh().aliveFaceCount() == 1);
+        CHECK(d.undoAuthor() == "Claude");   // (a local client says who it is)
+    }
+
+    {   // a LAN session: host and editor, both ways; a wrong password
+        Document hd, gd;
+        Api ha(hd), ga(gd);
+        Session host(hd, ha), guest(gd, ga);
+        QString err;
+        CHECK(host.host(0, "secret", "Host", &err));
+        const quint16 port = host.port();
+        CHECK(port != 0);
+        call(ha, "mesh.polygon", square());   // (there before the guest)
+
+        guest.join("127.0.0.1", port, "secret", "Ann");
+        CHECK(waitFor([&] { return guest.mode() == Session::Joined && gd.mesh().aliveFaceCount() == 1; }));
+        CHECK(host.peers().size() == 1 && host.peers()[0].name == "Ann");
+
+        // host -> guest
+        call(ha, "primitive.add", {{"kind", "box"}, {"component", "Crate"}, {"translate", pt(3, 0, 0)}});
+        CHECK(waitFor([&] { return gd.state.instances.size() == 1; }));
+        // guest -> host (an edit on the guest's own model, as its tools make)
+        gd.beginOp("Line");
+        gd.mesh().drawLine({0, 3, 0}, {2, 3, 0});
+        gd.commitOp();
+        CHECK(waitFor([&] { return hd.mesh().aliveEdgeCount() == 5; }));
+        CHECK(hd.undoName() == "Line" && hd.undoAuthor() == "Ann");
+        // the guest sees the host's history, each step with who made it
+        CHECK(waitFor([&] { return !guest.history().empty() && guest.history().back().author == "Ann"; }));
+        CHECK(guest.history().size() == hd.history().size() && guest.historyIndex() == (int)hd.historyIndex());
+        CHECK(guest.history()[0].author == "Host" && guest.history()[0].name == "API: mesh.polygon");
+        // ... and the guest's own change does not come back over it
+        CHECK(waitFor([&] { return guest.revision() == host.revision(); }));
+        CHECK(gd.mesh().aliveEdgeCount() == 5);
+        // the guest's Undo is done by the host
+        guest.requestHistory(false);
+        CHECK(waitFor([&] { return hd.mesh().aliveEdgeCount() == 4 && gd.mesh().aliveEdgeCount() == 4; }));
+
+        // the guest jumps the shared history (the History panel), and back
+        const int all = (int)hd.history().size();
+        guest.requestHistoryJump(0);
+        CHECK(waitFor([&] { return hd.historyIndex() == 0 && gd.mesh().aliveFaceCount() == 0 && guest.historyIndex() == 0; }));
+        CHECK(guest.history().size() == (size_t)all);   // (undone steps stay listed)
+        guest.requestHistoryJump(all - 1);
+        CHECK(waitFor([&] { return (int)hd.historyIndex() == all - 1 && gd.mesh().aliveFaceCount() == 1 && guest.historyIndex() == all - 1; }));
+
+        // a guest's change made on a stale model is turned down, and it gets the shared one
+        int rejected = 0;
+        QObject::connect(&guest, &Session::message, [&](const QString& m) { rejected += m.contains("not taken"); });
+        gd.beginOp("Stale");
+        gd.mesh().drawLine({0, 5, 0}, {1, 5, 0});
+        call(ha, "mesh.line", {{"a", pt(0, 7, 0)}, {"b", pt(1, 7, 0)}});   // the host moves first
+        gd.commitOp();
+        CHECK(waitFor([&] { return rejected == 1; }));
+        CHECK(waitFor([&] { return gd.mesh().aliveEdgeCount() == hd.mesh().aliveEdgeCount(); }));
+        CHECK(hd.mesh().findEdge(hd.mesh().findVertex({0, 5, 0}), hd.mesh().findVertex({1, 5, 0})) == kNone);
+
+        // presence and chat
+        QString heard;
+        QObject::connect(&host, &Session::chat, [&](const QString& from, const QString& text) { heard = from + ": " + text; });
+        guest.sendChat("hi");
+        CHECK(waitFor([&] { return heard == "Ann: hi"; }));
+        guest.sendPresence({{"eye", pt(1, 2, 3)}});
+        CHECK(waitFor([&] { return !host.peers().empty() && host.peers()[0].presence.contains("eye"); }));
+
+        // wrong password
+        Document xd;
+        Api xa(xd);
+        Session intruder(xd, xa);
+        QString said;
+        QObject::connect(&intruder, &Session::message, [&](const QString& m) { said += m; });
+        intruder.join("127.0.0.1", port, "guess", "Mallory");
+        CHECK(waitFor([&] { return said.contains("wrong password"); }));
+        CHECK(intruder.mode() != Session::Joined);
+        CHECK(xd.mesh().aliveFaceCount() == 0);
+        CHECK(host.peers().size() == 1);
+
+        // an API client over the network: methods yes, the host's files no
+        QTcpSocket api;
+        api.connectToHost("127.0.0.1", port);
+        CHECK(api.waitForConnected(2000));
+        QByteArray buf;
+        CHECK(waitFor([&] { buf += api.readAll(); return buf.contains('\n'); }));
+        const QJsonObject hello = QJsonDocument::fromJson(buf.left(buf.indexOf('\n'))).object();
+        buf.clear();
+        const QByteArray code = Session::authCode("secret", QByteArray::fromBase64(hello["nonce"].toString().toLatin1()));
+        api.write(QJsonDocument(QJsonObject{{"auth", QString::fromLatin1(code)}, {"name", "bot"}, {"role", "api"}}).toJson(QJsonDocument::Compact) + "\n");
+        api.write(QStringLiteral("{\"id\":1,\"method\":\"doc.info\"}\n{\"id\":2,\"method\":\"doc.save\",\"params\":{\"path\":\"%1\"}}\n")
+                      .arg(dir.filePath("stolen.forma")).toUtf8());
+        CHECK(waitFor([&] { buf += api.readAll(); return buf.count('\n') >= 3; }));
+        bool info = false, refused = false;
+        for (const QByteArray& l : buf.trimmed().split('\n')) {
+            const QJsonObject o = QJsonDocument::fromJson(l).object();
+            if (o["id"].toInt() == 1) info = o["result"].toObject().contains("faces");
+            if (o["id"].toInt() == 2) refused = o["error"].toString().contains("remote");
+        }
+        CHECK(info);
+        CHECK(refused);
+        CHECK(!QFile::exists(dir.filePath("stolen.forma")));
+
+        host.leave();
+        CHECK(waitFor([&] { return guest.mode() == Session::Off; }));
+    }
+
+    std::printf("%d passed, %d failed\n", g_passed, g_failed);
+    return g_failed ? 1 : 0;
+}

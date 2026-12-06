@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Forma - the Bones panel: a skeleton for the model (core/Skeleton.h).
 //
 // The bone picked (in the view, or in the Hierarchy, where the bone tree is) is

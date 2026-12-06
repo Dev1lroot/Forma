@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Open Block Model plugin (plugins/obm): read and written back unchanged; written
 // again after its cubes were worked out afresh, the same faces and pictures; a cube
 // moved, moved in the file.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Forma - Help > Plugins: the plugins found, with their vendor, license,
 // version and formats, each turned on or off (from the next start).
 #pragma once

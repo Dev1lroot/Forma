@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Forma - dialogs for the standard engineering parts (Draw > Engineering,
 // Draw > Mechanical): pick a standard size, see what it will be, place it.
 #pragma once

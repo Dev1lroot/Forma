@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Forma - the Animator panel: a timeline like Flash's. A layer per moving
 // thing (component placement, light, camera) with its name, a visibility eye,
 // a lock and a colour; frames to the right with keyframes, motion tweens

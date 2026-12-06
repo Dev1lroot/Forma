@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Forma - glTF 2.0 export (single self-contained .gltf with embedded
 // buffers and images). glTF is triangle based and Y-up; good for converting to
 // FBX with Blender/assimp.

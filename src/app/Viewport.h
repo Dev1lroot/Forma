@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Forma - the 3D modelling viewport (OpenGL widget hosting the tools).
 #pragma once
 
@@ -8,6 +8,7 @@
 #include "render/Camera.h"
 #include "render/Renderer.h"
 
+#include <QColor>
 #include <QOpenGLWidget>
 #include <QPointF>
 #include <cstdio>
@@ -84,6 +85,13 @@ public:
     // What the browsers drag: a material as JSON, a prefab as its file path.
     static const char* materialMime() { return "application/x-forma-material"; }
     static const char* prefabMime() { return "application/x-forma-prefab"; }
+    // The others in a LAN session (io/Session.h): where each one looks from, drawn over the view with their name.
+    struct PeerMark {
+        QString name;
+        Vec3 eye, target;
+        QColor color;
+    };
+    void setPeers(std::vector<PeerMark> peers) { peers_ = std::move(peers); update(); }
 
 signals:
     void activated();                     // (clicked or focused: the view the menus act on)
@@ -122,6 +130,7 @@ protected:
 private:
     MouseEvent toEvent(QMouseEvent* e) const;
     void paintOverlay(QPainter& p, const Preview& pv);
+    std::vector<PeerMark> peers_;
     void updateSceneBounds();
 
     Document* doc_;

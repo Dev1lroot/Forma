@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Forma - 3D printing exports that keep the model's length unit:
 //   3MF  (unit declared in the file, colours as base materials)
 //   AMF  (unit declared in the file, colours per volume)

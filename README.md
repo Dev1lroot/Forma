@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/Dev1lroot/Forma/actions/workflows/ci.yml/badge.svg)](https://github.com/Dev1lroot/Forma/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Dev1lroot/Forma?include_prereleases&sort=semver)](https://github.com/Dev1lroot/Forma/releases)
-[![License: GPL v3+](https://img.shields.io/badge/License-GPLv3%2B-blue.svg)](LICENSE)
+[![License: AGPL v3+](https://img.shields.io/badge/License-AGPLv3%2B-blue.svg)](LICENSE)
 ![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20Windows-informational)
 ![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus)
 ![Qt 6](https://img.shields.io/badge/Qt-6-41CD52?logo=qt)
@@ -152,9 +152,15 @@ for the clean-room policy and code style. `TESTING.md` is a manual test checklis
 Copyright (C) 2026 David Eichendorf
 
 Forma is free software: you can redistribute it and/or modify it under the
-terms of the GNU General Public License as published by the Free Software
+terms of the GNU Affero General Public License as published by the Free Software
 Foundation, either version 3 of the License, or (at your option) any later
-version. See [LICENSE](LICENSE).
+version. This program is distributed in the hope that it will be useful, but
+WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE).
+
+Under the AGPL, anyone who lets other people use a modified Forma over a network
+(for example a hosted Collaborate session or a service built on its API) must
+offer them its source code.
 
 SketchUp is a trademark of Trimble Inc. Forma is an independent project and is
 not affiliated with, endorsed by, or connected to Trimble.

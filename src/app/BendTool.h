@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Forma - Bend tool: click the start and end of the stretch to bend, then
 // set the angle with the mouse or by typing. See BendParams in core/Effects.h.
 #pragma once

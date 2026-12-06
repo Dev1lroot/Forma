@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Forma - application look: dark/light palette and the duotone icon colours.
 // Stored in QSettings under "ui/…" and edited in Window → Settings.
 #pragma once

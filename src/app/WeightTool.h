@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Forma - the Weight Paint tool: paints how much the picked bone pulls the loose geometry's vertices (Skeleton.h
 // VertexWeights), seen as a heat map (the Bone Weight Paint style, turned on while the tool is used).
 //

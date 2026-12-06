@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Forma - renders the pictures of the README (`--screenshots DIR`): a small
 // house built with the real tools' kernel calls, the window with its panels,
 // cinematic lighting, and frame sequences for animated GIFs (tools/readme-media.sh

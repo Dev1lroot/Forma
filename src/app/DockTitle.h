@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Forma - a side panel's title bar: its name, then minimize (folded to its title, again to open it), detach (a
 // window of its own, again to put it back) and close. Dragging it and double-clicking it work as Qt's own do.
 #pragma once

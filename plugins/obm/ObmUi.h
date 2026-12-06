@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Forma - the Open Block Model plugin's windows: a picture not found (Missing
 // Texture, with "Fix it": pick the file), and the OBM tab of a component's
 // Properties (its group's tags, its cubes' tags, the model's, its pictures).

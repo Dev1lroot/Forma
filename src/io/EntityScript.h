@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Forma - JavaScript behind entities in Game Mode.
 //
 // Every entity (func_door, func_button, func_actor) runs its own script. The

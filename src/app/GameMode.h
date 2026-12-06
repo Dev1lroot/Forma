@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Forma - Game Mode: place a character on the model, then walk around in a
 // separate window (WASD + mouse).
 //

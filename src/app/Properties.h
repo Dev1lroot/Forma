@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Forma - the Properties panel: the settings of the equipped tool (the
 // terraform brushes, the light tools) or, for the other tools, what is
 // selected: a light or camera to edit, or the faces, edges and components.

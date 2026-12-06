@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Forma - reading 3D printing files: 3MF, AMF (plain or zipped), STL
 // (binary and ASCII), PLY (ASCII and binary) and OFF.
 //

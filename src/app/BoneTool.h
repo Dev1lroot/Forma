@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Forma - the Bone tool: adds bones. It never moves them: that is the Move and
 // Rotate tools' work (with the bones selected, or dragged from a bone's point).
 //

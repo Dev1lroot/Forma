@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Headless tests for file formats (needs QtGui for image codecs only).
 #include "core/Components.h"
 #include "core/Document.h"

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Forma - Open Block Model (.obm), GNUBlocks' model format (its docs/obm.md),
 // read into a Forma model and written back out of one.
 //

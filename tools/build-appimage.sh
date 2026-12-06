@@ -1,5 +1,5 @@
 #!/bin/bash
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Packages a built tree as an AppImage and checks that it starts with OpenGL
 # on both X11 and Wayland (each on a private, off-screen display: nothing is
 # shown on the real desktop). Used by local builds and by CI.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Forma - Wavefront OBJ/MTL import & export. OBJ keeps n-gon faces, so the
 // exported model stays non-triangulated (faces with holes are the exception:
 // OBJ cannot express holes, so those faces are triangulated). OBJ is Y-up by

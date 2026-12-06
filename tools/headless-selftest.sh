@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Runs the scripted UI self-test on a private virtual X server (Xvfb) so that
 # nothing is shown on the real desktop. Usage: tools/headless-selftest.sh [build-dir]
 BUILD_DIR="${1:-build}"

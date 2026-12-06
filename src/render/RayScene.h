@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Forma - the scene for ray traced (cinematic) shadows: bounding volume
 // hierarchies over the model's triangles, packed into float arrays that the
 // shaders read from buffer textures (Renderer: GS_RT_GLSL).

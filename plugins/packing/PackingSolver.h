@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Forma plugin: Packing Solver - the 2D nesting itself (no Qt, no document).
 //
 // Fits as many copies of one or more shapes as it can into a flat area (a

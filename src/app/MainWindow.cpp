@@ -1,5 +1,8 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 #include "MainWindow.h"
+#include "io/Api.h"
+#include "io/Session.h"
+#include "HistoryPanel.h"
 #include <QDateTime>
 
 #include "Browsers.h"
@@ -123,6 +126,7 @@ MainWindow::MainWindow() {
     buildToolbars();
     buildTray();
     buildStatusBar();
+    buildCollab();
 
     connect(viewport_, &Viewport::statusText, this, [this](const QString& t) { statusLabel_->setText(t); });
     connect(viewport_, &Viewport::vcbChanged, this, [this](const QString& label, const QString& value) {
@@ -181,6 +185,8 @@ MainWindow::~MainWindow() {
         game_->kill();
         game_->waitForFinished(2000);
     }
+    delete session_;   // (before the document hooks go: it wraps onHistory)
+    session_ = nullptr;
     doc_.onChanged = nullptr;
     doc_.onSelectionChanged = nullptr;
 }
@@ -331,6 +337,10 @@ void MainWindow::buildActions() {
         // Undo during a live move/paste just cancels it.
         bool live = doc_.inOp();
         viewport_->cancelTool();
+        if (!live && session_ && session_->mode() == Session::Joined) {
+            session_->requestHistory(false);   // (nothing of ours to undo here: the host undoes the shared model)
+            return;
+        }
         if (!live) {
             animator_->setSuspended(true);
             doc_.undo();
@@ -340,6 +350,10 @@ void MainWindow::buildActions() {
     });
     redoAct_ = act("redo", "redo", QStringLiteral("&Redo"), QKeySequence(QStringLiteral("Ctrl+Y")), [this] {
         viewport_->cancelTool();
+        if (session_ && session_->mode() == Session::Joined) {
+            session_->requestHistory(true);
+            return;
+        }
         animator_->setSuspended(true);
         doc_.redo();
         animator_->setSuspended(false);
@@ -776,7 +790,7 @@ void MainWindow::buildMenus() {
         {"&Hierarchy", &MainWindow::hierarchyDock_, "panel_hierarchy"}, {"&Properties", &MainWindow::propertiesDock_, "panel_properties"},
         {"&Materials", &MainWindow::materialsDock_, "panel_materials"},  {"&Instructor", &MainWindow::instructorDock_, "panel_instructor"},
         {"&Environment", &MainWindow::environmentDock_, "panel_environment"}, {"&Animator", &MainWindow::animatorDock_, "panel_animator"},
-        {"&Bones", &MainWindow::bonesDock_, "panel_bones"}};
+        {"&Bones", &MainWindow::bonesDock_, "panel_bones"}, {"Histor&y", &MainWindow::historyDock_, "panel_history"}};
     for (const PanelEntry& e : panels) {
         QAction* a = win->addAction(QString::fromUtf8(e.text));
         a->setObjectName(QString::fromLatin1(e.key));
@@ -797,6 +811,7 @@ void MainWindow::buildMenus() {
     win->addAction(acts_["materialeditor"]);
     win->addAction(acts_["prefabbrowser"]);
 
+    collabMenu_ = menuBar()->addMenu(QStringLiteral("&Collaborate"));
     QMenu* help = menuBar()->addMenu(QStringLiteral("&Help"));
     help->addAction(acts_["instructor"]);
     help->addAction(acts_["shortcuts"]);
@@ -1083,6 +1098,7 @@ void MainWindow::onDocChanged() {
     if (bones_) bones_->refresh();
     if (properties_) properties_->refresh();
     entityInfo_->refresh();
+    if (history_) history_->refresh();
     materials_->refresh();
     scene_->refresh();
     if (hierarchy_) hierarchy_->refresh();
@@ -1130,6 +1146,15 @@ void MainWindow::updateTitle() {
 }
 
 void MainWindow::updateUndoActions() {
+    if (session_ && session_->mode() == Session::Joined) {   // (the shared model's history, kept by the host)
+        const auto h = session_->history();
+        const int i = session_->historyIndex();
+        undoAct_->setEnabled(i > 0);
+        redoAct_->setEnabled(i < (int)h.size());
+        undoAct_->setText(i > 0 ? QStringLiteral("&Undo %1").arg(QString::fromStdString(h[i - 1].name)) : QStringLiteral("&Undo"));
+        redoAct_->setText(i < (int)h.size() ? QStringLiteral("&Redo %1").arg(QString::fromStdString(h[i].name)) : QStringLiteral("&Redo"));
+        return;
+    }
     undoAct_->setEnabled(doc_.canUndo());
     redoAct_->setEnabled(doc_.canRedo());
     undoAct_->setText(doc_.canUndo() ? QStringLiteral("&Undo %1").arg(QString::fromStdString(doc_.undoName())) : QStringLiteral("&Undo"));
@@ -2961,7 +2986,7 @@ void MainWindow::about() {
         "<a href='https://github.com/Dev1lroot/Forma/blob/main/DOCUMENTATION.md'>Documentation</a> &middot; "
         "<a href='https://github.com/Dev1lroot/Forma/issues'>Report a problem</a></p>"
         "<p>Copyright &copy; 2026 David Eichendorf. Free software under the "
-        "<a href='https://www.gnu.org/licenses/gpl-3.0.html'>GNU GPL, version 3 or later</a>; "
+        "<a href='https://www.gnu.org/licenses/agpl-3.0.html'>GNU AGPL, version 3 or later</a>; "
         "it comes with no warranty.</p>"
         "<p><small>Built with Qt %3 (running %4), %5, for %6.<br>OpenGL: %7</small></p>"
         "<p><small>SketchUp is a trademark of Trimble Inc.; Source, Hammer and Valve are trademarks of "

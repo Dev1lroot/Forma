@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 #include "Icons.h"
 #include "Theme.h"
 
@@ -16,6 +16,9 @@ namespace {
 // All icons use a 24x24 view box. Drawn from scratch for Forma.
 const char* svgFor(const QString& n) {
     static const QHash<QString, const char*> map = {
+        {"history_first", R"svg(<path d="M5 5 L5 19" stroke="#1d3b66" stroke-width="2.2" stroke-linecap="round"/><path d="M19 5 L8 12 L19 19 Z" fill="#3b6fb6" stroke="#1d3b66" stroke-width=".8" stroke-linejoin="round"/>)svg"},
+        {"history_last", R"svg(<path d="M19 5 L19 19" stroke="#1d3b66" stroke-width="2.2" stroke-linecap="round"/><path d="M5 5 L16 12 L5 19 Z" fill="#3b6fb6" stroke="#1d3b66" stroke-width=".8" stroke-linejoin="round"/>)svg"},
+        {"history", R"svg(<circle cx="12" cy="12" r="9" fill="#fff" stroke="#334" stroke-width="1.4"/><path d="M12 6.5 L12 12 L16 14.5" stroke="#334" stroke-width="1.8" stroke-linecap="round" fill="none"/>)svg"},
         {"light_point", R"svg(<circle cx="12" cy="12" r="5" fill="#f7cd46" stroke="#7d5e0c" stroke-width="1"/><path d="M12 2 L12 5 M12 19 L12 22 M2 12 L5 12 M19 12 L22 12 M5 5 L7 7 M17 17 L19 19 M19 5 L17 7 M7 17 L5 19" stroke="#b78a10" stroke-width="1.6" stroke-linecap="round"/>)svg"},
         {"light_spot", R"svg(<path d="M8 2.5 L16 2.5 L14.5 8 L9.5 8 Z" fill="#556" stroke="#223" stroke-width="1"/><path d="M9.5 8 L14.5 8 L21 21.5 L3 21.5 Z" fill="#f7e08a" stroke="#b78a10" stroke-width="1" stroke-linejoin="round"/>)svg"},
         {"light_directional", R"svg(<circle cx="5.5" cy="5.5" r="3.5" fill="#f7cd46" stroke="#7d5e0c" stroke-width="1"/><path d="M9 11 L19 21 M13 7 L21 15 M7 13 L15 21" stroke="#b78a10" stroke-width="1.5" stroke-linecap="round"/>)svg"},

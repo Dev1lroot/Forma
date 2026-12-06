@@ -3,6 +3,6 @@
   "extensions": ["obm"],
   "description": "GNUBlocks' model format: boxes, groups, pictures from the game's textures folder",
   "vendor": "Dev1lroot Software",
-  "license": "GPL-3.0-or-later",
+  "license": "AGPL-3.0-or-later",
   "version": "1.0"
 }

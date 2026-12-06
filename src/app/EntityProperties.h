@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Forma - the small window of a component's game behaviour: its class, its
 // name and target as in Valve Hammer, its animation states and its script.
 #pragma once

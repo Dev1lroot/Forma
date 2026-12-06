@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 #include "SelfTest.h"
 
 #include "Browsers.h"
@@ -4716,7 +4716,7 @@ int runSelfTest(MainWindow& w) {
             for (int i = 0; i < list->count(); ++i)
                 if (list->item(i)->text().startsWith(QStringLiteral("Valve Studio Model"))) list->setCurrentRow(i);
             const QString html = info->toPlainText();
-            d.check(html.contains(QStringLiteral("Dev1lroot Software")) && html.contains(QStringLiteral("GPL-3.0-or-later")) &&
+            d.check(html.contains(QStringLiteral("Dev1lroot Software")) && html.contains(QStringLiteral("AGPL-3.0-or-later")) &&
                         html.contains(QStringLiteral("Valve")),
                     "with vendor, license and credits");
             QListWidgetItem* it = list->currentItem();

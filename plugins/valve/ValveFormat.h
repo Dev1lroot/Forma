@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Forma - Valve Source engine exports: Hammer maps (.vmf) and studio
 // models (.smd, with a .qc to compile them).
 //

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 #include "Viewport.h"
 #include "BoneTool.h"
 #include "Icons.h"
@@ -338,6 +338,24 @@ void Viewport::setFixedView(const QString& name, const Vec3& dir) {
 
 void Viewport::paintOverlay(QPainter& p, const Preview& pv) {
     using MK = Preview::MarkerKind;
+    for (const PeerMark& pm : peers_) {   // the others in the session: where they look from, and at
+        double ex, ey, tx, ty;
+        const bool eyeIn = camera_.project(pm.eye, ex, ey), targetIn = camera_.project(pm.target, tx, ty);
+        p.save();
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(QPen(pm.color, 2));
+        if (eyeIn && targetIn) p.drawLine(QPointF(ex, ey), QPointF(tx, ty));
+        if (eyeIn) {
+            p.setBrush(pm.color);
+            p.drawEllipse(QPointF(ex, ey), 6, 6);
+            p.drawText(QPointF(ex + 9, ey - 6), pm.name);
+        } else if (targetIn) {
+            p.setBrush(Qt::NoBrush);
+            p.drawEllipse(QPointF(tx, ty), 8, 8);
+            p.drawText(QPointF(tx + 11, ty - 6), pm.name);
+        }
+        p.restore();
+    }
     if (!doc_->selection.verts.empty()) {   // selected vertices: a blue dot each, whatever tool is out
         const Mesh& m = doc_->mesh();
         p.save();
