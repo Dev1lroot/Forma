@@ -76,6 +76,10 @@ QByteArray modelToSpina(const ModelState& state);
 bool spinaIntoModel(const QByteArray& spinaJson, ModelState& state, QString* error = nullptr);   // (its bones on the model)
 bool modelFromJson(const QByteArray& json, ModelState& state, QJsonObject* view = nullptr, QString* error = nullptr);
 
+// A material's node graph (Materia's) as JSON and back: { "nodes": [...], "links": [[from, out, to, in], ...] }.
+QJsonObject graphToJson(const MaterialGraph& g);
+MaterialGraph graphFromJson(const QJsonObject& o);   // (capped and checked: a file is never trusted)
+
 // One material as JSON (also the content of a library .fmat file).
 QJsonObject materialToJson(const Material& m);
 Material materialFromJson(const QJsonObject& o);

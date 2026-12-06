@@ -4,9 +4,17 @@
 #include "Viewport.h"
 #include "io/AssetLibrary.h"
 #include "io/ImageUtil.h"
+#include "io/NativeFormat.h"
 #include "render/OffscreenRenderer.h"
 
 #include <QCheckBox>
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QFileSystemWatcher>
+#include <QProcess>
+#include <QRegularExpression>
+#include <QStandardPaths>
 #include <QColorDialog>
 #include <QDoubleSpinBox>
 #include <QDragEnterEvent>
@@ -185,6 +193,10 @@ MaterialEditor::MaterialEditor(Document* doc, Viewport* vp, Mode mode, QWidget* 
     addMapsBtn->setToolTip(QStringLiteral("Pick all the images of a material at once; each goes to the right map by its file name. You can also drop images here."));
     auto* saveBtn = new QPushButton(QStringLiteral("To Library"), this);
     saveBtn->setToolTip(QStringLiteral("Keep this material for other models: it appears in the Material Browser."));
+    materia_ = new QPushButton(QStringLiteral("Edit in Materia"), this);
+    materia_->setToolTip(QStringLiteral("Build this material with a node graph (or GLSL) in Materia, on a ball you can turn; "
+                                        "each time Materia saves, the material changes here"));
+    connect(materia_, &QPushButton::clicked, this, &MaterialEditor::editInMateria);
     if (window) {
         auto* head = new QHBoxLayout();
         preview_ = new QLabel(this);
@@ -197,6 +209,7 @@ MaterialEditor::MaterialEditor(Document* doc, Viewport* vp, Mode mode, QWidget* 
         headCol->addWidget(name_);
         headCol->addWidget(addMapsBtn);
         headCol->addWidget(saveBtn);
+        headCol->addWidget(materia_);
         headCol->addWidget(message_);
         headCol->addStretch(1);
         head->addLayout(headCol, 1);
@@ -213,6 +226,7 @@ MaterialEditor::MaterialEditor(Document* doc, Viewport* vp, Mode mode, QWidget* 
         connect(popOut, &QPushButton::clicked, this, [this] { emit popOutRequested(); });
         row->addWidget(popOut);
         outer->addLayout(row);
+        outer->addWidget(materia_);
         outer->addWidget(message_);
     }
 
@@ -305,6 +319,11 @@ MaterialEditor::MaterialEditor(Document* doc, Viewport* vp, Mode mode, QWidget* 
         sl->addWidget(blend_);
         sl->addWidget(compile);
     }
+    graphNote_ = new QLabel(QStringLiteral("This shader is made in Materia from a node graph: <b>Edit in Materia</b> to change the graph. "
+                                           "Compiling code typed here makes it hand-written (the graph is dropped)."), shader);
+    graphNote_->setWordWrap(true);
+    graphNote_->setProperty("hint", true);
+    sl->addWidget(graphNote_);
     code_ = new QPlainTextEdit(shader);
     code_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
     code_->setLineWrapMode(QPlainTextEdit::NoWrap);
@@ -481,6 +500,7 @@ bool MaterialEditor::compileShader() {
     }
     log_->setPlainText(QStringLiteral("Compiled."));
     apply("Custom Shader", [&](Material& m) {
+        if (src != m.shader) m.graph = {};   // (typed by hand: no longer what the graph makes)
         m.shader = src;
         m.shaderOn = true;
         // Values of properties no longer declared go; new ones start at their default.
@@ -601,6 +621,8 @@ void MaterialEditor::refresh() {
     title_->setText(m ? QStringLiteral("<b>%1</b>").arg(QString::fromStdString(m->name).toHtmlEscaped())
                       : QStringLiteral("Choose or create a material in the Materials panel or the Material Browser."));
     for (QWidget* w : std::initializer_list<QWidget*>{name_, content_, code_, shaderOn_, blend_}) w->setEnabled(m != nullptr);
+    materia_->setEnabled(m != nullptr && !materiaProgram().isEmpty());
+    if (materiaProgram().isEmpty()) materia_->setToolTip(QStringLiteral("Materia, the material editor, is not installed"));
     if (!m) {
         if (preview_ && isWindow()) preview_->clear();
         name_->clear();
@@ -643,6 +665,7 @@ void MaterialEditor::refresh() {
     }
     shaderOn_->setChecked(m->shaderOn);
     blend_->setChecked(m->blend);
+    graphNote_->setVisible(m->fromGraph());
     // Keeps what is being typed unless another material was chosen.
     if (editing_ != doc_->currentMaterial || !code_->hasFocus()) {
         if (code_->toPlainText().toStdString() != m->shader) code_->setPlainText(QString::fromStdString(m->shader));
@@ -655,6 +678,71 @@ void MaterialEditor::refresh() {
     editing_ = doc_->currentMaterial;
     updating_ = false;
     schedulePreview();
+}
+
+QString MaterialEditor::materiaProgram() {
+    static QString found;   // (looked for once)
+    static bool looked = false;
+    if (looked) return found;
+    looked = true;
+    const QString here = QCoreApplication::applicationDirPath();
+#ifdef _WIN32
+    const QString exe = QStringLiteral("materia.exe");
+#else
+    const QString exe = QStringLiteral("materia");
+#endif
+    for (const QString& p : {QDir(here).filePath(exe), QDir(here).filePath(QStringLiteral("../../Materia/build/") + exe),
+                             QDir(here).filePath(QStringLiteral("../Materia/build/") + exe)})
+        if (QFileInfo(p).isExecutable()) return found = QFileInfo(p).canonicalFilePath();
+    return found = QStandardPaths::findExecutable(QStringLiteral("materia"));
+}
+
+void MaterialEditor::editInMateria() {
+    const Material* m = material();
+    const QString program = materiaProgram();
+    if (!m || program.isEmpty()) return;
+    const Id id = doc_->currentMaterial;
+    const QString dir = QDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation))
+                            .filePath(QStringLiteral("forma-materia-%1").arg(QCoreApplication::applicationPid()));
+    QDir().mkpath(dir);
+    QString base = QString::fromStdString(m->name).trimmed();
+    base.replace(QRegularExpression(QStringLiteral(R"([/\\:*?"<>|])")), QStringLiteral("_"));
+    const QString path = QDir(dir).filePath(QStringLiteral("%1 (%2).materia").arg(base.isEmpty() ? QStringLiteral("Material") : base).arg(id));
+    QFile f(path);
+    if (!f.open(QIODevice::WriteOnly)) {
+        message_->setText(QStringLiteral("Cannot write %1").arg(path));
+        return;
+    }
+    f.write(materialToMateria(*m));
+    f.close();
+    if (!materiaWatch_) {
+        materiaWatch_ = new QFileSystemWatcher(this);
+        // Materia saves with a new file put in place of the old: watched again each time
+        connect(materiaWatch_, &QFileSystemWatcher::fileChanged, this, [this](const QString& changed) {
+            QTimer::singleShot(250, this, [this, changed] {
+                auto it = materiaFiles_.find(changed);
+                if (it == materiaFiles_.end()) return;
+                if (!materiaWatch_->files().contains(changed) && QFile::exists(changed)) materiaWatch_->addPath(changed);
+                QFile in(changed);
+                Material back;
+                if (!in.open(QIODevice::ReadOnly) || !materialFromMateria(in.readAll(), back)) return;
+                const Id target = it->second;
+                if (target < 0 || target >= (Id)doc_->materials().size()) return;
+                if (sameMaterial(back, doc_->materials()[target])) return;
+                doc_->beginOp("Material from Materia");
+                doc_->materials()[target] = back;
+                ++doc_->materialsRevision;
+                doc_->commitOp();
+                refresh();
+                vp_->update();
+                message_->setText(QStringLiteral("%1 came back from Materia.").arg(QString::fromStdString(back.name)));
+            });
+        });
+    }
+    materiaFiles_[path] = id;
+    materiaWatch_->addPath(path);
+    QProcess::startDetached(program, {path});
+    message_->setText(QStringLiteral("Opened in Materia: save there (Ctrl+S) and it changes here."));
 }
 
 void MaterialEditor::dragEnterEvent(QDragEnterEvent* e) {

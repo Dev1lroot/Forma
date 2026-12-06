@@ -17,6 +17,17 @@ namespace forma {
 
 class Renderer;
 
+// How Materia (and anything else that wants it) shows a material: on what, turned how, in front of what.
+struct MaterialView {
+    enum Shape { Sphere, Cube, Plane, Cylinder };
+    enum Backdrop { Studio, Dark, Checker, Sky };
+    Shape shape = Sphere;
+    Backdrop backdrop = Studio;
+    double yaw = 0, pitch = 0;   // the shape turned (degrees), the light staying where it is
+    double tiles = 2;            // tiles of texture around the sphere and cylinder, across the cube's sides and the plane
+    bool shadows = false;
+};
+
 class OffscreenRenderer : public QObject {
     Q_OBJECT
 public:
@@ -28,6 +39,10 @@ public:
     QImage materialBall(const Material& m, int size);
     // The model seen from a three-quarter view.
     QImage modelThumbnail(const ModelState& state, int size);
+    // The material on a shape with real texture coordinates (procedural graphs need them), size x size.
+    QImage materialPreview(const Material& m, int size, const MaterialView& view);
+    // The last render drew a shader that uses _Time: render again to see it move.
+    bool animated() const { return animated_; }
     bool compileShader(const std::string& source, QString* log);
 
 private:
@@ -40,6 +55,7 @@ private:
     std::unique_ptr<QOpenGLContext> context_;
     std::unique_ptr<Renderer> renderer_;
     bool failed_ = false;
+    bool animated_ = false;
 };
 
 } // namespace forma

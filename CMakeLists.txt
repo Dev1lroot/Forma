@@ -22,6 +22,7 @@ set(FORMA_PLUGIN_INSTALL_DIR ${CMAKE_INSTALL_LIBDIR}/forma/plugins)
 add_library(forma_core SHARED
   src/core/Math.h
   src/core/Material.h src/core/Material.cpp
+  src/core/MaterialGraph.h src/core/MaterialGraph.cpp
   src/core/Triangulate.h src/core/Triangulate.cpp
   src/core/Mesh.h src/core/Mesh.cpp
   src/core/Bake.h src/core/Bake.cpp

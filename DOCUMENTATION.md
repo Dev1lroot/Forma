@@ -864,6 +864,14 @@ physically based as soon as you change anything here:
   Compile errors show their line number and leave the material unchanged. Only surface
   code is customisable, not the vertex stage. glTF and OBJ carry the maps and values,
   but other programs cannot run the shader code.
+* **Node graphs, in Materia**: **Edit in Materia** opens the current material in
+  [Materia](../Materia), the ecosystem's material editor: its maps, a ball to turn, and
+  a node graph (noise, cells, bricks, fresnel, parameters, custom GLSL ...) that it
+  compiles into the surface shader above. Each save in Materia changes the material
+  here, as one undo step. The material keeps its graph (in its `.materia`) so it can be
+  edited again; the Shader tab says so, and compiling code typed there makes the shader
+  hand-written and drops the graph. A graph's parameters are sliders here as any
+  shader's are.
 
 PBR shading shows in the *Shaded With Textures* style. **Window → Material Browser**
 is a large window with search and adjustable picture size for the model's materials,

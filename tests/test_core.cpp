@@ -19,6 +19,7 @@
 #include "core/Terrain.h"
 #include "core/TextureMapping.h"
 #include "core/Material.h"
+#include "core/MaterialGraph.h"
 #include "core/FollowMe.h"
 #include "core/ImageTrace.h"
 #include "core/Triangulate.h"
@@ -5477,6 +5478,47 @@ int main() {
         CHECK(foot && foot->bone[0] == 0 && foot->weight[0] == 1.0f);
         CHECK(head && head->bone[0] == 1 && head->weight[0] == 1.0f);
         CHECK(knee && knee->bone[1] != kNone && std::fabs(knee->weight[0] - 0.5f) < 1e-6);   // (the joint: shared, it bends smoothly)
+    });
+
+    test("material graph to surface shader", [] {
+        // every template compiles to a surface() and its parameters read as Forma's shader properties
+        for (const std::string& name : graphTemplates()) {
+            std::string glsl, err;
+            CHECK(compileGraph(graphTemplate(name), glsl, &err));
+            CHECK(glsl.find("void surface(inout Surface s)") != std::string::npos);
+            CHECK(glsl.rfind(graphShaderMark(), 0) == 0);
+        }
+        std::string glsl;
+        MaterialGraph g = graphTemplate("Glow Pulse");
+        CHECK(compileGraph(g, glsl));
+        const std::vector<ShaderProp> props = parseShaderProps(glsl);
+        CHECK_EQ((int)props.size(), 2);
+        bool colour = false, speed = false;
+        for (const ShaderProp& p : props) {
+            if (p.name == "_GlowColor") colour = p.isColor && p.components == 3;
+            if (p.name == "_Speed") speed = p.components == 1 && p.max == 10 && p.def[0] == 2;
+        }
+        CHECK(colour && speed);
+        CHECK(glsl.find("s.emission = ") != std::string::npos && glsl.find("s.metallic =") == std::string::npos);
+
+        // "any" sockets: a colour times a number is a colour
+        MaterialGraph h;
+        const int c = h.add("color"), f = h.add("float"), mul = h.add("multiply"), out = h.add("output");
+        CHECK(h.connect(c, 0, mul, 0) && h.connect(f, 0, mul, 1) && h.connect(mul, 0, out, 0));
+        CHECK_EQ(h.outputSizes().at(mul)[0], 3);
+        CHECK(compileGraph(h, glsl) && glsl.find("vec3 n" + std::to_string(mul) + "_0 = (n" + std::to_string(c) + "_0 * vec3(n" + std::to_string(f) + "_0))") != std::string::npos);
+        // no loops, no unnamed sockets
+        CHECK(!h.connect(mul, 0, mul, 1));
+        CHECK(!h.connect(c, 0, f, 0));   // (a constant's value has no socket)
+        // a bad parameter name and a missing output are refused, with a reason
+        MaterialGraph bad;
+        const int p = bad.add("param_float"), o = bad.add("output");
+        bad.node(p)->options["name"] = "_Time";
+        bad.connect(p, 0, o, 1);
+        std::string err;
+        CHECK(!compileGraph(bad, glsl, &err) && !err.empty());
+        bad.remove(o);
+        CHECK(!compileGraph(bad, glsl, &err));
     });
 
     return g_failed ? 1 : 0;

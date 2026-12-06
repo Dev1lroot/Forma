@@ -8,6 +8,7 @@
 #include <QWidget>
 
 #include <functional>
+#include <map>
 
 class QCheckBox;
 class QDoubleSpinBox;
@@ -21,6 +22,7 @@ class QSlider;
 class QTabWidget;
 class QTimer;
 class QVBoxLayout;
+class QFileSystemWatcher;
 
 namespace forma {
 
@@ -44,6 +46,10 @@ public:
     bool compileShader();
     QString shaderLog() const;
     QPlainTextEdit* shaderEdit() const { return code_; }
+    // The material opened in Materia (the ecosystem's material editor); what Materia saves comes back into it.
+    void editInMateria();
+    // Where Materia is (beside Forma, on the PATH, or built beside Forma's sources); empty when it is nowhere.
+    static QString materiaProgram();
 
 signals:
     void saved();
@@ -96,6 +102,10 @@ private:
     QTimer* previewTimer_;
     QLabel* message_;
     std::string propsFor_; // the shader the property widgets were made for
+    QLabel* graphNote_;    // "made in Materia from a node graph"
+    QPushButton* materia_;
+    QFileSystemWatcher* materiaWatch_ = nullptr;
+    std::map<QString, Id> materiaFiles_;   // a material open in Materia: its file -> its number
     Id editing_ = kNone;
     bool updating_ = false;
 };

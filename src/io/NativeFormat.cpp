@@ -16,6 +16,7 @@
 #include <QSaveFile>
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
 #include <map>
 #include <set>
@@ -173,6 +174,60 @@ SceneObject objectFromJson(const QJsonObject& j) {
 
 } // namespace
 
+QJsonObject graphToJson(const MaterialGraph& g) {
+    QJsonArray nodes, links;
+    for (const GraphNode& n : g.nodes) {
+        QJsonObject o{{"id", n.id}, {"type", QString::fromStdString(n.type)}, {"x", n.x}, {"y", n.y}};
+        QJsonArray values;
+        for (const auto& v : n.values) values.append(QJsonArray{v[0], v[1], v[2], v[3]});
+        if (!values.isEmpty()) o["values"] = values;
+        QJsonObject opts;
+        for (const auto& [k, v] : n.options) opts[QString::fromStdString(k)] = QString::fromStdString(v);
+        if (!opts.isEmpty()) o["options"] = opts;
+        nodes.append(o);
+    }
+    for (const GraphLink& l : g.links) links.append(QJsonArray{l.from, l.out, l.to, l.in});
+    return QJsonObject{{"nodes", nodes}, {"links", links}};
+}
+
+MaterialGraph graphFromJson(const QJsonObject& o) {
+    constexpr int kMaxNodes = 4096, kMaxLinks = 16384;
+    MaterialGraph g;
+    std::set<int> ids;
+    for (const QJsonValue& v : o["nodes"].toArray()) {
+        if ((int)g.nodes.size() >= kMaxNodes) break;
+        const QJsonObject j = v.toObject();
+        GraphNode n;
+        n.id = j["id"].toInt();
+        n.type = j["type"].toString().left(64).toStdString();
+        if (n.id <= 0 || !ids.insert(n.id).second) continue;
+        n.x = j["x"].toDouble(), n.y = j["y"].toDouble();
+        if (!std::isfinite(n.x) || !std::isfinite(n.y)) n.x = n.y = 0;
+        for (const QJsonValue& a : j["values"].toArray()) {
+            if (n.values.size() >= 16) break;
+            const QJsonArray arr = a.toArray();
+            std::array<float, 4> val{0, 0, 0, 0};
+            for (int i = 0; i < 4 && i < arr.size(); ++i) val[size_t(i)] = (float)arr[i].toDouble();
+            n.values.push_back(val);
+        }
+        const QJsonObject opts = j["options"].toObject();
+        for (auto it = opts.begin(); it != opts.end() && n.options.size() < 16; ++it)
+            n.options[it.key().left(32).toStdString()] = it.value().toString().left(16384).toStdString();
+        g.nodes.push_back(std::move(n));
+    }
+    for (const QJsonValue& v : o["links"].toArray()) {
+        if ((int)g.links.size() >= kMaxLinks) break;
+        const QJsonArray a = v.toArray();
+        if (a.size() != 4) continue;
+        const GraphLink l{a[0].toInt(), a[1].toInt(), a[2].toInt(), a[3].toInt()};
+        if (!ids.count(l.from) || !ids.count(l.to) || g.linkInto(l.to, l.in)) continue;
+        if (l.from == l.to || g.reaches(l.to, l.from)) continue;   // (no loops)
+        g.links.push_back(l);
+    }
+    g.normalize();
+    return g;
+}
+
 QJsonObject materialToJson(const Material& m) {
     QJsonObject o;
     o["name"] = QString::fromStdString(m.name);
@@ -202,6 +257,7 @@ QJsonObject materialToJson(const Material& m) {
         for (const auto& [name, v] : m.shaderProps) props[QString::fromStdString(name)] = QJsonArray{v[0], v[1], v[2], v[3]};
         if (!props.isEmpty()) o["shaderProps"] = props;
     }
+    if (m.fromGraph()) o["graph"] = graphToJson(m.graph);   // (Materia's node graph: the shader is made from it)
     return o;
 }
 
@@ -237,6 +293,7 @@ Material materialFromJson(const QJsonObject& o) {
         for (int i = 0; i < 4 && i < a.size(); ++i) v[i] = (float)a[i].toDouble();
         m.shaderProps[it.key().toStdString()] = v;
     }
+    if (o["graph"].isObject()) m.graph = graphFromJson(o["graph"].toObject());
     return m;
 }
 

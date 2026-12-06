@@ -1379,5 +1379,28 @@ on("trigger", function (arg) {
         std::printf("%s bones\n", allOk ? "[ ok ]" : "[FAIL]");
     }
 
+    {   // a material made in Materia: its graph goes through a .materia and through a .scena
+        Material m;
+        m.name = "Graph";
+        m.graph = graphTemplate("Bricks");
+        std::string glsl;
+        compileGraph(m.graph, glsl);
+        m.shader = glsl, m.shaderOn = true;
+        Material back;
+        CHECK(materialFromMateria(materialToMateria(m), back));
+        CHECK(back.graph == m.graph && back.shader == m.shader && sameMaterial(back, m));
+        const QJsonObject j = graphToJson(m.graph);
+        QJsonObject broken = j;
+        QJsonArray links = broken["links"].toArray();
+        links.append(QJsonArray{999, 0, 1, 0});   // (names no node: dropped)
+        broken["links"] = links;
+        CHECK(graphFromJson(broken) == m.graph);
+        Document d;
+        d.addMaterial(m);
+        ModelState st;
+        CHECK(modelFromBytes(modelToScena(d.state), st) && st.materials.size() == 1 && st.materials[0].graph == m.graph);
+        std::printf("[ ok ] material graph in .materia and .scena\n");
+    }
+
     return g_failed ? 1 : 0;
 }
