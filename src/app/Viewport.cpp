@@ -768,6 +768,10 @@ void Viewport::dropEvent(QDropEvent* e) {
     bool tile = e->modifiers() & Qt::ControlModifier;
     if (!dropImage(paths.first(), x, y, tile)) addImagePlane(paths.first(), x, y);
     for (int i = 1; i < paths.size(); ++i) emit imageDropped(paths[i]);
+    QStringList others;   // (models dropped with the pictures)
+    for (const QUrl& u : md->urls())
+        if (u.isLocalFile() && !paths.contains(u.toLocalFile())) others << u.toLocalFile();
+    if (!others.isEmpty()) emit filesDropped(others);
     update();
 }
 

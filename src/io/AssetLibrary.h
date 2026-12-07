@@ -30,6 +30,11 @@ struct PrefabInfo {
 // The entity settings (class, script...) go with it.
 QString savePrefab(const ModelState& state, Id def, const QString& name, const QImage& thumbnail, QString* error = nullptr, const EntityProps& entity = {});
 bool loadPrefab(const QString& path, ModelState& out, QString* name = nullptr, QImage* thumbnail = nullptr, QString* error = nullptr);
+// Makes `st` prefab-shaped: one definition (0) placed once at the top. A model that
+// is not yet (loose geometry, several components) is flattened into one definition
+// named after the file, with its corner at the origin. Lights, cameras and guides
+// are dropped. False (and *error) if there is no geometry.
+bool modelAsPrefab(ModelState& st, const QString& path, QString* error = nullptr);
 // The prefab files of every directory, sorted by name (no file contents read).
 QStringList prefabFiles();
 

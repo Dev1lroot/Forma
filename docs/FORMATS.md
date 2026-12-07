@@ -131,6 +131,19 @@ Readers put a scene back together as one model: the body, each material's settin
 the scene's own keys. Forma writes `.scena` when it saves; Spatia takes a `.scena` anywhere it takes a model (levels,
 props, avatars, and inside `.world`, `.prop` and `.avatar` packages).
 
+## Mass import
+
+File > Import > Files… (Ctrl+I) and dropping files on the window take any number of files, and folders (the model
+files in them, all the way down) at once:
+
+- One file goes in as it always has: a scene is opened, an OBJ adds loose geometry, a 3D printing file a component,
+  a plugin's format whatever the plugin reads, a `.materia` a material, a `.spina` bones, a picture a material.
+- Several: each model file (`.scena`, `.forma`, `.gsketch`, `.obj`, `.3mf`, `.amf`, `.stl`, `.ply`, `.off`)
+  becomes one component named after the file, standing on the ground, in a row along X to the right of what is
+  already there; all of them are one undo step and end up selected. The unit of unitless print files is asked
+  once for all of them. A plugin's format is read by its plugin, a step each. Materials, bones and pictures go
+  in as they would alone. What could not be read is listed at the end.
+
 ## Spatia's packages
 
 Spatia's own packages are zips too, made and checked by `spatia-pack` (`Spatia/docs/packaging.md`): `.avatar`

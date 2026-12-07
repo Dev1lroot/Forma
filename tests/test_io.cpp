@@ -487,6 +487,27 @@ int main(int argc, char** argv) {
         CHECK(saveNative(empty, p5, {}));
         CHECK(!loadPrefab(p5, hand, nullptr, nullptr, &err) && err.contains("no geometry"));
         CHECK(!loadPrefab(dir.filePath("missing.forma"), hand));
+        // Any model as a prefab (mass import): loose geometry and components flattened into one, at the origin.
+        {
+            Document two;
+            two.mesh().drawPolyline({{2, 3, 4}, {3, 3, 4}, {3, 4, 4}, {2, 4, 4}}, true);
+            Selection all;
+            for (Id f = 0; f < (Id)two.mesh().faces.size(); ++f)
+                if (two.mesh().faces[f].alive) all.faces.insert(f);
+            makeComponent(two.state, all, "Part");
+            two.mesh().drawPolyline({{7, 3, 4}, {8, 3, 4}, {8, 4, 4}, {7, 4, 4}}, true);
+            ModelState st2 = two.state;
+            CHECK(modelAsPrefab(st2, "/somewhere/Crate.stl", &err));
+            CHECK(st2.defs.size() == 1 && st2.instances.size() == 1 && st2.instances[0].def == 0 && st2.defs[0].name == "Crate");
+            CHECK(st2.defs[0].uid == "file:Crate.stl" && st2.mesh.aliveFaceCount() == 0);
+            st2.defs[0].mesh.bounds(mn, mx, any);
+            CHECK(any && mn.nearlyEquals(Vec3(0, 0, 0), 1e-9) && mx.nearlyEquals(Vec3(6, 1, 0), 1e-9));
+            // Already one: kept as it is.
+            ModelState st3 = st2;
+            CHECK(modelAsPrefab(st3, "/elsewhere/Other.obj") && st3.defs[0].name == "Crate");
+            ModelState none;
+            CHECK(!modelAsPrefab(none, "/x/Nothing.obj", &err) && err.contains("no geometry"));
+        }
         std::printf("[ ok ] prefab files\n");
 
         // Material library.

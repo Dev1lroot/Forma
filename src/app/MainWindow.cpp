@@ -73,6 +73,8 @@
 #include <QMessageBox>
 #include <QMimeData>
 #include <QProcess>
+#include <QProgressDialog>
+#include <QDirIterator>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSaveFile>
@@ -141,6 +143,7 @@ MainWindow::MainWindow() {
     });
     connect(viewport_, &Viewport::materialPicked, this, [this] { materials_->refresh(); entityInfo_->refresh(); });
     connect(viewport_, &Viewport::imageDropped, this, [this](const QString& p) { materials_->addImageMaterial(p); });
+    connect(viewport_, &Viewport::filesDropped, this, [this](const QStringList& p) { QTimer::singleShot(0, this, [this, p] { importFiles(p); }); });
     connect(viewport_, &Viewport::contextMenuAt, this, [this](const QPoint& p, PickResult pr) { contextMenu(p, pr); });
     connect(viewport_, &Viewport::glFailed, this, [this](const QString& log) {
         QMessageBox::critical(this, QStringLiteral("OpenGL error"),
@@ -301,6 +304,8 @@ void MainWindow::buildActions() {
     act("save", "save", QStringLiteral("&Save"), QKeySequence::Save, [this] { save(); });
     act("saveas", "", QStringLiteral("Save &As…"), QKeySequence::SaveAs, [this] { saveAs(); });
     act("importobj", "import", QStringLiteral("Wavefront OBJ (*.obj)…"), QKeySequence(), [this] { importObj(); });
+    act("importfiles", "import", QStringLiteral("&Files…"), QKeySequence(Qt::CTRL | Qt::Key_I), [this] { importFilesDialog(); })
+        ->setStatusTip(QStringLiteral("Import any number of 3D models, materials, bones and images at once. Several models each become a component, side by side."));
     act("exportobj", "export", QStringLiteral("Wavefront OBJ, n-gons (*.obj)…"), QKeySequence(), [this] { exportObj(); });
     act("roundcorners", "roundcorners", QStringLiteral("&Round Corners…"), QKeySequence(), [this] { roundCorners(); })
         ->setStatusTip(QStringLiteral("Round the selected edges or corners with a radius and number of segments."));
@@ -536,6 +541,8 @@ void MainWindow::buildMenus() {
     file->addSeparator();
     QMenu* imp = file->addMenu(Icons::get("import"), QStringLiteral("&Import"));
     imp->setObjectName(QStringLiteral("ImportMenu"));
+    imp->addAction(acts_["importfiles"]);
+    imp->addSeparator();
     imp->addAction(acts_["importobj"]);
     imp->addSection(QStringLiteral("Forma"));
     imp->addAction(QStringLiteral("Bones (*.spina)…"), this, [this] { importSpina(); })->setObjectName(QStringLiteral("importspina"));
@@ -1300,11 +1307,243 @@ bool MainWindow::saveAs() {
     return save();
 }
 
-void MainWindow::importObj() {
+// What File > Import > Files… and a drop take (FORMATS.md: Mass import).
+static bool isSceneFile(const QString& p) {
+    return p.endsWith(".scena", Qt::CaseInsensitive) || p.endsWith(".forma", Qt::CaseInsensitive) || p.endsWith(".gsketch", Qt::CaseInsensitive);
+}
+// A file that becomes one component when several are imported at once (a
+// plugin's format goes in as the plugin reads it).
+static bool isModelFile(const QString& p) {
+    if (Plugins::forFile(p, false)) return false;
+    return isSceneFile(p) || p.endsWith(".obj", Qt::CaseInsensitive) || !printImportFormat(p).isEmpty();
+}
+static bool isImportableFile(const QString& p) {
+    return isModelFile(p) || Plugins::forFile(p, false) || p.endsWith(".materia", Qt::CaseInsensitive) || p.endsWith(".spina", Qt::CaseInsensitive) ||
+           isImageFile(p);
+}
+
+// One model file as a prefab-shaped model (AssetLibrary.h: modelAsPrefab), read
+// on its own, apart from the document.
+static bool loadModelPart(const QString& path, double printMetersPerUnit, ModelState& out, QString* err) {
+    if (isSceneFile(path)) return loadPrefab(path, out, nullptr, nullptr, err);
+    Document tmp;
+    if (path.endsWith(".obj", Qt::CaseInsensitive)) {
+        if (forma::importObj(tmp, path, true, 1.0, err) < 0) return false;
+    } else {
+        double unit = printMetersPerUnit;
+        printFileUnit(path, unit);   // (the file's own, when it says)
+        PrintModel model;
+        if (!readPrintFile(path, unit, model, err)) return false;
+        if (importPrintModel(tmp, model, QFileInfo(path).completeBaseName().toStdString(), err) == kNone) return false;
+    }
+    out = std::move(tmp.state);
+    return modelAsPrefab(out, path, err);
+}
+
+void MainWindow::importFilesDialog() {
     QSettings s;
-    QString path = QFileDialog::getOpenFileName(this, QStringLiteral("Import OBJ"), s.value("files/lastDir").toString(),
-                                                QStringLiteral("Wavefront OBJ (*.obj)"));
-    if (path.isEmpty()) return;
+    QStringList pats = {"*.scena", "*.forma", "*.gsketch", "*.obj", "*.3mf", "*.amf", "*.stl", "*.ply", "*.off", "*.materia", "*.spina"};
+    for (const LoadedPlugin& p : Plugins::all())
+        if (FormatPlugin* f = p.format; f && f->canImport())
+            for (const QString& e : f->extensions()) pats << "*." + e;
+    pats.removeDuplicates();
+    QString filter = QStringLiteral("Everything Forma reads (%1 *.png *.jpg *.jpeg *.bmp *.tga *.webp)").arg(pats.join(' ')) +
+                     QStringLiteral(";;3D Models (*.scena *.forma *.gsketch *.obj *.3mf *.amf *.stl *.ply *.off)") +
+                     (Plugins::fileFilters(false).isEmpty() ? QString() : ";;" + Plugins::fileFilters(false)) + QStringLiteral(";;All files (*)");
+    const QStringList paths = QFileDialog::getOpenFileNames(this, QStringLiteral("Import Files"), s.value("files/lastDir").toString(), filter);
+    if (paths.isEmpty()) return;
+    s.setValue("files/lastDir", QFileInfo(paths.first()).absolutePath());
+    importFiles(paths);
+}
+
+void MainWindow::importFiles(const QStringList& paths) {
+    // Folders: the model files in them, all the way down (their textures stay theirs).
+    QStringList files, skipped;
+    for (const QString& p : paths) {
+        const QFileInfo fi(p);
+        if (fi.isDir()) {
+            QStringList found;
+            QDirIterator it(fi.absoluteFilePath(), QDir::Files, QDirIterator::Subdirectories);
+            while (it.hasNext()) {
+                const QString f = it.next();
+                if (isModelFile(f) || Plugins::forFile(f, false)) found << f;
+            }
+            found.sort(Qt::CaseInsensitive);
+            files << found;
+        } else if (fi.isFile()) {
+            if (isImportableFile(p)) files << fi.absoluteFilePath();
+            else skipped << fi.fileName();
+        }
+    }
+    files.removeDuplicates();
+    if (files.isEmpty()) {
+        if (!skipped.isEmpty()) statusLabel_->setText(QStringLiteral("Forma does not read %1").arg(skipped.join(", ")));
+        return;
+    }
+
+    // One file: as it has always gone in.
+    if (files.size() == 1) {
+        const QString& p = files.first();
+        if (isSceneFile(p)) {
+            if (maybeSave()) openFile(p);
+        } else if (p.endsWith(".materia", Qt::CaseInsensitive)) {
+            importMateria(p);
+        } else if (p.endsWith(".spina", Qt::CaseInsensitive)) {
+            importSpina(p);
+        } else if (FormatPlugin* f = Plugins::forFile(p, false)) {
+            importWithPlugin(f, p, false);
+        } else if (!printImportFormat(p).isEmpty()) {
+            importPrintFile(p, false);
+        } else if (p.endsWith(".obj", Qt::CaseInsensitive)) {
+            importObj(p);
+        } else if (isImageFile(p)) {
+            materials_->addImageMaterial(p);
+        }
+        return;
+    }
+
+    QStringList models, plugged, materias, spinas, images;
+    for (const QString& p : files) {
+        if (isModelFile(p)) models << p;
+        else if (Plugins::forFile(p, false)) plugged << p;
+        else if (p.endsWith(".materia", Qt::CaseInsensitive)) materias << p;
+        else if (p.endsWith(".spina", Qt::CaseInsensitive)) spinas << p;
+        else if (isImageFile(p)) images << p;
+    }
+
+    viewport_->cancelTool();
+    // The unit of the unitless print files: asked once for all of them.
+    double printUnit = 1e-3;
+    for (const QString& p : models) {
+        double u;
+        if (!printImportFormat(p).isEmpty() && !printFileUnit(p, u)) {
+            if (!askPrintUnit(QStringLiteral("Import %1 Files").arg(files.size()), printUnit)) return;
+            break;
+        }
+    }
+
+    QStringList report;
+    for (const QString& f : skipped) report << QStringLiteral("%1: not a format Forma reads").arg(f);
+    int done = 0;
+    QProgressDialog progress(QStringLiteral("Importing…"), QStringLiteral("Stop"), 0, models.size() + plugged.size(), this);
+    progress.setWindowTitle(QStringLiteral("Import Files"));
+    progress.setWindowModality(Qt::WindowModal);
+    progress.setMinimumDuration(500);
+    int step = 0;
+    bool stopped = false;
+    auto next = [&](const QString& p) {
+        progress.setLabelText(QStringLiteral("Importing %1…").arg(QFileInfo(p).fileName()));
+        progress.setValue(step++);
+        return !(stopped = stopped || progress.wasCanceled());
+    };
+
+    // Models: each a component, in a row along X to the right of what is
+    // there, standing on the ground; all of them one undo step.
+    if (!models.isEmpty()) {
+        Vec3 mn, mx;
+        bool any = false;
+        flattenModel(doc_.state).bounds(mn, mx, any);
+        double cursor = any ? mx.x : 0.0;
+        bool gapBefore = any;
+        int placed = 0;
+        doc_.beginOp(QStringLiteral("Import %1 Files").arg(models.size()).toStdString());
+        doc_.selection.clear();
+        for (const QString& p : models) {
+            if (!next(p)) break;
+            ModelState part;
+            QString err;
+            if (!loadModelPart(p, printUnit, part, &err)) {
+                report << QStringLiteral("%1: %2").arg(QFileInfo(p).fileName(), err.isEmpty() ? QStringLiteral("could not be read") : err);
+                continue;
+            }
+            const Id def = importDefinition(doc_, part, 0);
+            if (!canPlaceInActive(doc_.state, def)) {
+                report << QStringLiteral("%1: a component cannot go inside itself").arg(QFileInfo(p).fileName());
+                continue;
+            }
+            Vec3 dmn, dmx;
+            bool dany = false;
+            definitionBounds(doc_.state, def, dmn, dmx, dany);
+            if (!dany) {
+                report << QStringLiteral("%1: has no geometry").arg(QFileInfo(p).fileName());
+                continue;
+            }
+            const double w = dmx.x - dmn.x;
+            if (gapBefore) cursor += std::max(0.1 * std::max(w, dmx.y - dmn.y), 1e-3);
+            Instance in;
+            in.def = def;
+            in.parent = doc_.state.activeDef();
+            in.xf = Mat4::translation(Vec3(cursor - dmn.x, -dmn.y, -dmn.z));
+            if (!part.instances.empty()) in.entity = part.instances[0].entity;
+            doc_.state.instances.push_back(in);
+            doc_.selection.instances.insert((Id)doc_.state.instances.size() - 1);
+            cursor += w;
+            gapBefore = true;
+            ++placed;
+        }
+        if (placed > 0) doc_.commitOp();
+        else doc_.cancelOp();
+        done += placed;
+        doc_.notifySelection();
+    }
+    // A plugin's format: as the plugin reads it, into the open model, a step each.
+    for (const QString& p : plugged) {
+        if (!next(p)) break;
+        if (importWithPlugin(Plugins::forFile(p, false), p, false, &report)) ++done;
+    }
+    progress.setValue(progress.maximum());
+
+    if (!stopped && !materias.isEmpty()) {
+        doc_.beginOp(materias.size() == 1 ? "Import Material" : "Import Materials");
+        int added = 0;
+        for (const QString& p : materias) {
+            QFile f(p);
+            Material m;
+            QString err = f.open(QIODevice::ReadOnly) ? QString() : f.errorString();
+            if (err.isEmpty() && materialFromMateria(f.readAll(), m, &err)) {
+                doc_.addMaterial(m);
+                ++added;
+            } else {
+                report << QStringLiteral("%1: %2").arg(QFileInfo(p).fileName(), err);
+            }
+        }
+        if (added) doc_.commitOp();
+        else doc_.cancelOp();
+        done += added;
+    }
+    if (!stopped)
+        for (const QString& p : spinas) {   // (bones onto the model: the last one read wins)
+            importSpina(p);
+            ++done;
+        }
+    if (!stopped)
+        for (const QString& p : images) {
+            materials_->addImageMaterial(p);
+            ++done;
+        }
+
+    if (!models.isEmpty() || !plugged.isEmpty()) viewport_->zoomExtents();
+    onDocChanged();
+    onSelectionChanged();
+    QString msg = QStringLiteral("Imported %1 of %2 files").arg(done).arg(files.size() + skipped.size());
+    if (stopped) msg += QStringLiteral(" (stopped)");
+    statusLabel_->setText(msg);
+    if (!report.isEmpty()) {
+        QMessageBox box(QMessageBox::Warning, QStringLiteral("Import Files"),
+                        QStringLiteral("%1. %2 could not be imported or had something to say.").arg(msg).arg(report.size()), QMessageBox::Ok, this);
+        if (report.size() <= 8) box.setInformativeText(report.join('\n'));
+        else box.setDetailedText(report.join('\n'));
+        box.exec();
+    }
+}
+
+void MainWindow::importObj(QString path) {
+    QSettings s;
+    if (path.isEmpty()) {
+        path = QFileDialog::getOpenFileName(this, QStringLiteral("Import OBJ"), s.value("files/lastDir").toString(), QStringLiteral("Wavefront OBJ (*.obj)"));
+        if (path.isEmpty()) return;
+        s.setValue("files/lastDir", QFileInfo(path).absolutePath());
+    }
     viewport_->cancelTool();
     QString err;
     doc_.beginOp("Import");
@@ -1316,18 +1555,21 @@ void MainWindow::importObj() {
     }
     doc_.commitOp();
     viewport_->zoomExtents();
-    statusLabel_->setText(QStringLiteral("Imported %1 faces").arg(n));
+    onDocChanged();
+    statusLabel_->setText(QStringLiteral("Imported %1 faces from %2").arg(n).arg(QFileInfo(path).fileName()));
 }
 
-bool MainWindow::importWithPlugin(FormatPlugin* f, const QString& path, bool intoEmpty) {
+bool MainWindow::importWithPlugin(FormatPlugin* f, const QString& path, bool intoEmpty, QStringList* report) {
     viewport_->cancelTool();
     if (intoEmpty) doc_.reset();
     QStringList msgs;
     doc_.beginOp(QStringLiteral("Import %1").arg(f->formatName()).toStdString());
     if (!f->importFile(doc_, path, &msgs)) {
         doc_.cancelOp();
-        QMessageBox::warning(this, intoEmpty ? QStringLiteral("Open") : QStringLiteral("Import"),
-                             QStringLiteral("Could not read %1:\n%2").arg(path, msgs.join('\n')));
+        if (report) *report << QStringLiteral("%1: %2").arg(QFileInfo(path).fileName(), msgs.isEmpty() ? QStringLiteral("could not be read") : msgs.join(' '));
+        else
+            QMessageBox::warning(this, intoEmpty ? QStringLiteral("Open") : QStringLiteral("Import"),
+                                 QStringLiteral("Could not read %1:\n%2").arg(path, msgs.join('\n')));
         return false;
     }
     doc_.commitOp();
@@ -1336,7 +1578,10 @@ bool MainWindow::importWithPlugin(FormatPlugin* f, const QString& path, bool int
     viewport_->zoomExtents();
     onDocChanged();
     onSelectionChanged();
-    if (!msgs.isEmpty()) QMessageBox::information(this, f->formatName(), msgs.join('\n'));
+    if (!msgs.isEmpty()) {
+        if (report) *report << QStringLiteral("%1: %2").arg(QFileInfo(path).fileName(), msgs.join(' '));
+        else QMessageBox::information(this, f->formatName(), msgs.join('\n'));
+    }
     statusLabel_->setText(QStringLiteral("Read %1").arg(QFileInfo(path).fileName()));
     return true;
 }
@@ -1580,32 +1825,35 @@ void MainWindow::importForPrint(const QString& ext) {
     importPrintFile(path, false);
 }
 
+bool MainWindow::askPrintUnit(const QString& title, double& metersPerUnit) {
+    QSettings s;
+    QDialog dlg(this);
+    dlg.setWindowTitle(title);
+    auto* form = new QFormLayout(&dlg);
+    auto* note = new QLabel(QStringLiteral("The file does not say which unit its numbers are in. 3D printing files are usually in millimeters."), &dlg);
+    note->setWordWrap(true);
+    form->addRow(note);
+    auto* unit = new QComboBox(&dlg);
+    unit->setObjectName(QStringLiteral("ImportUnit"));
+    unit->addItems({QStringLiteral("Millimeters"), QStringLiteral("Centimeters"), QStringLiteral("Meters"), QStringLiteral("Inches"), QStringLiteral("Feet")});
+    unit->setCurrentIndex(std::clamp(s.value("files/printImportUnit", 0).toInt(), 0, 4));
+    form->addRow(QStringLiteral("Unit:"), unit);
+    auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    form->addRow(box);
+    connect(box, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(box, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    if (dlg.exec() != QDialog::Accepted) return false;
+    s.setValue("files/printImportUnit", unit->currentIndex());
+    metersPerUnit = Units::toMeters((LengthUnit)unit->currentIndex());
+    return true;
+}
+
 bool MainWindow::importPrintFile(const QString& path, bool intoEmpty) {
     viewport_->cancelTool();
     // STL, PLY and OFF have no unit: Forma's own say it in a comment,
     // for the others ask (slicers take millimeters).
     double metersPerUnit = 1e-3;
-    if (!printFileUnit(path, metersPerUnit)) {
-        QSettings s;
-        QDialog dlg(this);
-        dlg.setWindowTitle(QStringLiteral("Import %1").arg(QFileInfo(path).fileName()));
-        auto* form = new QFormLayout(&dlg);
-        auto* note = new QLabel(QStringLiteral("This file does not say which unit its numbers are in. 3D printing files are usually in millimeters."), &dlg);
-        note->setWordWrap(true);
-        form->addRow(note);
-        auto* unit = new QComboBox(&dlg);
-        unit->setObjectName(QStringLiteral("ImportUnit"));
-        unit->addItems({QStringLiteral("Millimeters"), QStringLiteral("Centimeters"), QStringLiteral("Meters"), QStringLiteral("Inches"), QStringLiteral("Feet")});
-        unit->setCurrentIndex(std::clamp(s.value("files/printImportUnit", 0).toInt(), 0, 4));
-        form->addRow(QStringLiteral("Unit:"), unit);
-        auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
-        form->addRow(box);
-        connect(box, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
-        connect(box, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
-        if (dlg.exec() != QDialog::Accepted) return false;
-        s.setValue("files/printImportUnit", unit->currentIndex());
-        metersPerUnit = Units::toMeters((LengthUnit)unit->currentIndex());
-    }
+    if (!printFileUnit(path, metersPerUnit) && !askPrintUnit(QStringLiteral("Import %1").arg(QFileInfo(path).fileName()), metersPerUnit)) return false;
     PrintModel model;
     QString err;
     if (!readPrintFile(path, metersPerUnit, model, &err)) {
@@ -3159,10 +3407,8 @@ void MainWindow::closeEvent(QCloseEvent* e) {
 void MainWindow::dragEnterEvent(QDragEnterEvent* e) {
     if (e->mimeData()->hasUrls())
         for (const QUrl& u : e->mimeData()->urls()) {
-            QString p = u.toLocalFile();
-            if (p.endsWith(".scena", Qt::CaseInsensitive) || p.endsWith(".materia", Qt::CaseInsensitive) || p.endsWith(".spina", Qt::CaseInsensitive) ||
-                p.endsWith(".forma", Qt::CaseInsensitive) || p.endsWith(".gsketch", Qt::CaseInsensitive) || p.endsWith(".obj", Qt::CaseInsensitive) || isImageFile(p) ||
-                Plugins::forFile(p, false)) {
+            const QString p = u.toLocalFile();
+            if (!p.isEmpty() && (QFileInfo(p).isDir() || isImportableFile(p))) {
                 e->acceptProposedAction();
                 return;
             }
@@ -3171,35 +3417,12 @@ void MainWindow::dragEnterEvent(QDragEnterEvent* e) {
 }
 
 void MainWindow::dropEvent(QDropEvent* e) {
-    for (const QUrl& u : e->mimeData()->urls()) {
-        QString p = u.toLocalFile();
-        if (p.endsWith(".scena", Qt::CaseInsensitive) || p.endsWith(".forma", Qt::CaseInsensitive) || p.endsWith(".gsketch", Qt::CaseInsensitive)) {
-            if (maybeSave()) openFile(p);
-            break;
-        }
-        if (p.endsWith(".materia", Qt::CaseInsensitive)) {   // (into the model's materials)
-            importMateria(p);
-            break;
-        }
-        if (p.endsWith(".spina", Qt::CaseInsensitive)) {     // (bones onto the model)
-            importSpina(p);
-            break;
-        }
-        if (p.endsWith(".obj", Qt::CaseInsensitive)) {
-            doc_.beginOp("Import");
-            QString err;
-            if (forma::importObj(doc_, p, true, 1.0, &err) < 0) doc_.cancelOp();
-            else doc_.commitOp();
-            viewport_->zoomExtents();
-            break;
-        }
-        if (FormatPlugin* f = Plugins::forFile(p, false)) {   // (into what is open, as an OBJ is)
-            importWithPlugin(f, p, false);
-            break;
-        }
-        if (isImageFile(p)) materials_->addImageMaterial(p);
-    }
+    QStringList paths;
+    for (const QUrl& u : e->mimeData()->urls())
+        if (u.isLocalFile()) paths << u.toLocalFile();
     e->acceptProposedAction();
+    // (after the drop is done: the source isn't kept waiting on dialogs)
+    QTimer::singleShot(0, this, [this, paths] { importFiles(paths); });
 }
 
 } // namespace forma
@@ -3244,6 +3467,7 @@ void MainWindow::wireView(Viewport* v) {
         });
         connect(v, &Viewport::materialPicked, this, [this] { materials_->refresh(); entityInfo_->refresh(); });
         connect(v, &Viewport::imageDropped, this, [this](const QString& p) { materials_->addImageMaterial(p); });
+        connect(v, &Viewport::filesDropped, this, [this](const QStringList& p) { QTimer::singleShot(0, this, [this, p] { importFiles(p); }); });
         connect(v, &Viewport::contextMenuAt, this, [this](const QPoint& p, PickResult pr) { contextMenu(p, pr); });
         connect(v, &Viewport::characterPlaced, this, [this](const Vec3& feet, double yaw) { launchGame(feet, yaw); });
     }

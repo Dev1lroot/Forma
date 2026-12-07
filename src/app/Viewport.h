@@ -104,6 +104,8 @@ signals:
     void materialPicked();
     void contextMenuAt(const QPoint& globalPos, forma::PickResult pick);
     void imageDropped(const QString& path);
+    // Files dropped along with pictures that aren't pictures (models...): the window imports them.
+    void filesDropped(const QStringList& paths);
     void glFailed(const QString& log);
     // Game Mode: where the character was placed and which way it looks (radians).
     void characterPlaced(const forma::Vec3& feet, double yaw);

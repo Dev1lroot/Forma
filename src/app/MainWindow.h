@@ -100,7 +100,12 @@ private:
     void open();
     bool save();
     bool saveAs();
-    void importObj();
+    void importObj(QString path = {});   // (as loose geometry of the open model)
+    // File > Import > Files… and drag and drop: any number of files (and folders) at
+    // once. One file goes in as it always has; several model files each become a
+    // component, laid side by side, in one undo step (FORMATS.md: Mass import).
+    void importFilesDialog();
+    void importFiles(const QStringList& paths);
     void exportObj();
     void exportPart(const QString& ext);        // (the body alone, .forma, or the bones, .spina: FORMATS.md)
     void importSpina(QString path = {});
@@ -112,6 +117,8 @@ private:
     // 3D printing files (io/PrintImport.h): asks for the unit when the file has none.
     void importForPrint(const QString& ext);
     bool importPrintFile(const QString& path, bool intoEmpty);
+    // Which unit the numbers of a unitless print file are in; false if cancelled.
+    bool askPrintUnit(const QString& title, double& metersPerUnit);
     void showSettings();
 public:
     // Open Recent: most recent first, missing files dropped.
@@ -122,7 +129,8 @@ private:
     void rebuildRecentMenu();
     class QMenu* recentMenu_ = nullptr;
     // file format plugins (Plugins.h): File > Import / Export entries, Help > Plugins
-    bool importWithPlugin(FormatPlugin* f, const QString& path, bool intoEmpty);
+    // With `report`, what went wrong (or what the plugin had to say) is added to it instead of shown.
+    bool importWithPlugin(FormatPlugin* f, const QString& path, bool intoEmpty, QStringList* report = nullptr);
     void importPlugin(FormatPlugin* f);
     void exportPlugin(FormatPlugin* f);
     void showPlugins();

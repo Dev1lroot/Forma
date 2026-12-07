@@ -99,16 +99,7 @@ QString savePrefab(const ModelState& state, Id def, const QString& name, const Q
     return path;
 }
 
-bool loadPrefab(const QString& path, ModelState& out, QString* name, QImage* thumbnail, QString* error) {
-    QFile f(path);
-    if (!f.open(QIODevice::ReadOnly)) {
-        if (error) *error = f.errorString();
-        return false;
-    }
-    QJsonObject view;
-    ModelState st;
-    const QByteArray bytes = f.readAll();   // (a .forma as it is now, a zip, or as it was, the plain JSON)
-    if (!modelFromBytes(bytes, st, &view, error)) return false;
+bool modelAsPrefab(ModelState& st, const QString& path, QString* error) {
     // A model that was saved by hand into the folder: its loose geometry and
     // components together make up the prefab.
     int roots = 0;
@@ -137,6 +128,20 @@ bool loadPrefab(const QString& path, ModelState& out, QString* name, QImage* thu
     }
     st.objects.clear();
     st.guides.clear();
+    return true;
+}
+
+bool loadPrefab(const QString& path, ModelState& out, QString* name, QImage* thumbnail, QString* error) {
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) {
+        if (error) *error = f.errorString();
+        return false;
+    }
+    QJsonObject view;
+    ModelState st;
+    const QByteArray bytes = f.readAll();   // (a .forma as it is now, a zip, or as it was, the plain JSON)
+    if (!modelFromBytes(bytes, st, &view, error)) return false;
+    if (!modelAsPrefab(st, path, error)) return false;
     if (name) *name = QString::fromStdString(st.defs[0].name);
     if (thumbnail) {
         const QByteArray b = QByteArray::fromBase64(view["thumbnail"].toString().toLatin1());
