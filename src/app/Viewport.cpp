@@ -94,7 +94,9 @@ void Viewport::setTool(ToolId id) {
     case ToolId::Mountain:
     case ToolId::Pit:
     case ToolId::Flatten:
-    case ToolId::TextureBrush: tool_ = std::make_unique<TerrainTool>(this, id); break;
+    case ToolId::TextureBrush:
+    case ToolId::SurfacePainter:
+    case ToolId::WaterBrush: tool_ = std::make_unique<TerrainTool>(this, id); break;
     case ToolId::SolidUnion:
     case ToolId::SolidIntersect:
     case ToolId::SolidSubtract:

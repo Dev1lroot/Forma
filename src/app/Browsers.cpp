@@ -325,6 +325,7 @@ void MaterialBrowser::rebuild() {
     };
     if (all || cat == 1)
         for (Id i = 0; i < (Id)doc_->materials().size(); ++i) {
+            if (doc_->materials()[i].surfaceOnly) continue;   // (a surface: the Surface Painter's, not a material)
             Entry e;
             e.source = Entry::InModel;
             e.id = i;

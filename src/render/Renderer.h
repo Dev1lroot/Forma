@@ -10,6 +10,7 @@
 #include <QOpenGLFunctions_3_3_Core>
 #include <QString>
 
+#include <array>
 #include <map>
 #include <memory>
 #include <set>
@@ -19,6 +20,8 @@
 class QOpenGLShaderProgram;
 
 namespace forma {
+
+struct HeightImage;
 
 enum class Dash { None = 0, Dashed = 1, Dotted = 2 };
 
@@ -100,6 +103,24 @@ public:
     void setSoftShadows(bool on, double radius = 40.0) { softShadows_ = on; nearShadowRadius_ = radius; }
     bool softShadows() const { return softShadows_; }
 
+    // Bake Materials (render/MaterialBake): triangles drawn flat onto a page, once for each of the pictures a baked
+    // material keeps. Each vertex is the renderer's own (position, normal, uv front, uv back, colour front, colour
+    // back, surface: 22 floats) and then its place on the page (2 floats, 0 .. 1).
+    struct BakeBatch {
+        Id material = kNone;   // the model's material (kNone: `fallback`)
+        Material fallback;
+        bool front = true;     // the side it is (which of its uv and colour count)
+        bool blend = false;    // painted over what is drawn before it
+        std::vector<float> verts;
+    };
+    static constexpr int kBakeStride = 24;
+    // out[k]: RGBA, rows from the top, of 1 albedo (sRGB, alpha its cover), 2 normal (in the page's frame),
+    // 3 roughness, metallic and occlusion, 4 emission (sRGB), 5 opacity (alpha 1 where anything was drawn)
+    bool bakePage(const Document& doc, int size, const std::vector<BakeBatch>& batches, std::array<std::vector<uint8_t>, 5>& out,
+                  int passes = 5);
+    // A material's Height map on the CPU (its relief is made from it), decoded once per picture.
+    const HeightImage* heightImage(const Document& doc, Id mat);
+
     static Color axisColor(int axis);
     static constexpr int kMaxLights = 16;
 
@@ -111,6 +132,11 @@ private:
         bool transparent = false;
         bool paint = false; // Texture Brush layer, blended over the faces below
         bool advFront = false, advBack = false; // that side uses the PBR renderer
+        bool shell = false;    // a material's layers over its surface (grass): alpha tested, only with textures, no shadow
+        bool oneSided = false; // drawn on its front only (layers, things strewn on a surface)
+        bool bothSides = false; // drawn once, not culled (grass cards: seen from either side, lit as the ground)
+        bool cutout = false;    // a cut-out material (baked grass and layers): no shadow, nothing in the depth passes
+                                // (they draw whole triangles: a blade's card would shade as a solid square)
     };
     struct GpuTex {
         unsigned id = 0;
@@ -150,6 +176,10 @@ private:
     void drawOverlayFaces(const std::vector<float>& tris, const Camera& cam, const Color& c, bool stipple);
     void drawLines(const std::vector<float>& data, const Camera& cam, float width, Dash dash, double dpr);
     void pushLine(std::vector<float>& d, const Vec3& a, const Vec3& b, const Color& c);
+    std::map<Id, std::pair<uint64_t, std::shared_ptr<HeightImage>>> heights_;
+    int bakeOut_ = 0;          // Bake Materials: which of the material's pictures is being drawn (0: none, lit)
+    bool bakeFront_ = true;
+    bool bakeBlend_ = false;
     // slot -1 is the base colour image, otherwise a MapSlot.
     unsigned textureFor(Id mat, int slot = -1) const;
     QOpenGLShaderProgram* surfaceProgram(const Material& m);

@@ -166,13 +166,27 @@ class TerrainPanel : public QWidget {
 public:
     TerrainPanel(Document* doc, Viewport* vp, const std::vector<QAction*>& tools, QWidget* parent = nullptr);
     void refresh();
+    // The tool shown: the Surface Painter and the Water brush have settings of their own.
+    void setTool(ToolId id);
 
 private:
     void apply();
+    void fillSurfaces();
+    void editSurfaceChosen(bool asNew);
     Document* doc_;
     Viewport* vp_;
+    ToolId tool_ = ToolId::Mountain;
     QLineEdit* radius_;
+    QLabel* forceLabel_;
     QDoubleSpinBox* force_;
+    QWidget* surfaceBox_;
+    QComboBox* surface_;
+    QSlider* surfDensity_;
+    QLabel* surfDensityValue_;
+    QDoubleSpinBox* surfScale_;
+    QWidget* waterBox_;
+    QDoubleSpinBox* waterDepth_;
+    uint64_t surfacesRevision_ = 0;
     QSlider* hardness_;
     QLabel* hardnessValue_;
     QDoubleSpinBox* density_;

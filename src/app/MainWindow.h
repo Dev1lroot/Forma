@@ -31,6 +31,7 @@ class Api;
 class Session;
 class FormatPlugin;
 class ToolPlugin;
+class GeneratorPlugin;
 struct PrimitiveParams;
 struct PartChoice;
 struct GearRef;
@@ -134,6 +135,7 @@ private:
     void importPlugin(FormatPlugin* f);
     void exportPlugin(FormatPlugin* f);
     void showPlugins();
+    void runGeneratorPlugin(GeneratorPlugin* g);
     void runToolPlugin(ToolPlugin* t); // Extensions > (a tool plugin's command)
 public:
     // File > Export Selection: runs an export (a File > Export entry, or
@@ -168,7 +170,9 @@ private:
     // A new component of the mesh, following the cursor; one undo step.
     // A new component of the mesh on the cursor (or, with `at`, put right
     // there and selected); `extra` is kept with its definition.
-    bool startMeshPlacement(Mesh mesh, const std::string& name, const std::string& extra = {}, const Mat4* at = nullptr);
+    // materials: the mesh's faces name them by place (0, 1 ...); added with it (or the model's own when the same)
+    bool startMeshPlacement(Mesh mesh, const std::string& name, const std::string& extra = {}, const Mat4* at = nullptr,
+                            std::vector<Material> materials = {});
     // The new instance (inside an open operation) follows the cursor until a
     // click places it; commits or cancels the operation.
     bool attachToCursor(Id inst);

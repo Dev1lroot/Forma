@@ -383,6 +383,29 @@ QImage OffscreenRenderer::modelThumbnail(const ModelState& state, int size) {
     return renderDocument(doc, cam, size);
 }
 
+QImage OffscreenRenderer::modelView(const ModelState& state, const Vec3& eye, const Vec3& target, int size, const RenderStyle* style) {
+    Document doc;
+    doc.state = closedState(state);
+    doc.state.mesh.touch();
+    for (ComponentDef& d : doc.state.defs) d.mesh.touch();
+    if (style) {
+        doc.style = *style;
+        doc.style.showAxes = doc.style.showGuides = doc.style.showObjects = false;
+        doc.style.faceStyle = RenderStyle::ShadedTextures;
+    } else {
+        cleanStyle(doc.style);
+    }
+    Vec3 mn, mx;
+    bool any = false;
+    modelBounds(doc.state, mn, mx, any);
+    Camera cam;
+    cam.setViewport(size, size);
+    if (any) cam.setSceneRadius((mn + mx) * 0.5, std::max((mx - mn).length() * 0.5, 0.01));
+    cam.eye = eye;
+    cam.target = target;
+    return renderDocument(doc, cam, size);
+}
+
 bool OffscreenRenderer::compileShader(const std::string& source, QString* log) {
     if (!ensure()) {
         if (log) *log = QStringLiteral("OpenGL is unavailable.");

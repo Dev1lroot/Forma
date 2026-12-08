@@ -4,6 +4,7 @@
 #pragma once
 
 #include "plugin/FormatPlugin.h"
+#include "plugin/GeneratorPlugin.h"
 #include "plugin/ToolPlugin.h"
 
 #include <QString>
@@ -17,6 +18,7 @@ struct LoadedPlugin {
     // One of them (owned by Qt's plugin loader: lives as long as the program).
     FormatPlugin* format = nullptr;   // a file format
     ToolPlugin* tool = nullptr;       // a command (Extensions menu)
+    GeneratorPlugin* generator = nullptr;   // a generator (Draw menu: Draw > Nature > ...)
 };
 
 // A plugin library found in a plugin folder, loaded or not: what its
@@ -29,7 +31,9 @@ struct PluginInfo {
     bool loaded = false;  // loaded now (enabled at start and working)
     bool canImport = false, canExport = false; // (known once loaded)
     bool isTool = false;  // a command, not a file format
-    QString command;      // its menu entry (tools, once loaded)
+    bool isGenerator = false;   // a generator (Draw menu)
+    QString command;      // its menu entry (tools and generators, once loaded)
+    QString menu;         // where that entry is ("Extensions", "Draw > Nature")
     QString problem;      // why it did not load
 };
 

@@ -39,11 +39,16 @@ public:
     QImage materialBall(const Material& m, int size);
     // The model seen from a three-quarter view.
     QImage modelThumbnail(const ModelState& state, int size);
+    // The model seen from eye towards target, with its own style (sky, sun, shadows) when given.
+    QImage modelView(const ModelState& state, const Vec3& eye, const Vec3& target, int size, const RenderStyle* style = nullptr);
     // The material on a shape with real texture coordinates (procedural graphs need them), size x size.
     QImage materialPreview(const Material& m, int size, const MaterialView& view);
     // The last render drew a shader that uses _Time: render again to see it move.
     bool animated() const { return animated_; }
     bool compileShader(const std::string& source, QString* log);
+    // Its renderer, its context made current (null if OpenGL is unavailable): for work done on the GPU without a
+    // window (Bake Materials).
+    Renderer* glRenderer() { return ensure() ? renderer_.get() : nullptr; }
 
 private:
     OffscreenRenderer();

@@ -41,6 +41,8 @@
 #include <QJsonObject>
 #include <QString>
 
+#include <functional>
+
 namespace forma {
 
 bool saveNative(const Document& doc, const QString& path, const QJsonObject& view, QString* error = nullptr);
@@ -65,12 +67,16 @@ bool isPackage(const QByteArray& bytes);   // (a zip: a .scena, or a .forma of v
 //   .forma    a body: the shape alone (version 3); versions 1 (everything, plain JSON) and 2 (a zip) still read
 //   .materia  a material: a zip, material.json and its pictures and shader
 //   .spina    bones: the skeletons and their weights, for the same body
-QByteArray modelToScena(const ModelState& state, const QJsonObject& view = {});
+QByteArray modelToScena(const ModelState& state, const QJsonObject& view = {}, bool thumbnail = false);
 bool scenaToJson(const QByteArray& zip, QByteArray& json, QString* error = nullptr);   // (put back together: the one model's JSON)
 bool isScena(const QByteArray& bytes);
 bool modelFromBytes(const QByteArray& bytes, ModelState& state, QJsonObject* view = nullptr, QString* error = nullptr);   // (any of them)
 QByteArray modelToBody(const ModelState& state);
-QByteArray materialToMateria(const Material& m);
+QByteArray materialToMateria(const Material& m, bool thumbnail = true);
+// A picture kept in a .scena or a .materia (thumbnail.png), for the system's file previews: made when saving by the
+// app that can draw it (Forma, Materia set these), read back by `forma --thumbnail`. Without a maker, none is kept.
+void setThumbnailMakers(std::function<QByteArray(const ModelState&)> model, std::function<QByteArray(const Material&)> material);
+bool embeddedThumbnail(const QByteArray& zip, QByteArray& png);
 bool materialFromMateria(const QByteArray& zip, Material& out, QString* error = nullptr);
 QByteArray modelToSpina(const ModelState& state);
 bool spinaIntoModel(const QByteArray& spinaJson, ModelState& state, QString* error = nullptr);   // (its bones on the model)

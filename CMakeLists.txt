@@ -26,6 +26,8 @@ add_library(forma_core SHARED
   src/core/Triangulate.h src/core/Triangulate.cpp
   src/core/Mesh.h src/core/Mesh.cpp
   src/core/Bake.h src/core/Bake.cpp
+  src/core/SurfaceGen.h src/core/SurfaceGen.cpp
+  src/core/SurfaceMesh.h src/core/SurfaceMesh.cpp
   src/core/RoundCorners.h src/core/RoundCorners.cpp
   src/core/GearNotch.h src/core/GearNotch.cpp
   src/core/Slicer.h src/core/Slicer.cpp
@@ -65,6 +67,7 @@ add_library(forma_io SHARED
   src/io/ImageUtil.h src/io/ImageUtil.cpp
   src/io/AssetLibrary.h src/io/AssetLibrary.cpp
   src/io/ArchMaterials.h src/io/ArchMaterials.cpp
+  src/io/SurfaceLibrary.h src/io/SurfaceLibrary.cpp
   src/io/EntityScript.h src/io/EntityScript.cpp
   src/io/Api.h src/io/Api.cpp
   src/io/Session.h src/io/Session.cpp
@@ -80,6 +83,8 @@ add_executable(forma
   src/render/Renderer.h src/render/Renderer.cpp
   src/render/RayScene.h src/render/RayScene.cpp
   src/render/OffscreenRenderer.h src/render/OffscreenRenderer.cpp
+  src/render/MaterialBake.h src/render/MaterialBake.cpp
+  src/render/FileThumbnail.h src/render/FileThumbnail.cpp
   src/app/Inference.h src/app/Inference.cpp
   src/app/Tool.h src/app/Tool.cpp
   src/app/Theme.h src/app/Theme.cpp
@@ -89,6 +94,8 @@ add_executable(forma
   src/app/DrawTools.h src/app/DrawTools.cpp
   src/app/ModifyTools.h src/app/ModifyTools.cpp
   src/app/TerrainTools.h src/app/TerrainTools.cpp
+  src/app/SurfacePlanting.h src/app/SurfacePlanting.cpp
+  src/app/SurfaceEditor.h src/app/SurfaceEditor.cpp
   src/app/SolidTools.h src/app/SolidTools.cpp
   src/app/GameMode.h src/app/GameMode.cpp
   src/app/BendTool.h src/app/BendTool.cpp
@@ -107,7 +114,7 @@ add_executable(forma
   src/app/Viewport.h src/app/Viewport.cpp
   src/app/Icons.h src/app/Icons.cpp
   src/app/Panels.h src/app/Panels.cpp
-  src/app/MainWindow.h src/app/MainWindow.cpp src/app/DockTitle.h src/app/DockTitle.cpp src/app/BakeDialog.h src/app/BakeDialog.cpp
+  src/app/MainWindow.h src/app/MainWindow.cpp src/app/DockTitle.h src/app/DockTitle.cpp src/app/BakeDialog.h src/app/BakeDialog.cpp src/app/BakeMaterialsDialog.h src/app/BakeMaterialsDialog.cpp
   src/app/Plugins.h src/app/Plugins.cpp
   src/app/Collab.cpp
   src/app/HistoryPanel.h src/app/HistoryPanel.cpp
@@ -146,11 +153,12 @@ install(PROGRAMS tools/forma_api.py DESTINATION bin RENAME forma-api)
 # The libraries find each other beside themselves (the program finds them in ../lib).
 set_target_properties(forma_core forma_io PROPERTIES INSTALL_RPATH "$ORIGIN")
 install(TARGETS forma_core forma_io LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-install(FILES src/plugin/FormatPlugin.h src/plugin/ToolPlugin.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/forma/plugin)
+install(FILES src/plugin/FormatPlugin.h src/plugin/ToolPlugin.h src/plugin/GeneratorPlugin.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/forma/plugin)
 
 # ---- plugins ----------------------------------------------------------------------
 add_subdirectory(plugins/obm)
 add_subdirectory(plugins/valve)
+add_subdirectory(plugins/nature)   # Draw > Nature: the Tree, Rock and Crystal generators
 # Packing Solver (a tool plugin): built once it is complete.
 set(FORMA_HAVE_PACKING OFF)
 if(EXISTS ${CMAKE_SOURCE_DIR}/plugins/packing/CMakeLists.txt)

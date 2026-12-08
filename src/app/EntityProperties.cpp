@@ -73,7 +73,7 @@ EntityProperties::EntityProperties(Document* doc, Viewport* vp, QWidget* parent)
     int nClasses = 0;
     const char* const* classes = entityClasses(&nClasses);
     for (int i = 0; i < nClasses; ++i) class_->addItem(QString::fromLatin1(classes[i]), QString::fromLatin1(classes[i]));
-    class_->setToolTip(QStringLiteral("func_door opens by itself or by what targets it, func_button fires its target, func_actor runs its own script."));
+    class_->setToolTip(QStringLiteral("func_door opens by itself or by what targets it, func_button fires its target, func_actor runs its own script, func_water is water players walk into and swim in, func_detail is detail (trees, rocks) Spatia leaves out when it is too far off to be seen."));
     form->addRow(QStringLiteral("Class:"), class_);
     name_ = new QLineEdit(this);
     name_->setPlaceholderText(QStringLiteral("what targets call it; a group's name is a namespace"));

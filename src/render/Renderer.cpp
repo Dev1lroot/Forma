@@ -4,6 +4,8 @@
 
 #include "core/Components.h"
 #include "core/Solids.h"
+#include "core/SurfaceGen.h"
+#include "core/SurfaceMesh.h"
 #include "core/Triangulate.h"
 #include "io/ImageUtil.h"
 
@@ -27,14 +29,17 @@ layout(location=2) in vec2 aUvF;
 layout(location=3) in vec2 aUvB;
 layout(location=4) in vec4 aColF;
 layout(location=5) in vec4 aColB;
+layout(location=6) in vec4 aSurf;   // what the material's surface made it: layer, part, seed, height (core/SurfaceGen)
+layout(location=7) in vec2 aAtlas;  // Bake Materials: where it is on the page being baked
 uniform mat4 uMVP;
 uniform mat4 uModel;
 uniform mat3 uNrm; // normal matrix of the model transform
-out vec3 vN; out vec3 vWorld; out vec2 vUvF; out vec2 vUvB; out vec4 vColF; out vec4 vColB;
+uniform bool uBake;
+out vec3 vN; out vec3 vWorld; out vec2 vUvF; out vec2 vUvB; out vec4 vColF; out vec4 vColB; out vec4 vSurf;
 void main() {
-    vN = uNrm * aNormal; vUvF = aUvF; vUvB = aUvB; vColF = aColF; vColB = aColB;
+    vN = uNrm * aNormal; vUvF = aUvF; vUvB = aUvB; vColF = aColF; vColB = aColB; vSurf = aSurf;
     vWorld = (uModel * vec4(aPos, 1.0)).xyz;
-    gl_Position = uMVP * vec4(aPos, 1.0);
+    gl_Position = uBake ? vec4(aAtlas * 2.0 - 1.0, 0.0, 1.0) : uMVP * vec4(aPos, 1.0);
 }
 )";
 
@@ -299,10 +304,55 @@ void main() {
 }
 )";
 
+// What every surface shader can call: mt_tex() samples a map with the material's variation (its tiles shifted at
+// random, blended so no seam shows and its contrast kept), srf_hash/srf_noise are random numbers.
+#define SURFACE_HELPERS_GLSL R"(
+uniform vec4 uVary;   // tiles shifted (1), their seed, colour variation 0 .. 1, its patches' size in tiles
+float srf_hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+vec2 srf_hash2(vec2 p) { return vec2(srf_hash(p), srf_hash(p + vec2(17.31, 5.17))); }
+// a grass card's blades (Forma's Surface, part 3): s across it 0 .. 1, t up it 0 .. 1, its own seed. 1 on a blade
+// (shade: that blade's own brightness), 0 between them
+float srf_blades(float s, float t, float seed, out float shade) {
+    float hit = 0.0;
+    shade = 1.0;
+    float px = fwidth(s) * 0.6;   // (a blade never thinner than about a pixel: far off they would vanish, not thin out)
+    for (int k = 0; k < 36; ++k) {
+        vec2 h = srf_hash2(vec2(float(k) * 1.618 + seed * 113.7, seed * 71.3 - float(k) * 0.37));
+        float h3 = srf_hash(vec2(float(k) * 7.13 + seed * 29.1, 3.7));
+        float top = 0.35 + 0.65 * h.y;
+        if (t > top) continue;
+        float q = t / top;
+        float x = 0.04 + 0.92 * h.x + (h3 - 0.5) * 0.25 * q * q;   // its root, and bending over to one side
+        float w = max(0.0075 * pow(1.0 - q, 0.6) + 0.001, px * (1.0 - q * 0.5));              // wide at its root, to a point
+        if (abs(s - x) < w) { hit = 1.0; shade = mix(0.85, 1.3, h3) * mix(1.0, 0.85, step(0.5, fract(h.x * 7.0)) * (1.0 - abs(s - x) / w)); }
+    }
+    return hit;
+}
+float srf_noise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(srf_hash(i), srf_hash(i + vec2(1.0, 0.0)), f.x), mix(srf_hash(i + vec2(0.0, 1.0)), srf_hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+vec4 mt_tex(sampler2D t, vec2 uv) {
+    if (uVary.x < 0.5) return texture(t, uv);
+    vec2 dx = dFdx(uv), dy = dFdy(uv);
+    vec2 g = uv - 0.5, i = floor(g), f = smoothstep(0.2, 0.8, g - i);
+    vec2 sd = vec2(uVary.y, uVary.y * 1.7);
+    vec4 c00 = textureGrad(t, uv + srf_hash2(i + sd), dx, dy);
+    vec4 c10 = textureGrad(t, uv + srf_hash2(i + vec2(1.0, 0.0) + sd), dx, dy);
+    vec4 c01 = textureGrad(t, uv + srf_hash2(i + vec2(0.0, 1.0) + sd), dx, dy);
+    vec4 c11 = textureGrad(t, uv + srf_hash2(i + vec2(1.0, 1.0) + sd), dx, dy);
+    vec4 w = vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
+    vec4 c = c00 * w.x + c10 * w.y + c01 * w.z + c11 * w.w;
+    vec4 mean = textureLod(t, uv, 12.0);   // (blends keep the picture's contrast: no grey smudges where tiles meet)
+    return clamp(mean + (c - mean) * mix(1.0, inversesqrt(dot(w, w)), 0.75), 0.0, 1.0);
+}
+)"
+
 // Physically based shading (metallic/roughness, GGX). Colours are shaded in
 // linear space. A custom shader's code goes between the head and the tail.
 const char* kPbrHead = "#version 330 core\n" GS_SHADOW_GLSL GS_LIGHTS_GLSL R"(
-in vec3 vN; in vec3 vWorld; in vec2 vUvF; in vec2 vUvB; in vec4 vColF; in vec4 vColB;
+in vec3 vN; in vec3 vWorld; in vec2 vUvF; in vec2 vUvB; in vec4 vColF; in vec4 vColB; in vec4 vSurf;
 out vec4 fragColor;
 uniform sampler2D _BaseMap, _NormalMap, _MetallicMap, _RoughnessMap, _OcclusionMap, _HeightMap, _EmissionMap, _OpacityMap;
 uniform float _Time;
@@ -317,8 +367,12 @@ struct Surface {
     vec2 uv;
     vec3 worldPos;
     vec3 viewDir;    // towards the viewer
+    float layer;     // a layer over the surface: 0 at the bottom .. 1 the top one; a thing on it: how high up
+    float part;      // 0 the surface, 1 one of its layers (grass, moss), 2 a thing strewn on it (a rock, a tuft)
+    float seed;      // a thing's own random number, 0 .. 1
+    float height;    // the surface's height here, 0 .. 1 (its relief: stones' tops high, the cracks low)
 };
-)";
+)" SURFACE_HELPERS_GLSL;
 
 const char* kPbrTail = R"(
 uniform int uHas[7];        // normal metallic roughness occlusion height emission opacity
@@ -328,6 +382,12 @@ uniform vec3 uEye; uniform vec3 uForward; uniform bool uPerspective;
 uniform vec3 uLight; uniform float uAlpha; uniform float uFade;
 uniform bool uSunOn; uniform vec3 uSunColor; uniform vec3 uSkyAmbient; uniform vec3 uGroundAmbient;
 uniform vec3 uEnvSky; uniform vec3 uEnvHorizon; uniform vec3 uEnvGround;
+uniform float uLayerDensity;  // the built-in grass: strands a texture tile across
+uniform bool uRelief;         // the surface is moved by its height (shade its cracks)
+uniform bool uCutout;         // holes where alpha is under a half
+uniform bool uFoliage;        // shaded as facing up (Z), from either side: baked grass lit as its ground
+uniform bool uBakeBlend;      // Bake Materials: drawn over what is there (a painted layer)
+uniform int uBakeOut;         // Bake Materials: 0 lit as usual, 1 albedo, 2 normal, 3 roughness metallic occlusion, 4 emission, 5 opacity
 const float PI = 3.14159265;
 vec3 lin(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
 float distributionGGX(float NoH, float a) {
@@ -351,8 +411,9 @@ vec3 directLight(vec3 radiance, vec3 L, vec3 N, vec3 V, vec3 albedo, vec3 F0, fl
     gSpecular += spec * PI * radiance * NoL;
     return albedo * (1.0 - metallic) * (1.0 - F) * radiance * NoL;
 }
+uniform bool uBakeFront;   // (baking: the side being baked; the page's own winding says nothing)
 void main() {
-    bool front = gl_FrontFacing;
+    bool front = uBakeOut > 0 ? uBakeFront : gl_FrontFacing;
     vec2 uv = front ? vUvF : vUvB;
     vec4 vertexColor = front ? vColF : vColB;
     if (vertexColor.a < 0.0) vertexColor.a = 1.0; // the unpainted-back flag
@@ -370,8 +431,8 @@ void main() {
     bool frame = scale > 1e-12;
     if (frame) { T /= scale; B /= scale; }
 
-    // Height: parallax occlusion in the direction of the viewer.
-    if (frame && uHas[4] != 0 && uStrength[4] > 0.0) {
+    // Height: parallax occlusion in the direction of the viewer (not on layers and things, nor while baking).
+    if (frame && uHas[4] != 0 && uStrength[4] > 0.0 && vSurf.y < 0.5 && uBakeOut == 0) {
         vec3 tv = vec3(dot(V, T), dot(V, B), dot(V, Ng));
         const int steps = 24;
         float layer = 1.0 / float(steps);
@@ -392,27 +453,97 @@ void main() {
     vec3 base = vertexColor.rgb;
     float baseAlpha = 1.0;
     if (uHasBase) {
-        vec4 t = texture(_BaseMap, uv);
+        vec4 t = mt_tex(_BaseMap, uv);
         base = mix(base, t.rgb, uBaseStrength);
-        if (uBlend) baseAlpha = mix(1.0, t.a, uBaseStrength);
+        if (uBlend || uCutout) baseAlpha = mix(1.0, t.a, uBaseStrength);
     }
     s.albedo = lin(base);
-    s.metallic = uStrength[1] * (uHas[1] != 0 ? texture(_MetallicMap, uv).r : 1.0);
-    s.roughness = uStrength[2] * (uHas[2] != 0 ? texture(_RoughnessMap, uv).r : 1.0);
+    s.metallic = uStrength[1] * (uHas[1] != 0 ? mt_tex(_MetallicMap, uv).r : 1.0);
+    s.roughness = uStrength[2] * (uHas[2] != 0 ? mt_tex(_RoughnessMap, uv).r : 1.0);
     s.normal = Ng;
     if (frame && uHas[0] != 0) {
-        vec3 t = texture(_NormalMap, uv).xyz * 2.0 - 1.0;
+        vec3 t = mt_tex(_NormalMap, uv).xyz * 2.0 - 1.0;
         if (uFlipY) t.y = -t.y;
         t.xy *= uStrength[0];
         s.normal = normalize(T * t.x + B * t.y + Ng * max(t.z, 1e-3));
     }
     s.emission = lin(uEmission) * uStrength[5];
-    if (uHas[5] != 0) s.emission *= lin(texture(_EmissionMap, uv).rgb);
-    s.ao = uHas[3] != 0 ? mix(1.0, texture(_OcclusionMap, uv).r, uStrength[3]) : 1.0;
+    if (uHas[5] != 0) s.emission *= lin(mt_tex(_EmissionMap, uv).rgb);
+    s.ao = uHas[3] != 0 ? mix(1.0, mt_tex(_OcclusionMap, uv).r, uStrength[3]) : 1.0;
     s.alpha = vertexColor.a * baseAlpha;
-    if (uHas[6] != 0) s.alpha *= mix(1.0, texture(_OpacityMap, uv).r, uStrength[6]);
+    if (uHas[6] != 0) s.alpha *= mix(1.0, mt_tex(_OpacityMap, uv).r, uStrength[6]);
+    s.layer = vSurf.x;
+    s.part = vSurf.y;
+    s.seed = vSurf.z;
+    s.height = vSurf.w;
+    if (uVary.z > 0.0)   // (colour varied in patches across the surface)
+        s.albedo *= mix(1.0 - uVary.z * 0.45, 1.0 + uVary.z * 0.3, srf_noise(uv / max(uVary.w, 1e-3)) * 0.65 + srf_noise(uv / max(uVary.w, 1e-3) * 3.1) * 0.35);
+    if (uRelief && s.part < 0.5) s.ao *= mix(0.5, 1.0, smoothstep(0.0, 0.55, s.height));   // (its cracks in shade)
+    if (s.part > 1.5) s.albedo *= lin(vColB.rgb);   // (a thing: tinted)
+    if (s.part > 0.5 && s.part < 1.5) {
+        // a layer: the built-in grass, a strand in each cell of a fine grid, tapering to its own height; where the
+        // material is painted thinly, fewer strands. A shader of its own may draw anything else (s.layer, s.alpha).
+        vec2 g = uv * uLayerDensity;
+        vec2 cell = mod(floor(g), uLayerDensity);
+        vec2 f = fract(g) - 0.5 + (srf_hash2(cell + 3.7) - 0.5) * 0.5;
+        float top = 0.45 + 0.55 * srf_hash(cell);
+        float there = step(srf_hash(cell + 19.19), s.alpha);
+        float r = 0.36 * pow(max(1.0 - s.layer / top, 0.0), 0.7) + 0.04;   // (a strand: thick at its root, to a point)
+        s.alpha = (s.layer <= top && length(f) < r) ? there : 0.0;
+        s.ao *= mix(0.3, 1.0, s.layer);
+        s.albedo *= mix(0.8, 1.15, srf_hash(cell + 7.1));
+    }
+
+    if (s.part > 2.5) {
+        // a grass card: its blades, cut out of it; coloured as the ground where it stands, lighter to the tips, in
+        // its own shade at the roots (in place of the ground's occlusion map), lit with the ground's normal
+        float shade;
+        if (srf_blades(s.height, s.layer, s.seed, shade) < 0.5) discard;
+        s.albedo *= shade * mix(0.85, 1.1, s.layer);
+        s.albedo = mix(s.albedo, s.albedo * vec3(1.15, 1.08, 0.7), s.layer * s.layer * 0.5);
+        s.ao = mix(0.8, 1.0, s.layer);
+        s.alpha = 1.0;
+        s.normal = normalize(vN);
+    }
 
     surface(s);
+    if ((s.part > 0.5 && s.part < 1.5) || uCutout) {   // (layers and cut-outs: whole or not there)
+        if (s.alpha < 0.5) discard;
+        s.alpha = 1.0;
+    }
+    if (uFoliage && uBakeOut == 0) s.normal = vec3(0.0, 0.0, 1.0);
+    if (uBakeOut > 0) {
+        // the material, not the light: what Bake Materials keeps in its pictures. The page is drawn flat (its x and y
+        // are the baked texture's u and v), so the normal is put in the frame the baked material will be drawn in.
+        float a = clamp(s.alpha, 0.0, 1.0);
+        if (uBakeOut == 1) {   // (a layer keeps its shade in its colour: its baked copy has no occlusion map)
+            vec3 c = s.part > 0.5 && (s.part < 1.5 || s.part > 2.5) ? s.albedo * s.ao : s.albedo;   // (and a card's)
+            fragColor = vec4(pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2)), a);
+            return;
+        }
+        if (uBakeOut == 2) {
+            vec3 Nb = normalize(s.normal);
+            vec3 q1 = dFdx(vWorld), q2 = dFdy(vWorld);
+            vec3 c2 = cross(q2, Ng), c1 = cross(Ng, q1);
+            vec3 Tb = c2, Bb = c1;   // (the atlas' uv runs with x and y: du = (1, 0), dv = (0, 1) a pixel)
+            float sc = sqrt(max(dot(Tb, Tb), dot(Bb, Bb)));
+            vec3 t = vec3(0.0, 0.0, 1.0);
+            if (sc > 1e-20) {
+                Tb /= sc; Bb /= sc;
+                float tt = dot(Tb, Tb), tb = dot(Tb, Bb), bb = dot(Bb, Bb), det = tt * bb - tb * tb;
+                float nt = dot(Nb, Tb), nb = dot(Nb, Bb);
+                t.xy = abs(det) > 1e-12 ? vec2(bb * nt - tb * nb, tt * nb - tb * nt) / det : vec2(0.0);
+                t.z = max(dot(Nb, Ng), 0.0);
+            }
+            fragColor = vec4(clamp(t * 0.5 + 0.5, 0.0, 1.0), a);
+            return;
+        }
+        if (uBakeOut == 3) { fragColor = vec4(clamp(s.roughness, 0.0, 1.0), clamp(s.metallic, 0.0, 1.0), clamp(s.ao, 0.0, 1.0), a); return; }
+        if (uBakeOut == 4) { fragColor = vec4(pow(clamp(s.emission, 0.0, 1.0), vec3(1.0 / 2.2)), a); return; }
+        // (a painted layer covers what is under it by its weight: blended over it, not put in its place)
+        fragColor = uBakeBlend ? vec4(1.0, 1.0, 1.0, a) : vec4(a, a, a, 1.0);
+        return;
+    }
 
     vec3 N = normalize(s.normal);
     float metallic = clamp(s.metallic, 0.0, 1.0);
@@ -803,7 +934,7 @@ void setMat(QOpenGLShaderProgram* p, const char* name, const Mat4& m) {
     p->setUniformValue(uloc(p, name), QMatrix4x4(f).transposed());
 }
 
-constexpr int kFaceStride = 18; // floats per face vertex
+constexpr int kFaceStride = 22; // floats per face vertex (position, normal, uv front, uv back, colour front, back, surface)
 
 } // namespace
 
@@ -1030,6 +1161,28 @@ QOpenGLShaderProgram* Renderer::surfaceProgram(const Material& m) {
     return compileSurfaceShader(m.shader) ? surfaceProgs_[m.shader].get() : pbrProg_.get();
 }
 
+const HeightImage* Renderer::heightImage(const Document& doc, Id mat) {
+    const Material* m = doc.material(mat);
+    if (!m || !m->hasMap(MapHeight)) return nullptr;
+    const Texture& t = m->maps[MapHeight].tex;
+    auto& slot = heights_[mat];
+    if (slot.second && slot.first == t.revision) return slot.second.get();
+    QImage img = decodeTexture(t);
+    if (img.isNull()) return nullptr;
+    if (img.width() > 1024 || img.height() > 1024) img = img.scaled(1024, 1024, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    img = img.convertToFormat(QImage::Format_Grayscale8);
+    auto h = std::make_shared<HeightImage>();
+    h->w = img.width();
+    h->h = img.height();
+    h->v.resize(size_t(h->w) * h->h);
+    for (int y = 0; y < h->h; ++y) {   // (rows from the bottom, as the GPU has them)
+        const uchar* row = img.constScanLine(h->h - 1 - y);
+        for (int x = 0; x < h->w; ++x) h->v[size_t(y) * h->w + x] = row[x] / 255.0f;
+    }
+    slot = {t.revision, h};
+    return h.get();
+}
+
 void Renderer::freeMesh(MeshGpu& g) {
     if (g.vbo) glDeleteBuffers(1, &g.vbo);
     if (g.vao) glDeleteVertexArrays(1, &g.vao);
@@ -1143,50 +1296,29 @@ void Renderer::buildMesh(MeshGpu& g, const Mesh& m, const Document& doc, Id def)
         glEnableVertexAttribArray(3); glVertexAttribPointer(3, 2, GL_FLOAT, GL_FALSE, stride, (void*)(8 * sizeof(float)));
         glEnableVertexAttribArray(4); glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, stride, (void*)(10 * sizeof(float)));
         glEnableVertexAttribArray(5); glVertexAttribPointer(5, 4, GL_FLOAT, GL_FALSE, stride, (void*)(14 * sizeof(float)));
+        glEnableVertexAttribArray(6); glVertexAttribPointer(6, 4, GL_FLOAT, GL_FALSE, stride, (void*)(18 * sizeof(float)));
         glBindVertexArray(0);
     }
     g.faceTris.assign(m.faces.size(), {});
 
-    // Smooth normals: group faces around each vertex connected through
-    // soft/smooth edges and average their normals.
-    std::unordered_map<uint64_t, Vec3> smoothN; // key (vertex, face)
-    auto key = [](Id v, Id f) { return (uint64_t(uint32_t(v)) << 32) | uint32_t(f); };
-    {
-        std::vector<char> smoothVertex(m.vertices.size(), 0);
-        for (const Edge& e : m.edges)
-            if (e.alive && (e.soft || e.smooth)) smoothVertex[e.v[0]] = smoothVertex[e.v[1]] = 1;
-        for (Id v = 0; v < (Id)m.vertices.size(); ++v) {
-            if (!smoothVertex[v] || !m.vertices[v].alive) continue;
-            std::vector<Id> fs;
-            for (Id e : m.vertexEdges(v))
-                for (Id f : m.edgeFaces(e))
-                    if (m.faces[f].alive && std::find(fs.begin(), fs.end(), f) == fs.end()) fs.push_back(f);
-            if (fs.size() < 2) continue;
-            std::vector<int> parent(fs.size());
-            std::iota(parent.begin(), parent.end(), 0);
-            std::function<int(int)> find = [&](int x) { return parent[x] == x ? x : parent[x] = find(parent[x]); };
-            auto idx = [&](Id f) { return int(std::find(fs.begin(), fs.end(), f) - fs.begin()); };
-            for (Id e : m.vertexEdges(v)) {
-                const Edge& E = m.edges[e];
-                if (!E.alive || !(E.soft || E.smooth)) continue;
-                const auto& ef = m.edgeFaces(e);
-                if (ef.size() != 2) continue;
-                // Only smooth if the two faces are consistently oriented.
-                if (m.faces[ef[0]].normal.dot(m.faces[ef[1]].normal) < -0.2) continue;
-                parent[find(idx(ef[0]))] = find(idx(ef[1]));
-            }
-            std::unordered_map<int, Vec3> sum;
-            for (size_t i = 0; i < fs.size(); ++i) sum[find((int)i)] += m.faces[fs[i]].normal * m.faceArea(fs[i]) + m.faces[fs[i]].normal * 1e-9;
-            for (size_t i = 0; i < fs.size(); ++i) smoothN[key(v, fs[i])] = sum[find((int)i)].normalized();
-        }
-    }
+    // Smooth normals, the faces' triangles, and what the materials make of the surface (core/SurfaceMesh)
+    const std::unordered_map<uint64_t, Vec3> smoothN = smoothVertexNormals(m);
+    auto key = vertexFaceKey;
+    const std::vector<std::vector<std::array<Id, 3>>> faceTriIds = triangulateFaces(m);
+    using PaintList = std::vector<std::pair<int, float>>;
+    std::vector<PaintList> paintOf(m.vertices.size());
+    for (Id vtx = 0; vtx < (Id)m.vertices.size(); ++vtx)
+        for (const PaintWeight& w : m.vertices[vtx].paint) paintOf[vtx].push_back({w.material, w.weight});
+    SurfaceOut surf;
+    if (!heat) generateMeshSurface(m, doc.state.materials, faceTriIds, smoothN, [&](Id mat) { return heightImage(doc, mat); }, surf);
 
     struct Entry {
         std::vector<float> data;
         Batch b;
     };
     std::map<std::tuple<int, int, int>, Entry> groups;
-    std::map<Id, Entry> paintGroups; // per painted material, drawn in id order
+    std::map<Id, Entry> paintGroups;   // per painted material, drawn in id order
+    std::map<Id, Entry> shellGroups, thingGroups, cardGroups;   // the surfaces' layers, things and grass cards, per material
     auto colorOf = [&](Id mat, bool front) {
         const Material* mm = doc.material(mat);
         if (!mm) return front ? st.frontColor : st.backColor;
@@ -1194,31 +1326,41 @@ void Renderer::buildMesh(MeshGpu& g, const Mesh& m, const Document& doc, Id def)
         c.a = mm->opacity;
         return c;
     };
+    auto put = [](std::vector<float>& d, const Vec3& p, const Vec3& n, const Vec2& uf, const Vec2& ub, const Color& cf, const Color& cb,
+                  float layer, float part, float seed, float height) {
+        const float vals[kFaceStride] = {(float)p.x, (float)p.y, (float)p.z, (float)n.x, (float)n.y, (float)n.z,
+                                         (float)uf.x, (float)uf.y, (float)ub.x, (float)ub.y,
+                                         cf.r, cf.g, cf.b, cf.a, cb.r, cb.g, cb.b, cb.a, layer, part, seed, height};
+        d.insert(d.end(), vals, vals + kFaceStride);
+    };
+    // Layers are composited over each other in material id order, so a vertex's normalised weights turn into
+    // "over" opacities.
+    auto alphaAt = [](const PaintList& P, Id L) {
+        double rest = 1;
+        for (const auto& [mat, w] : P) rest -= w;
+        double cum = std::max(rest, 0.0);
+        for (Id mat = -1;;) {
+            Id next = std::numeric_limits<Id>::max();   // next material id above `mat` present at this vertex
+            float wn = 0;
+            for (const auto& [pm, w] : P)
+                if (pm > mat && pm < next) next = pm, wn = w;
+            if (next == std::numeric_limits<Id>::max()) return 0.0f;
+            cum += wn;
+            if (next == L) return cum > 1e-9 ? (float)(wn / cum) : 0.0f;
+            mat = next;
+        }
+    };
 
+    struct Corner {
+        Vec3 p, rest, n;   // drawn here; its texture taken at rest (on the face, before its relief moved it)
+        const PaintList* paint;
+        Id vid;            // (kNone: made by the relief)
+        float height;
+    };
+    std::vector<Corner> cs;
     for (Id f = 0; f < (Id)m.faces.size(); ++f) {
         const Face& F = m.faces[f];
-        if (!F.alive || F.hidden) continue;
-        Vec3 u, v;
-        planeBasis(F.normal, u, v);
-        std::vector<std::vector<Vec2>> loops;
-        std::vector<Id> flat;
-        auto add = [&](const std::vector<Id>& L) {
-            std::vector<Vec2> l;
-            for (Id id : L) {
-                l.emplace_back(m.pos(id).dot(u), m.pos(id).dot(v));
-                flat.push_back(id);
-            }
-            loops.push_back(std::move(l));
-        };
-        add(F.outer);
-        for (const auto& h : F.holes) add(h);
-        auto tris = triangulatePolygon(loops);
-        if (tris.empty()) continue;
-        // Triangles wind around the front side, which back face culling relies on.
-        for (auto& t : tris) {
-            const Vec3 n3 = (m.pos(flat[t[1]]) - m.pos(flat[t[0]])).cross(m.pos(flat[t[2]]) - m.pos(flat[t[0]]));
-            if (n3.dot(F.normal) < 0) std::swap(t[1], t[2]);
-        }
+        if (!F.alive || F.hidden || faceTriIds[f].empty()) continue;
 
         const Material* mf = heat ? nullptr : doc.material(F.front.material);
         const Material* mb = heat ? nullptr : doc.material(F.back.material);
@@ -1240,55 +1382,43 @@ void Renderer::buildMesh(MeshGpu& g, const Mesh& m, const Document& doc, Id def)
         en.b.advFront = advF;
         en.b.advBack = advB;
         en.b.transparent = transparent;
+        en.b.cutout = (mf && mf->cutout) || (mb && mb->cutout);
 
-        auto& ft = g.faceTris[f];
-        for (const auto& t : tris) {
-            for (int k : t) {
-                Id vid = flat[k];
-                const Vec3& p = m.pos(vid);
-                Vec3 n = F.normal;
-                auto it = smoothN.find(key(vid, f));
-                if (it != smoothN.end()) n = it->second;
-                Vec2 uf = faceTexCoord(F, true, p, mf), ub = faceTexCoord(F, false, p, mb);
-                if (heat && defHeat < 0) {   // (each vertex its own weight)
-                    auto hw = heatOf.find(vid);
-                    cf = cb = heatColor(hw != heatOf.end() ? hw->second : 0.0f);
+        cs.clear();
+        if (auto rit = surf.faceTris.find(f); rit != surf.faceTris.end()) {
+            for (const auto& t : rit->second)
+                for (uint32_t k : t) {
+                    const SurfaceVertex& sv = surf.verts[k];
+                    cs.push_back({sv.p, sv.rest, sv.n, &surf.paint[k], kNone, sv.height});
                 }
-                float vals[kFaceStride] = {(float)p.x, (float)p.y, (float)p.z, (float)n.x, (float)n.y, (float)n.z,
-                                           (float)uf.x, (float)uf.y, (float)ub.x, (float)ub.y,
-                                           cf.r, cf.g, cf.b, cf.a, cb.r, cb.g, cb.b, cb.a};
-                en.data.insert(en.data.end(), vals, vals + kFaceStride);
-                ft.push_back((float)p.x);
-                ft.push_back((float)p.y);
-                ft.push_back((float)p.z);
+        } else {
+            for (const auto& t : faceTriIds[f])
+                for (Id vid : t) {
+                    Vec3 n = F.normal;
+                    if (auto it = smoothN.find(key(vid, f)); it != smoothN.end()) n = it->second;
+                    cs.push_back({m.pos(vid), m.pos(vid), n, &paintOf[vid], vid, 0.5f});
+                }
+        }
+        auto& ft = g.faceTris[f];
+        for (const Corner& c : cs) {
+            const Vec2 uf = faceTexCoord(F, true, c.rest, mf), ub = faceTexCoord(F, false, c.rest, mb);
+            if (heat && defHeat < 0) {   // (each vertex its own weight)
+                auto hw = heatOf.find(c.vid);
+                cf = cb = heatColor(hw != heatOf.end() ? hw->second : 0.0f);
             }
+            put(en.data, c.p, c.n, uf, ub, cf, cb, 0, 0, 0, c.height);
+            ft.push_back((float)c.p.x);
+            ft.push_back((float)c.p.y);
+            ft.push_back((float)c.p.z);
         }
 
         // Painted textures: one blended layer per material over this face.
         std::vector<Id> layers;
-        for (Id vid : flat)
-            for (const PaintWeight& w : m.vertices[vid].paint)
-                if (std::find(layers.begin(), layers.end(), w.material) == layers.end()) layers.push_back(w.material);
+        for (const Corner& c : cs)
+            for (const auto& [pm, w] : *c.paint)
+                if (std::find(layers.begin(), layers.end(), pm) == layers.end() && !(doc.material(pm) && doc.material(pm)->surfaceOnly))
+                    layers.push_back(pm);   // (a surface-only material: what its surface makes, never a colour over the face)
         for (Id L : layers) {
-            // Layers are composited over each other in material id order, so a
-            // vertex's normalised weights turn into "over" opacities.
-            auto alphaAt = [&](Id vid) {
-                const auto& P = m.vertices[vid].paint;
-                double rest = 1;
-                for (const PaintWeight& w : P) rest -= w.weight;
-                double cum = std::max(rest, 0.0);
-                for (Id mat = -1; ; ) {
-                    // next material id above `mat` present at this vertex
-                    Id next = std::numeric_limits<Id>::max();
-                    float wn = 0;
-                    for (const PaintWeight& w : P)
-                        if (w.material > mat && w.material < next) { next = w.material; wn = w.weight; }
-                    if (next == std::numeric_limits<Id>::max()) return 0.0f;
-                    cum += wn;
-                    if (next == L) return cum > 1e-9 ? (float)(wn / cum) : 0.0f;
-                    mat = next;
-                }
-            };
             const Material* ml = doc.material(L);
             const bool tex = ml && ml->hasTexture();
             Color c = colorOf(L, true);
@@ -1298,24 +1428,41 @@ void Renderer::buildMesh(MeshGpu& g, const Mesh& m, const Document& doc, Id def)
             pe.b.texFront = pe.b.texBack = tex;
             pe.b.advFront = pe.b.advBack = adv;
             pe.b.paint = true;
-            for (const auto& t : tris) {
+            for (size_t t = 0; t + 2 < cs.size(); t += 3) {
                 float a[3];
-                for (int i = 0; i < 3; ++i) a[i] = alphaAt(flat[t[i]]);
+                for (int i = 0; i < 3; ++i) a[i] = alphaAt(*cs[t + i].paint, L);
                 if (a[0] <= 0 && a[1] <= 0 && a[2] <= 0) continue;
                 for (int i = 0; i < 3; ++i) {
-                    Id vid = flat[t[i]];
-                    const Vec3& p = m.pos(vid);
-                    Vec3 n = F.normal;
-                    auto it = smoothN.find(key(vid, f));
-                    if (it != smoothN.end()) n = it->second;
-                    Vec2 uf = projectedTexCoord(F, true, p, ml), ub = projectedTexCoord(F, false, p, ml);
-                    float ca = c.a * a[i];
-                    float vals[kFaceStride] = {(float)p.x, (float)p.y, (float)p.z, (float)n.x, (float)n.y, (float)n.z,
-                                               (float)uf.x, (float)uf.y, (float)ub.x, (float)ub.y,
-                                               c.r, c.g, c.b, ca, c.r, c.g, c.b, ca};
-                    pe.data.insert(pe.data.end(), vals, vals + kFaceStride);
+                    const Corner& k = cs[t + i];
+                    const Vec2 uf = projectedTexCoord(F, true, k.rest, ml), ub = projectedTexCoord(F, false, k.rest, ml);
+                    Color ca = c;
+                    ca.a = c.a * a[i];
+                    put(pe.data, k.p, k.n, uf, ub, ca, ca, 0, 0, 0, k.height);
                 }
             }
+        }
+    }
+
+    // the surfaces' layers (alpha tested, over the ground) and things (solid)
+    for (const SurfacePiece& pc : surf.pieces) {
+        const Face& F = m.faces[pc.face];
+        const Material* mat = doc.material(pc.material);
+        const Color c = colorOf(pc.material, true);
+        const bool layer = pc.kind == SurfacePiece::Layers;
+        Entry& e = (layer ? shellGroups : pc.cards ? cardGroups : thingGroups)[pc.material];
+        e.b.matFront = e.b.matBack = pc.material;
+        e.b.texFront = e.b.texBack = mat && mat->hasTexture();
+        e.b.advFront = e.b.advBack = mat && mat->advanced();
+        e.b.shell = layer || pc.cards;
+        e.b.oneSided = true;
+        e.b.bothSides = pc.cards;
+        const Color tint(pc.tint.r, pc.tint.g, pc.tint.b);
+        for (const SurfaceVertex& v : pc.tris) {
+            const Vec2 uv = pc.painted ? projectedTexCoord(F, pc.front, v.rest, mat) : faceTexCoord(F, pc.front, v.rest, mat);
+            Color ca = c;
+            ca.a = c.a * v.cover;
+            Color shown = layer ? ca : Color(c.r * tint.r, c.g * tint.g, c.b * tint.b, c.a);
+            put(e.data, v.p, v.n, uv, uv, shown, layer ? ca : tint, v.layer, v.part, v.seed, v.height);
         }
     }
 
@@ -1327,9 +1474,15 @@ void Renderer::buildMesh(MeshGpu& g, const Mesh& m, const Document& doc, Id def)
         all.insert(all.end(), en.data.begin(), en.data.end());
         g.batches.push_back(en.b);
     };
-    // Opaque first, then painted layers over them, transparent last.
+    // Opaque first (with the things on the surfaces), the surfaces' layers, painted layers over them, transparent last.
     for (auto& [k, en] : groups)
         if (!en.b.transparent) pushBatch(en);
+    for (auto& [mat, en] : thingGroups)
+        if (!en.data.empty()) pushBatch(en);
+    for (auto& [mat, en] : cardGroups)
+        if (!en.data.empty()) pushBatch(en);
+    for (auto& [mat, en] : shellGroups)
+        if (!en.data.empty()) pushBatch(en);
     for (auto& [mat, en] : paintGroups)
         if (!en.data.empty()) pushBatch(en);
     for (auto& [k, en] : groups)
@@ -1445,8 +1598,9 @@ void Renderer::drawMeshFaces(const MeshGpu& g, const Document& doc, const Camera
     glBindVertexArray(g.vao);
     const bool xray = st.xray;
     for (const Batch& b : g.batches) {
-        // Paint layers only show in the shaded styles.
+        // Paint layers only show in the shaded styles, the surfaces' layers only with textures.
         if (b.paint && (mode == 2 || mode == 3)) continue;
+        if (b.shell && mode != 1) continue;
         bool transparent = b.transparent || b.paint || xray || fade > 0;
         if (transparent) {
             glEnable(GL_BLEND);
@@ -1459,8 +1613,9 @@ void Renderer::drawMeshFaces(const MeshGpu& g, const Document& doc, const Camera
         if (advF || advB) {
             // Each side on its own: the PBR renderer works one material at a time.
             for (const bool front : {false, true}) { // far side first, for what is see-through
-                if (!front && cull) continue;
-                glEnable(GL_CULL_FACE);
+                if (!front && (cull || b.oneSided)) continue;
+                if (b.bothSides) glDisable(GL_CULL_FACE);
+                else glEnable(GL_CULL_FACE);
                 glCullFace(front ? GL_BACK : GL_FRONT);
                 if (const Material* adv = front ? advF : advB) {
                     drawSurfaceSide(b, *adv, front ? b.matFront : b.matBack, cam, st, model, fade, alpha);
@@ -1554,6 +1709,24 @@ void Renderer::drawSurfaceSide(const Batch& b, const Material& mat, Id matId, co
         has[i] = mat.maps[i].tex.valid() ? 1 : 0;
         strength[i] = mat.maps[i].strength;
     }
+    // its surface: relief made of the Height map (no parallax on top of it), the built-in grass, the variation
+    const SurfaceSpec& sp = mat.surface;
+    if (sp.hasRelief() && sp.pattern == SurfaceSpec::HeightMap) strength[MapHeight] = 0;
+    {
+        double tw = 1, th = 1;
+        mat.tileSize(tw, th);
+        const double tile = std::max(1e-6, (tw + th) * 0.5);
+        p->setUniformValue(uloc(p, "uVary"), QVector4D(sp.vary ? 1.0f : 0.0f, float(sp.varySeed % 9973u) * 0.6180339f + 0.37f, (float)sp.varyTint,
+                                                       (float)(sp.varyScale / tile)));
+        p->setUniformValue(uloc(p, "uLayerDensity"), (float)std::max(1.0, std::round(sp.layerDensity * tile)));   // (whole strands a tile: it tiles)
+        p->setUniformValue(uloc(p, "uRelief"), sp.hasRelief());
+        p->setUniformValue(uloc(p, "uCutout"), mat.cutout);
+        p->setUniformValue(uloc(p, "uFoliage"), mat.foliage);
+        p->setUniformValue(uloc(p, "uBakeOut"), bakeOut_);
+        p->setUniformValue(uloc(p, "uBakeBlend"), bakeBlend_);
+        p->setUniformValue(uloc(p, "uBake"), bakeOut_ > 0);
+        p->setUniformValue(uloc(p, "uBakeFront"), bakeFront_);
+    }
     p->setUniformValueArray(uloc(p, "uHas"), has, MapSlotCount);
     p->setUniformValueArray(uloc(p, "uStrength"), strength, MapSlotCount, 1);
     // Texture units: 2 is the shadow map, the maps follow it.
@@ -1589,6 +1762,104 @@ void Renderer::drawSurfaceSide(const Batch& b, const Material& mat, Id matId, co
         glBindTexture(GL_TEXTURE_2D, 0);
     }
     glActiveTexture(GL_TEXTURE0);
+}
+
+bool Renderer::bakePage(const Document& doc, int size, const std::vector<BakeBatch>& batches, std::array<std::vector<uint8_t>, 5>& out,
+                        int passes) {
+    if (!initialized_ || size <= 0) return false;
+    syncTextures(doc);
+    GLint prevFbo = 0, prevVp[4];
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &prevFbo);
+    glGetIntegerv(GL_VIEWPORT, prevVp);
+    GLuint fbo = 0, tex = 0, vao = 0, vbo = 0;
+    glGenTextures(1, &tex);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, size, size, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glGenFramebuffers(1, &fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+    const bool complete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    if (complete) {
+        // every batch in one buffer
+        std::vector<float> all;
+        std::vector<std::pair<int, int>> range;
+        for (const BakeBatch& b : batches) {
+            range.push_back({(int)(all.size() / kBakeStride), (int)(b.verts.size() / kBakeStride)});
+            all.insert(all.end(), b.verts.begin(), b.verts.end());
+        }
+        glGenVertexArrays(1, &vao);
+        glGenBuffers(1, &vbo);
+        glBindVertexArray(vao);
+        glBindBuffer(GL_ARRAY_BUFFER, vbo);
+        glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(all.size() * sizeof(float)), all.empty() ? nullptr : all.data(), GL_STATIC_DRAW);
+        const int stride = kBakeStride * sizeof(float);
+        const int sizes[8] = {3, 3, 2, 2, 4, 4, 4, 2};
+        int at = 0;
+        for (int i = 0; i < 8; ++i) {
+            glEnableVertexAttribArray(i);
+            glVertexAttribPointer(i, sizes[i], GL_FLOAT, GL_FALSE, stride, (void*)(intptr_t)(at * sizeof(float)));
+            at += sizes[i];
+        }
+        glViewport(0, 0, size, size);
+        glDisable(GL_DEPTH_TEST);
+        glDisable(GL_CULL_FACE);
+        glDisable(GL_POLYGON_OFFSET_FILL);
+        const bool shadowsWere = shadowsOn_;
+        shadowsOn_ = false;
+        Camera cam;
+        const RenderStyle& st = doc.style;
+        std::vector<uint8_t> rows(size_t(size) * size * 4);
+        for (int pass = 1; pass <= passes; ++pass) {
+            glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+            glClearColor(0, 0, 0, 0);
+            glClear(GL_COLOR_BUFFER_BIT);
+            bakeOut_ = pass;
+            for (size_t i = 0; i < batches.size(); ++i) {
+                const BakeBatch& bb = batches[i];
+                if (range[i].second <= 0) continue;
+                if (bb.blend) {
+                    glEnable(GL_BLEND);
+                    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+                } else {
+                    glDisable(GL_BLEND);
+                }
+                bakeFront_ = bb.front;
+                bakeBlend_ = bb.blend;
+                const Material* mat = bb.material >= 0 ? doc.material(bb.material) : nullptr;
+                Batch b;
+                b.first = range[i].first;
+                b.count = range[i].second;
+                glBindVertexArray(vao);
+                drawSurfaceSide(b, mat ? *mat : bb.fallback, mat ? bb.material : kNone, cam, st, Mat4(), 0, 1);
+            }
+            glDisable(GL_BLEND);
+            bakeBlend_ = false;
+            glFinish();
+            glPixelStorei(GL_PACK_ALIGNMENT, 4);
+            glReadPixels(0, 0, size, size, GL_RGBA, GL_UNSIGNED_BYTE, rows.data());
+            std::vector<uint8_t>& o = out[pass - 1];
+            o.resize(rows.size());
+            const size_t line = size_t(size) * 4;
+            for (int y = 0; y < size; ++y)   // (GL's rows from the bottom; a picture's from the top)
+                std::memcpy(o.data() + size_t(size - 1 - y) * line, rows.data() + size_t(y) * line, line);
+        }
+        bakeOut_ = 0;
+        bakeFront_ = true;
+        shadowsOn_ = shadowsWere;
+        glBindVertexArray(0);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        glDeleteBuffers(1, &vbo);
+        glDeleteVertexArrays(1, &vao);
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)prevFbo);
+    glViewport(prevVp[0], prevVp[1], prevVp[2], prevVp[3]);
+    glDeleteFramebuffers(1, &fbo);
+    glDeleteTextures(1, &tex);
+    glEnable(GL_DEPTH_TEST);
+    return complete;
 }
 
 void Renderer::updateLights(const ModelState& ms) {
@@ -1816,7 +2087,7 @@ bool Renderer::renderSceneDepth(const std::vector<std::pair<const MeshGpu*, Mat4
             if (xf.det3() < 0) glFrontFace(GL_CW);
             glBindVertexArray(g->vao);
             for (const Batch& b : g->batches)
-                if (!b.transparent && !b.paint) glDrawArrays(GL_TRIANGLES, b.first, b.count);
+                if (!b.transparent && !b.paint && !b.shell && !b.cutout) glDrawArrays(GL_TRIANGLES, b.first, b.count);
             glFrontFace(GL_CCW);
         }
         glDisable(GL_CULL_FACE);
@@ -1902,7 +2173,7 @@ void Renderer::drawShadowCasters(unsigned fbo, int size, const Mat4& vp, const s
         setMat(depthProg_.get(), "uMVP", vp * xf);
         glBindVertexArray(g->vao);
         for (const Batch& b : g->batches)
-            if (!b.transparent && !b.paint) glDrawArrays(GL_TRIANGLES, b.first, b.count);
+            if (!b.transparent && !b.paint && !b.shell && !b.cutout) glDrawArrays(GL_TRIANGLES, b.first, b.count);
     }
     glBindVertexArray(0);
     glDisable(GL_POLYGON_OFFSET_FILL);

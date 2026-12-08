@@ -4,13 +4,17 @@
 #include "Browsers.h"
 #include "Icons.h"
 #include "MaterialEditor.h"
+#include "SurfaceEditor.h"
+#include "SurfacePlanting.h"
 #include "TerrainTools.h"
+#include "io/SurfaceLibrary.h"
 #include "Viewport.h"
 #include "core/Components.h"
 #include "core/Solids.h"
 #include "io/ArchMaterials.h"
 #include "io/ImageUtil.h"
 
+#include <QApplication>
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QColorDialog>
@@ -904,7 +908,8 @@ TerrainPanel::TerrainPanel(Document* doc, Viewport* vp, const std::vector<QActio
     hl->addWidget(hardness_, 1);
     hl->addWidget(hardnessValue_);
     fl->addRow(QStringLiteral("Radius:"), radius_);
-    fl->addRow(QStringLiteral("Force:"), force_);
+    forceLabel_ = new QLabel(QStringLiteral("Force:"), this);
+    fl->addRow(forceLabel_, force_);
     density_ = new QDoubleSpinBox(this);
     density_->setRange(0, 1000);
     density_->setDecimals(1);
@@ -917,6 +922,58 @@ TerrainPanel::TerrainPanel(Document* doc, Viewport* vp, const std::vector<QActio
     fl->addRow(QStringLiteral("Max density:"), density_);
     lay->addLayout(fl);
 
+    // the Surface Painter: which surface, how dense, how big
+    surfaceBox_ = new QWidget(this);
+    auto* sl = new QFormLayout(surfaceBox_);
+    sl->setContentsMargins(0, 4, 0, 0);
+    surface_ = new QComboBox(surfaceBox_);
+    surface_->setToolTip(QStringLiteral("What is painted: the model's surfaces, then the library's (added to the model when painted)"));
+    auto* surfRow = new QHBoxLayout();
+    surfRow->addWidget(surface_, 1);
+    auto* editBtn = new QPushButton(QStringLiteral("Edit…"), surfaceBox_);
+    editBtn->setToolTip(QStringLiteral("What this surface strews and plants, how dense, how big"));
+    auto* newBtn = new QPushButton(QStringLiteral("New…"), surfaceBox_);
+    newBtn->setToolTip(QStringLiteral("A new surface, starting as a copy of this one"));
+    surfRow->addWidget(editBtn);
+    surfRow->addWidget(newBtn);
+    sl->addRow(QStringLiteral("Surface:"), surfRow);
+    surfDensity_ = new QSlider(Qt::Horizontal, surfaceBox_);
+    surfDensity_->setRange(0, 100);
+    surfDensity_->setToolTip(QStringLiteral("How much of the surface is painted: 100% as dense as it is made, less is sparser (Shift+wheel)"));
+    surfDensityValue_ = new QLabel(surfaceBox_);
+    surfDensityValue_->setMinimumWidth(36);
+    auto* dl = new QHBoxLayout();
+    dl->addWidget(surfDensity_, 1);
+    dl->addWidget(surfDensityValue_);
+    sl->addRow(QStringLiteral("Density:"), dl);
+    surfScale_ = new QDoubleSpinBox(surfaceBox_);
+    surfScale_->setRange(0.1, 10);
+    surfScale_->setDecimals(2);
+    surfScale_->setSingleStep(0.1);
+    surfScale_->setSuffix(QStringLiteral(" ×"));
+    surfScale_->setToolTip(QStringLiteral("How big what it grows is, times its own size (tall grass here, short there)"));
+    sl->addRow(QStringLiteral("Size:"), surfScale_);
+    lay->addWidget(surfaceBox_);
+    connect(surface_, &QComboBox::activated, this, [this] { apply(); });
+    connect(surfDensity_, &QSlider::valueChanged, this, [this] { apply(); });
+    connect(surfScale_, &QDoubleSpinBox::valueChanged, this, [this] { apply(); });
+    connect(editBtn, &QPushButton::clicked, this, [this] { editSurfaceChosen(false); });
+    connect(newBtn, &QPushButton::clicked, this, [this] { editSurfaceChosen(true); });
+
+    // the Water brush: how deep
+    waterBox_ = new QWidget(this);
+    auto* wl = new QFormLayout(waterBox_);
+    wl->setContentsMargins(0, 4, 0, 0);
+    waterDepth_ = new QDoubleSpinBox(waterBox_);
+    waterDepth_->setRange(0.1, 50);
+    waterDepth_->setDecimals(2);
+    waterDepth_->setSuffix(QStringLiteral(" m"));
+    waterDepth_->setToolTip(QStringLiteral("How deep its floor is under the bank where the stroke starts"));
+    wl->addRow(QStringLiteral("Depth:"), waterDepth_);
+    lay->addWidget(waterBox_);
+    connect(waterDepth_, &QDoubleSpinBox::valueChanged, this, [this] { apply(); });
+    setTool(ToolId::Mountain);
+
     connect(radius_, &QLineEdit::editingFinished, this, [this] { apply(); });
     connect(force_, &QDoubleSpinBox::valueChanged, this, [this] { apply(); });
     connect(hardness_, &QSlider::valueChanged, this, [this] { apply(); });
@@ -925,9 +982,93 @@ TerrainPanel::TerrainPanel(Document* doc, Viewport* vp, const std::vector<QActio
     refresh();
 }
 
+void TerrainPanel::setTool(ToolId id) {
+    tool_ = id;
+    const bool painting = id == ToolId::TextureBrush || id == ToolId::SurfacePainter;
+    forceLabel_->setVisible(!painting);
+    force_->setVisible(!painting);
+    surfaceBox_->setVisible(id == ToolId::SurfacePainter);
+    waterBox_->setVisible(id == ToolId::WaterBrush);
+    refresh();
+}
+
+void TerrainPanel::fillSurfaces() {
+    const QString want = TerrainSettings::instance().surface();
+    QSignalBlocker block(surface_);
+    surface_->clear();
+    QStringList seen;
+    for (const Material& m : doc_->state.materials)
+        if (m.surfaceOnly && !seen.contains(QString::fromStdString(m.name))) {
+            seen << QString::fromStdString(m.name);
+            surface_->addItem(QString::fromStdString(m.name), QString::fromStdString(m.name));
+        }
+    if (surface_->count()) surface_->insertSeparator(surface_->count());
+    for (int i = 0; i < surfaceLibraryCount(); ++i) {
+        const QString n = QString::fromStdString(surfaceLibraryName(i));
+        if (seen.contains(n)) continue;
+        surface_->addItem(n + QStringLiteral("  (library)"), n);
+        surface_->setItemData(surface_->count() - 1, QString::fromStdString(surfaceLibraryDescription(i)), Qt::ToolTipRole);
+    }
+    const int at = surface_->findData(want);
+    surface_->setCurrentIndex(at >= 0 ? at : 0);
+    surfacesRevision_ = doc_->materialsRevision;
+}
+
+void TerrainPanel::editSurfaceChosen(bool asNew) {
+    const std::string name = surface_->currentData().toString().toStdString();
+    Material m;
+    Id id = kNone;
+    for (Id i = 0; i < (Id)doc_->state.materials.size(); ++i)
+        if (doc_->state.materials[i].surfaceOnly && doc_->state.materials[i].name == name) id = i, m = doc_->state.materials[i];
+    if (id == kNone && !surfaceLibraryMaterial(name, m)) {
+        m = Material();
+        m.surfaceOnly = true;
+        m.name = "Surface";
+    }
+    if (asNew) {
+        id = kNone;
+        std::string base = m.name + " 2";
+        for (int n = 2;; ++n) {
+            base = m.name + " " + std::to_string(n);
+            bool taken = false;
+            for (const Material& o : doc_->state.materials) taken = taken || o.name == base;
+            if (!taken) break;
+        }
+        m.name = base;
+    }
+    const SurfaceSpec before = m.surface;
+    if (!editSurface(this, m)) return;
+    doc_->beginOp(asNew ? "New Surface" : "Edit Surface");
+    if (id == kNone) {
+        doc_->state.materials.push_back(m);
+        id = (Id)doc_->state.materials.size() - 1;
+    } else {
+        doc_->state.materials[id] = m;
+    }
+    doc_->materialsRevision++;
+    doc_->state.activeMesh().touch();   // (what it grows: made again)
+    if (!(before.props == m.surface.props) && !asNew) {   // (its trees and rocks: planted again wherever it is painted)
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        const PlantResult r = plantSurface(*doc_, id, doc_->state.activeMesh());
+        QApplication::restoreOverrideCursor();
+        if (!r.ok) emit vp_->statusText(r.error);
+    }
+    doc_->commitOp();
+    TerrainSettings& ts = TerrainSettings::instance();
+    ts.setSurface(QString::fromStdString(m.name), ts.surfaceDensity(), ts.surfaceScale());
+    fillSurfaces();
+    vp_->update();
+}
+
 void TerrainPanel::refresh() {
     updating_ = true;
     const TerrainBrush& b = TerrainSettings::instance().brush();
+    const TerrainSettings& ts = TerrainSettings::instance();
+    if (surfacesRevision_ != doc_->materialsRevision || surface_->findData(ts.surface()) != surface_->currentIndex()) fillSurfaces();
+    surfDensity_->setValue((int)std::lround(ts.surfaceDensity() * 100));
+    surfDensityValue_->setText(QStringLiteral("%1%").arg(surfDensity_->value()));
+    surfScale_->setValue(ts.surfaceScale());
+    waterDepth_->setValue(ts.waterDepth());
     if (!radius_->hasFocus()) radius_->setText(QString::fromStdString(doc_->units.format(b.radius)));
     force_->setValue(b.force * 100);
     hardness_->setValue((int)std::lround(b.hardness * 100));
@@ -945,6 +1086,9 @@ void TerrainPanel::apply() {
     b.hardness = hardness_->value() / 100.0;
     b.density = density_->value();
     TerrainSettings::instance().setBrush(b);
+    if (tool_ == ToolId::SurfacePainter && surface_->currentIndex() >= 0)
+        TerrainSettings::instance().setSurface(surface_->currentData().toString(), surfDensity_->value() / 100.0, surfScale_->value());
+    if (tool_ == ToolId::WaterBrush) TerrainSettings::instance().setWaterDepth(waterDepth_->value());
     vp_->refreshToolStatus();
     vp_->update();
 }
@@ -1041,6 +1185,12 @@ void InstructorPanel::showTool(ToolId id) {
         "Shift: vertical axis only &nbsp; Ctrl+wheel: radius &nbsp; Alt+wheel: hardness &nbsp; Type a value to set the radius &nbsp; Settings: Window &gt; Terraform &nbsp; Esc: cancel the stroke"}; break;
     case ToolId::Pit: i = {"Pit", "Sinks the surface under the brush: the opposite of Mountain.",
         "Press and hold on a face; drag to dig a trench.", "Shift: vertical axis only &nbsp; Ctrl+wheel: radius &nbsp; Alt+wheel: hardness &nbsp; Type a value to set the radius &nbsp; Esc: cancel the stroke"}; break;
+    case ToolId::SurfacePainter: i = {"Surface Painter", "Paints a surface over the ground: what grows on it or lies on it, as dense and as big as you paint it. Grass, tall grass, reeds, moss, pebbles and stones are made live; trees, bushes, boulders and crystals are planted as components (each turned and sized at random) when you let go.",
+        "Pick a surface in the Properties panel (Edit… to change what it strews and plants, or make a new one), set Density and Size, then press and drag over the ground. Paint again over a patch with another density or size to change it.",
+        "Ctrl+drag: erase &nbsp; Ctrl+wheel: radius &nbsp; Alt+wheel: hardness &nbsp; Shift+wheel: density"}; break;
+    case ToolId::WaterBrush: i = {"Water", "Digs a pond or a pool and fills it with water: a body of water players walk into and swim in, in Spatia (Jump held: swim up).",
+        "Press and hold where the bank should be, drag to make it bigger. Its floor is Depth under where you started, its water a little under the bank. A hard brush digs a pool with steep sides, a soft one a pond.",
+        "Ctrl+wheel: radius &nbsp; Alt+wheel: hardness"}; break;
     case ToolId::TextureBrush: i = {"Texture Brush", "Paints the material chosen in the Materials panel over any surface, on top of the textures already there, so materials blend into each other with a soft edge.",
         "Choose a material (colour or texture) in Materials, then press and hold on a surface and drag. Paint more of another material to mix it in; choose the Default material to erase painted textures. Faces under the brush are subdivided into a fine smooth mesh to carry the paint.",
         "Ctrl+wheel: radius &nbsp; Alt+wheel: hardness &nbsp; Type a value to set the radius &nbsp; Esc: cancel the stroke"}; break;

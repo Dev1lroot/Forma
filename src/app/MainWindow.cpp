@@ -60,6 +60,11 @@
 #include <QDockWidget>
 #include "DockTitle.h"
 #include "BakeDialog.h"
+#include "render/MaterialBake.h"
+#include "BakeMaterialsDialog.h"
+#include "core/Bake.h"
+#include <QInputDialog>
+#include <QProgressDialog>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -270,6 +275,8 @@ void MainWindow::buildActions() {
     toolAction(ToolId::Pit, QStringLiteral("Pit"), QString());
     toolAction(ToolId::Flatten, QStringLiteral("Flatten"), QString());
     toolAction(ToolId::TextureBrush, QStringLiteral("Texture Brush"), QString());
+    toolAction(ToolId::SurfacePainter, QStringLiteral("Surface Painter"), QString());
+    toolAction(ToolId::WaterBrush, QStringLiteral("Water"), QString());
     toolAction(ToolId::SolidUnion, QStringLiteral("Union"), QString());
     toolAction(ToolId::SolidIntersect, QStringLiteral("Intersect"), QString());
     toolAction(ToolId::SolidSubtract, QStringLiteral("Subtract"), QString());
@@ -713,6 +720,32 @@ void MainWindow::buildMenus() {
     for (const char* k : {"part_screw", "part_nut", "part_washer"}) engineering->addAction(acts_[k]);
     QMenu* mechanical = draw->addMenu(Icons::get("fx_gear"), QStringLiteral("&Mechanical"));
     for (const char* k : {"part_gear", "part_rack", "part_bevel"}) mechanical->addAction(acts_[k]);
+    // Generators from plugins (plugin/GeneratorPlugin.h), each in the submenu it names (Draw > Nature > ...)
+    {
+        std::map<QString, QMenu*> subs;
+        auto menuAt = [&](const QString& path) {
+            QMenu* m = draw;
+            QString sofar;
+            for (const QString& part : path.split('/', Qt::SkipEmptyParts)) {
+                sofar += '/' + part;
+                QMenu*& sub = subs[sofar];
+                if (!sub) {
+                    sub = m->addMenu(QStringLiteral("&") + part);
+                    sub->setObjectName(QStringLiteral("DrawMenu_") + QString(sofar).remove('/'));
+                    if (part == QLatin1String("Nature")) sub->setIcon(Icons::get("mountain"));
+                }
+                m = sub;
+            }
+            return m;
+        };
+        for (const LoadedPlugin& p : Plugins::all()) {
+            GeneratorPlugin* g = p.generator;
+            if (!g) continue;
+            QAction* a = menuAt(g->menuPath())->addAction(g->commandName() + QStringLiteral("…"), this, [this, g] { runGeneratorPlugin(g); });
+            a->setObjectName(QStringLiteral("generator_") + QFileInfo(p.file).completeBaseName());
+            a->setStatusTip(g->description());
+        }
+    }
 
     QMenu* tools = menuBar()->addMenu(QStringLiteral("&Tools"));
     for (ToolId id : {ToolId::Select, ToolId::Eraser, ToolId::Paint}) tools->addAction(toolActions_[id]);
@@ -723,7 +756,8 @@ void MainWindow::buildMenus() {
     tools->addAction(toolActions_[ToolId::Tape]);
     tools->addSeparator();
     QMenu* terraform = tools->addMenu(Icons::get("mountain"), QStringLiteral("Terra&form"));
-    for (ToolId id : {ToolId::Mountain, ToolId::Pit, ToolId::Flatten, ToolId::TextureBrush}) terraform->addAction(toolActions_[id]);
+    for (ToolId id : {ToolId::Mountain, ToolId::Pit, ToolId::Flatten, ToolId::TextureBrush, ToolId::SurfacePainter, ToolId::WaterBrush})
+        terraform->addAction(toolActions_[id]);
     QMenu* solids = tools->addMenu(Icons::get("solid_union"), QStringLiteral("&Solid Tools"));
     for (ToolId id : kSolidTools) solids->addAction(toolActions_[id]);
     tools->addSeparator();
@@ -735,6 +769,71 @@ void MainWindow::buildMenus() {
             BakeDialog dlg(&doc_, this);
             connect(&dlg, &BakeDialog::baked, this, [this] { statusBar()->showMessage(QStringLiteral("Shadows baked: saved with the model")); });
             dlg.exec();
+        });
+    }
+    {   // materials worked out once: one set of pictures for every surface, relief, grass and strewn things as faces
+        QAction* bm = tools->addAction(Icons::get("texturebrush"), QStringLiteral("Bake &Materials..."));
+        bm->setObjectName(QStringLiteral("bakematerials"));
+        bm->setStatusTip(QStringLiteral("Turn every material, painted layer, relief, grass layer and strewn thing into plain geometry and pictures"));
+        connect(bm, &QAction::triggered, this, [this] {
+            if (doc_.state.editing != kNone) {
+                QMessageBox::information(this, QStringLiteral("Bake Materials"), QStringLiteral("Close the component being edited first."));
+                return;
+            }
+            // what it would make, counted first: each choice's cost is shown before anything is baked
+            MaterialBakeReport est;
+            std::string err;
+            {
+                QProgressDialog wait(QStringLiteral("Counting what the materials make..."), QString(), 0, 0, this);
+                wait.setWindowModality(Qt::WindowModal);
+                wait.setMinimumDuration(300);
+                QApplication::processEvents();
+                MaterialBakeSettings probe;
+                probe.estimateOnly = true;
+                if (!bakeMaterials(doc_.state, doc_.style, probe, &est, &err)) {
+                    QMessageBox::warning(this, QStringLiteral("Bake Materials"), QString::fromStdString(err));
+                    return;
+                }
+            }
+            BakeMaterialsDialog dlg(est.estimate, MaterialBakeSettings().texelsPerMeter, this);
+            if (dlg.exec() != QDialog::Accepted) return;
+            const MaterialBakeSettings settings = dlg.settings();
+            QProgressDialog prog(QStringLiteral("Baking materials..."), QStringLiteral("Stop"), 0, 100, this);
+            prog.setWindowModality(Qt::WindowModal);
+            prog.setMinimumDuration(0);
+            ModelState baked = doc_.state;
+            const std::shared_ptr<const BakeData> shadows = doc_.state.bake;
+            MaterialBakeReport rep;
+            const bool done = bakeMaterials(baked, doc_.style, settings, &rep, &err, [&](double f) {
+                prog.setValue(int(f * (shadows ? 60 : 100)));
+                QApplication::processEvents();
+                return !prog.wasCanceled();
+            });
+            if (done && shadows) {   // (it had baked shadows: baked again for the new faces, as they were baked)
+                prog.setLabelText(QStringLiteral("Baking shadows again..."));
+                BakeSettings bs;
+                bs.sun = shadows->sun, bs.texelsPerMeter = shadows->texelsPerMeter, bs.pageSize = shadows->pageSize;
+                auto sh = std::make_shared<BakeData>();
+                if (bakeShadows(baked, bs, *sh, [&](double f) {
+                        prog.setValue(60 + int(f * 40));
+                        QApplication::processEvents();
+                        return !prog.wasCanceled();
+                    }, &err))
+                    baked.bake = sh;
+            }
+            prog.close();
+            if (!done) {
+                if (err != "stopped") QMessageBox::warning(this, QStringLiteral("Bake Materials"), QString::fromStdString(err));
+                return;
+            }
+            doc_.beginOp("Bake Materials");
+            doc_.state = std::move(baked);
+            doc_.selection.clear();
+            ++doc_.materialsRevision;
+            doc_.commitOp();
+            onDocChanged();
+            qInfo("bake materials: %s", rep.text().c_str());
+            statusBar()->showMessage(QStringLiteral("Materials baked: %1").arg(QString::fromStdString(rep.text())));
         });
     }
     tools->addSeparator();
@@ -951,6 +1050,7 @@ void MainWindow::buildToolbars() {
         {-2, -2},
         {(int)ToolId::Mountain, (int)ToolId::Pit},
         {(int)ToolId::Flatten, (int)ToolId::TextureBrush},
+        {(int)ToolId::SurfacePainter, (int)ToolId::WaterBrush},
         {-2, -2},
         {(int)ToolId::Bone, (int)ToolId::WeightPaint},
         {-2, -2},
@@ -1013,7 +1113,7 @@ void MainWindow::buildTray() {
     instructor_ = new InstructorPanel(this);
     terrain_ = new TerrainPanel(&doc_, viewport_,
                                 {toolActions_[ToolId::Mountain], toolActions_[ToolId::Pit], toolActions_[ToolId::Flatten],
-                                 toolActions_[ToolId::TextureBrush]},
+                                 toolActions_[ToolId::TextureBrush], toolActions_[ToolId::SurfacePainter], toolActions_[ToolId::WaterBrush]},
                                 this);
     placement_ = new PlacementSettings(this);
     properties_ = new PropertiesPanel(&doc_, viewport_, entityInfo_, scene_, terrain_, placement_, this);
@@ -1613,6 +1713,24 @@ void MainWindow::exportPlugin(FormatPlugin* f) {
     }
     if (!msgs.isEmpty()) QMessageBox::information(this, f->formatName(), msgs.join('\n'));
     statusLabel_->setText(QStringLiteral("Exported %1").arg(path));
+}
+
+void MainWindow::runGeneratorPlugin(GeneratorPlugin* g) {
+    viewport_->cancelTool();
+    if (!g->configure(this)) return;
+    Generated made;
+    QString why;
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const bool ok = g->generate(made, &why);
+    QApplication::restoreOverrideCursor();
+    if (!ok || made.mesh.aliveFaceCount() == 0) {
+        QMessageBox::information(this, g->commandName(), why.isEmpty() ? QStringLiteral("It made nothing.") : why);
+        return;
+    }
+    const std::string name = made.name.empty() ? g->commandName().toStdString() : made.name;
+    startMeshPlacement(std::move(made.mesh), name, {}, nullptr, std::move(made.materials));
+    updateTitle();
+    onDocChanged();
 }
 
 void MainWindow::runToolPlugin(ToolPlugin* t) {
@@ -2643,10 +2761,27 @@ bool MainWindow::startPrimitivePlacement(const PrimitiveParams& params) {
     return startMeshPlacement(std::move(mesh), primitiveName(params.kind));
 }
 
-bool MainWindow::startMeshPlacement(Mesh mesh, const std::string& name, const std::string& extra, const Mat4* at) {
+bool MainWindow::startMeshPlacement(Mesh mesh, const std::string& name, const std::string& extra, const Mat4* at,
+                                    std::vector<Material> materials) {
     viewport_->cancelTool();
     viewport_->setTool(ToolId::Move);
     doc_.beginOp("Add " + name);
+    if (!materials.empty()) {   // (a generator's: the model's own where it has the same one, else added)
+        std::vector<Id> to(materials.size(), kNone);
+        for (size_t i = 0; i < materials.size(); ++i) {
+            for (size_t j = 0; j < doc_.state.materials.size() && to[i] == kNone; ++j)
+                if (doc_.state.materials[j].name == materials[i].name && sameMaterial(doc_.state.materials[j], materials[i])) to[i] = (Id)j;
+            if (to[i] == kNone) {
+                doc_.state.materials.push_back(std::move(materials[i]));
+                to[i] = (Id)doc_.state.materials.size() - 1;
+            }
+        }
+        auto remap = [&](Id& m) { m = m >= 0 && m < (Id)to.size() ? to[m] : kNone; };
+        for (Face& f : mesh.faces) remap(f.front.material), remap(f.back.material);
+        for (Vertex& v : mesh.vertices)
+            for (PaintWeight& w : v.paint) remap(w.material);
+        doc_.materialsRevision++;
+    }
     ComponentDef def;
     def.name = uniqueComponentName(doc_.state, name);
     def.uid = newComponentUid();

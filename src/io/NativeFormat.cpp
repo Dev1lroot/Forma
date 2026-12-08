@@ -228,6 +228,89 @@ MaterialGraph graphFromJson(const QJsonObject& o) {
     return g;
 }
 
+QJsonObject surfaceToJson(const SurfaceSpec& s) {
+    static const char* const patterns[] = {"map", "noise", "stones", "ripples"};
+    static const char* const shapes[] = {"rock", "pebble", "tuft", "grass"};
+    QJsonObject o;
+    if (s.relief > 0) {
+        o["relief"] = QJsonObject{{"amount", s.relief}, {"midlevel", s.midlevel}, {"detail", s.detail},
+                                  {"pattern", patterns[std::clamp(s.pattern, 0, 3)]}, {"scale", s.patternScale}, {"seed", (double)s.seed}};
+    }
+    if (s.layers > 0) o["layers"] = QJsonObject{{"count", s.layers}, {"height", s.layerHeight}, {"density", s.layerDensity}};
+    QJsonArray sc;
+    for (const SurfaceScatter& t : s.scatter)
+        sc.append(QJsonObject{{"shape", shapes[std::clamp(t.shape, 0, 3)]}, {"density", t.density}, {"size", QJsonArray{t.sizeMin, t.sizeMax}},
+                              {"sink", t.sink}, {"clump", t.clump}, {"clumpScale", t.clumpScale}, {"seed", (double)t.seed},
+                              {"tint", QJsonArray{t.tint.r, t.tint.g, t.tint.b}}});
+    if (!sc.isEmpty()) o["scatter"] = sc;
+    QJsonArray pr;
+    for (const SurfaceProp& p : s.props)
+        pr.append(QJsonObject{{"generator", QString::fromStdString(p.generator)}, {"kind", QString::fromStdString(p.kind)},
+                              {"density", p.density}, {"size", QJsonArray{p.sizeMin, p.sizeMax}}, {"variants", p.variants},
+                              {"seed", (double)p.seed}});
+    if (!pr.isEmpty()) o["props"] = pr;
+    if (s.vary || s.varyTint > 0)
+        o["variation"] = QJsonObject{{"tiles", s.vary}, {"seed", (double)s.varySeed}, {"tint", s.varyTint}, {"scale", s.varyScale}};
+    return o;
+}
+
+SurfaceSpec surfaceFromJson(const QJsonObject& o) {
+    SurfaceSpec s;
+    auto num = [](const QJsonValue& v, double def, double lo, double hi) { return std::clamp(v.toDouble(def), lo, hi); };
+    auto seed = [](const QJsonValue& v) { return (uint32_t)std::clamp(v.toDouble(1), 0.0, 4294967295.0); };
+    if (const QJsonObject r = o["relief"].toObject(); !r.isEmpty()) {
+        s.relief = num(r["amount"], 0, 0, 10);
+        s.midlevel = num(r["midlevel"], 0.5, 0, 1);
+        s.detail = num(r["detail"], 0.1, 0.01, 10);
+        const QString p = r["pattern"].toString();
+        s.pattern = p == "noise" ? SurfaceSpec::Noise : p == "stones" ? SurfaceSpec::Stones : p == "ripples" ? SurfaceSpec::Ripples : SurfaceSpec::HeightMap;
+        s.patternScale = num(r["scale"], 0.6, 0.005, 100);
+        s.seed = seed(r["seed"]);
+    }
+    if (const QJsonObject l = o["layers"].toObject(); !l.isEmpty()) {
+        s.layers = (int)num(l["count"], 0, 0, 64);
+        s.layerHeight = num(l["height"], 0.06, 0.001, 5);
+        s.layerDensity = num(l["density"], 90, 1, 1000);
+    }
+    for (const QJsonValue& v : o["scatter"].toArray()) {
+        if (s.scatter.size() >= 8) break;
+        const QJsonObject t = v.toObject();
+        SurfaceScatter c;
+        const QString shape = t["shape"].toString();
+        c.shape = shape == "pebble" ? SurfaceScatter::Pebble : shape == "tuft" ? SurfaceScatter::Tuft : shape == "grass" ? SurfaceScatter::Grass : SurfaceScatter::Rock;
+        c.density = num(t["density"], 1.5, 0, 400);
+        const QJsonArray sz = t["size"].toArray();
+        if (sz.size() == 2) c.sizeMin = num(sz[0], 0.08, 0.001, 20), c.sizeMax = num(sz[1], 0.3, 0.001, 20);
+        c.sink = num(t["sink"], 0.35, 0, 0.95);
+        c.clump = num(t["clump"], 0, 0, 1);
+        c.clumpScale = num(t["clumpScale"], 4, 0.05, 1000);
+        c.seed = seed(t["seed"]);
+        const QJsonArray tint = t["tint"].toArray();
+        if (tint.size() >= 3) c.tint = Color((float)tint[0].toDouble(), (float)tint[1].toDouble(), (float)tint[2].toDouble());
+        s.scatter.push_back(c);
+    }
+    for (const QJsonValue& v : o["props"].toArray()) {
+        if (s.props.size() >= 16) break;
+        const QJsonObject t = v.toObject();
+        SurfaceProp p;
+        p.generator = t["generator"].toString(QStringLiteral("Tree Generator")).toStdString();
+        p.kind = t["kind"].toString().toStdString();
+        p.density = num(t["density"], 1, 0, 10000);
+        const QJsonArray sz = t["size"].toArray();
+        if (sz.size() == 2) p.sizeMin = num(sz[0], 0.8, 0.01, 100), p.sizeMax = num(sz[1], 1.25, 0.01, 100);
+        p.variants = (int)num(t["variants"], 4, 1, 32);
+        p.seed = seed(t["seed"]);
+        s.props.push_back(p);
+    }
+    if (const QJsonObject va = o["variation"].toObject(); !va.isEmpty()) {
+        s.vary = va["tiles"].toBool();
+        s.varySeed = seed(va["seed"]);
+        s.varyTint = num(va["tint"], 0, 0, 1);
+        s.varyScale = num(va["scale"], 6, 0.05, 10000);
+    }
+    return s;
+}
+
 QJsonObject materialToJson(const Material& m) {
     QJsonObject o;
     o["name"] = QString::fromStdString(m.name);
@@ -258,6 +341,10 @@ QJsonObject materialToJson(const Material& m) {
         if (!props.isEmpty()) o["shaderProps"] = props;
     }
     if (m.fromGraph()) o["graph"] = graphToJson(m.graph);   // (Materia's node graph: the shader is made from it)
+    if (m.surface.any()) o["surface"] = surfaceToJson(m.surface);   // (relief, layers, scattered things, variation)
+    if (m.cutout) o["cutout"] = true;
+    if (m.foliage) o["foliage"] = true;
+    if (m.surfaceOnly) o["surfaceOnly"] = true;
     return o;
 }
 
@@ -294,6 +381,10 @@ Material materialFromJson(const QJsonObject& o) {
         m.shaderProps[it.key().toStdString()] = v;
     }
     if (o["graph"].isObject()) m.graph = graphFromJson(o["graph"].toObject());
+    if (o["surface"].isObject()) m.surface = surfaceFromJson(o["surface"].toObject());
+    m.cutout = o["cutout"].toBool();
+    m.foliage = o["foliage"].toBool();
+    m.surfaceOnly = o["surfaceOnly"].toBool();
     return m;
 }
 
@@ -306,7 +397,8 @@ QJsonObject meshToJson(const Mesh& meshIn) {
     for (Id i = 0; i < (Id)mesh.vertices.size(); ++i) {
         const Vertex& v = mesh.vertices[i];
         verts.append(vec(v.p));
-        for (const PaintWeight& w : v.paint) paint.append(QJsonArray{i, w.material, w.weight});
+        for (const PaintWeight& w : v.paint)
+            paint.append(w.scale != 1 ? QJsonArray{i, w.material, w.weight, w.scale} : QJsonArray{i, w.material, w.weight});
     }
     for (const Edge& e : mesh.edges) {
         QJsonObject o;
@@ -349,11 +441,12 @@ bool meshFromJson(const QJsonObject& root, Mesh& mesh) {
     const Id nv = (Id)mesh.vertices.size();
     for (const auto& pj : root["paint"].toArray()) {
         QJsonArray a = pj.toArray();
-        if (a.size() != 3) continue;
+        if (a.size() != 3 && a.size() != 4) continue;   // [vertex, material, weight (, scale)]
         Id v = a[0].toInt(-1);
         float w = (float)a[2].toDouble();
         if (v < 0 || v >= nv || w <= 0) continue;
-        mesh.vertices[v].paint.push_back({a[1].toInt(kNone), std::min(w, 1.0f)});
+        const float sc = a.size() == 4 ? std::clamp((float)a[3].toDouble(1), 0.05f, 20.0f) : 1.0f;
+        mesh.vertices[v].paint.push_back({a[1].toInt(kNone), std::min(w, 1.0f), sc});
     }
     for (const auto& ej : root["edges"].toArray()) {
         QJsonObject o = ej.toObject();
@@ -576,6 +669,7 @@ QByteArray modelToJson(const ModelState& stateIn, const QJsonObject& view) {
         c["uid"] = QString::fromStdString(d.uid);
         if (!d.extra.empty()) c["extra"] = extraToJson(d.extra);
         if (!d.prefab.empty()) c["prefab"] = QString::fromStdString(d.prefab);
+        if (d.baked) c["baked"] = true;
         if (!d.skeleton.empty()) c["skeleton"] = skeletonToJson(d.skeleton, d.mesh, instMap);
         if (!d.states.empty()) {
             // Vertex ids as in the file, which holds the mesh compacted.
@@ -829,7 +923,10 @@ QString safeName(const QString& s) {
     return out.left(48).trimmed().isEmpty() ? QStringLiteral("material") : out.left(48).trimmed();
 }
 
-QByteArray materiaOf(QJsonObject m, const std::map<QString, QByteArray>& pool) {
+std::function<QByteArray(const ModelState&)> gModelThumb;
+std::function<QByteArray(const Material&)> gMaterialThumb;
+
+QByteArray materiaOf(QJsonObject m, const std::map<QString, QByteArray>& pool, const QByteArray& thumb = {}) {
     QStringList names;
     namedFiles(m, names);
     m["format"] = "Materia", m["version"] = 1;
@@ -837,6 +934,7 @@ QByteArray materiaOf(QJsonObject m, const std::map<QString, QByteArray>& pool) {
     names.removeDuplicates();
     for (const QString& n : names)
         if (auto it = pool.find(n); it != pool.end()) files.push_back({n, it->second});
+    if (!thumb.isEmpty()) files.push_back({QStringLiteral("thumbnail.png"), thumb});
     return zipOf(files);
 }
 
@@ -855,7 +953,10 @@ bool materiaJson(const QByteArray& zip, QJsonObject& out, QString* error) {
 
 } // namespace
 
-QByteArray modelToScena(const ModelState& state, const QJsonObject& view) {
+// what stays in the body of a component kept in a part file of its own: what it is, not its geometry
+const QStringList kPartKeepsInBody = {"name", "uid", "extra", "prefab", "states", "baked", "file"};
+
+QByteArray modelToScena(const ModelState& state, const QJsonObject& view, bool thumbnail) {
     PackOut pack;
     gPackOut = &pack;
     QJsonObject full = QJsonDocument::fromJson(modelToJson(state, view)).object();
@@ -869,9 +970,18 @@ QByteArray modelToScena(const ModelState& state, const QJsonObject& view) {
     for (const char* k : kBodyKeys)
         if (full.contains(k)) body[k] = full[k];
     QJsonArray comps = body["components"].toArray();
+    std::vector<std::pair<QString, QByteArray>> parts;
     for (int i = 0; i < comps.size(); ++i) {
         QJsonObject c = comps[i].toObject();
         if (c.contains("skeleton")) rigs[QString::number(i)] = c["skeleton"], c.remove("skeleton");
+        if (c["baked"].toBool()) {   // (what Bake Materials made: a .forma of its own, its geometry; the body names it)
+            QJsonObject part{{"format", "Forma"}, {"version", 3}};
+            for (const QString& k : c.keys())
+                if (!kPartKeepsInBody.contains(k)) part[k] = c[k], c.remove(k);
+            const QString name = QStringLiteral("parts/%1-%2.forma").arg(i, 2, 10, QLatin1Char('0')).arg(safeName(c["name"].toString()));
+            parts.push_back({name, QJsonDocument(part).toJson(QJsonDocument::Compact)});
+            c["file"] = name;
+        }
         comps[i] = c;
     }
     if (body.contains("components")) body["components"] = comps;
@@ -883,6 +993,7 @@ QByteArray modelToScena(const ModelState& state, const QJsonObject& view) {
     }
     if (body.contains("instances")) body["instances"] = insts;
     files.push_back({QStringLiteral("body.forma"), QJsonDocument(body).toJson(QJsonDocument::Compact)});
+    for (auto& pt : parts) files.push_back(std::move(pt));
     scene["body"] = QStringLiteral("body.forma");
     if (full.contains("skeleton") || !rigs.isEmpty()) {
         if (full.contains("skeleton")) spina["skeleton"] = full["skeleton"];
@@ -912,6 +1023,8 @@ QByteArray modelToScena(const ModelState& state, const QJsonObject& view) {
     for (const auto& [n, b] : pack.files)
         if (n.startsWith(QStringLiteral("lightmaps/"))) files.push_back({n, b});
     files.insert(files.begin(), {QStringLiteral("scene.json"), QJsonDocument(scene).toJson(QJsonDocument::Compact)});
+    if (thumbnail && gModelThumb)
+        if (const QByteArray png = gModelThumb(state); !png.isEmpty()) files.push_back({QStringLiteral("thumbnail.png"), png});
     return zipOf(files);
 }
 
@@ -931,6 +1044,27 @@ bool scenaToJson(const QByteArray& zip, QByteArray& out, QString* error) {
     }
     QJsonObject full = QJsonDocument::fromJson(bj->second).object();
     full["format"] = "Forma", full["version"] = 1;   // (put back together: the one model, as version 1 held it)
+    {   // components kept as .forma files of their own (parts/): their geometry back in
+        QJsonArray comps = full["components"].toArray();
+        bool any = false;
+        for (int i = 0; i < comps.size(); ++i) {
+            QJsonObject c = comps[i].toObject();
+            const QString f = c["file"].toString();
+            if (f.isEmpty()) continue;
+            auto pf = files.find(f);
+            if (pf == files.end()) {
+                if (error) *error = QStringLiteral("the scene's part %1 is missing").arg(f);
+                return false;
+            }
+            const QJsonObject part = QJsonDocument::fromJson(pf->second).object();
+            for (auto it = part.begin(); it != part.end(); ++it)
+                if (it.key() != QLatin1String("format") && it.key() != QLatin1String("version")) c[it.key()] = it.value();
+            c.remove("file");
+            comps[i] = c;
+            any = true;
+        }
+        if (any) full["components"] = comps;
+    }
     if (auto sp = files.find(scene["skeleton"].toString()); sp != files.end()) {
         const QJsonObject spina = QJsonDocument::fromJson(sp->second).object();
         if (spina.contains("skeleton")) full["skeleton"] = spina["skeleton"];
@@ -1026,14 +1160,28 @@ QByteArray modelToBody(const ModelState& state) {
     return QJsonDocument(body).toJson(QJsonDocument::Compact);
 }
 
-QByteArray materialToMateria(const Material& m) {
+QByteArray materialToMateria(const Material& m, bool thumbnail) {
     PackOut pack;
     gPackOut = &pack;
     const QJsonObject j = materialToJson(m);
     gPackOut = nullptr;
     std::map<QString, QByteArray> pool;
     for (const auto& [n, b] : pack.files) pool[n] = b;
-    return materiaOf(j, pool);
+    return materiaOf(j, pool, thumbnail && gMaterialThumb ? gMaterialThumb(m) : QByteArray());
+}
+
+void setThumbnailMakers(std::function<QByteArray(const ModelState&)> model, std::function<QByteArray(const Material&)> material) {
+    gModelThumb = std::move(model);
+    gMaterialThumb = std::move(material);
+}
+
+bool embeddedThumbnail(const QByteArray& zip, QByteArray& png) {
+    std::map<QString, QByteArray> files;
+    if (!readZip(zip, files)) return false;
+    auto it = files.find(QStringLiteral("thumbnail.png"));
+    if (it == files.end() || it->second.isEmpty()) return false;
+    png = it->second;
+    return true;
 }
 
 bool materialFromMateria(const QByteArray& zip, Material& out, QString* error) {
@@ -1085,7 +1233,7 @@ bool saveNative(const Document& doc, const QString& path, const QJsonObject& vie
         if (error) *error = f.errorString();
         return false;
     }
-    f.write(modelToScena(doc.state, view));   // (a .scena: its body, materials, bones and the rest, each as FORMATS.md says)
+    f.write(modelToScena(doc.state, view, true));   // (a .scena: its body, materials, bones and the rest, each as FORMATS.md says)
     if (!f.commit()) {
         if (error) *error = f.errorString();
         return false;
@@ -1125,6 +1273,7 @@ bool modelFromJson(const QByteArray& json, ModelState& st, QJsonObject* view, QS
         d.name = o["name"].toString().toStdString();
         d.uid = o["uid"].toString().toStdString();
         d.prefab = o["prefab"].toString().toStdString();
+        d.baked = o["baked"].toBool();
         d.extra = extraFromJson(o["extra"]);
         if (d.uid.empty()) d.uid = newComponentUid();
         for (Face& fc : d.mesh.faces) {

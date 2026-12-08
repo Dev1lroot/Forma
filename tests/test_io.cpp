@@ -70,6 +70,44 @@ int main(int argc, char** argv) {
     QTemporaryDir dir;
 
     {
+        // A surface (the Surface Painter's): its props, and the size painted with it, survive saving; so does water.
+        Document d;
+        d.mesh().drawPolyline({{0, 0, 0}, {2, 0, 0}, {2, 1, 0}, {0, 1, 0}}, true);
+        Material grass;
+        grass.name = "Tall Grass";
+        grass.surfaceOnly = true;
+        SurfaceScatter blades;
+        blades.shape = SurfaceScatter::Grass;
+        grass.surface.scatter.push_back(blades);
+        SurfaceProp tree;
+        tree.generator = "Tree Generator", tree.kind = "Conifer", tree.density = 2.5, tree.sizeMin = 0.7, tree.sizeMax = 1.4, tree.variants = 5, tree.seed = 42;
+        grass.surface.props.push_back(tree);
+        d.addMaterial(grass);
+        for (Vertex& v : d.mesh().vertices)
+            if (v.alive) v.paint.push_back({0, 0.5f, 1.75f});
+        ComponentDef water;
+        water.name = "Water";
+        water.mesh.drawPolyline({{0, 0, 0}, {1, 0, 0}, {1, 1, 0}}, true);
+        d.state.defs.push_back(water);
+        Instance in;
+        in.def = 0;
+        in.collides = false;
+        in.entity.classname = "func_water";
+        d.state.instances.push_back(in);
+        QString p = dir.filePath("surface.scena");
+        CHECK(saveNative(d, p, {}));
+        Document e;
+        CHECK(loadNative(e, p, nullptr));
+        CHECK(e.state.materials.size() == 1 && e.state.materials[0].surfaceOnly && e.state.materials[0].surface.props.size() == 1);
+        CHECK(e.state.materials[0].surface.props[0] == tree);
+        int scaled = 0;
+        for (const Vertex& v : e.mesh().vertices)
+            for (const PaintWeight& w : v.paint) scaled += w.material == 0 && std::fabs(w.scale - 1.75f) < 1e-4f && std::fabs(w.weight - 0.5f) < 1e-4f;
+        CHECK(scaled == 4);
+        CHECK(e.state.instances.size() == 1 && e.state.instances[0].entity.classname == "func_water" && !e.state.instances[0].collides);
+    }
+
+    {
         // Texture projection axes (sculpted terrain) survive saving.
         Document d;
         d.mesh().drawPolyline({{0, 0, 0}, {2, 0, 0}, {2, 1, 0}, {0, 1, 0}}, true);

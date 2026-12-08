@@ -206,7 +206,7 @@ QString wrap(const QString& code) {
     return QStringLiteral("(function (self, on, after, every, cancel, find, log, game) {") + code + QStringLiteral("\n})");
 }
 
-const char* const kClasses[] = {"func_door", "func_button", "func_actor"};
+const char* const kClasses[] = {"func_door", "func_button", "func_actor", "func_water", "func_detail"};
 
 std::vector<ScriptPreset> builtInPresets() {
     return {
@@ -289,7 +289,7 @@ on("trigger", run);
 } // namespace
 
 const char* const* entityClasses(int* count) {
-    *count = 3;
+    *count = int(std::size(kClasses));
     return kClasses;
 }
 

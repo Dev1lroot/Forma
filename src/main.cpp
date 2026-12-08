@@ -1,11 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Forma - entry point.
 #include <cstdio>
+#include <cstring>
 #include "io/NativeFormat.h"
 #include "core/Bake.h"
+#include "render/FileThumbnail.h"
+#include "render/MaterialBake.h"
 #include "app/GameMode.h"
 #include "app/Log.h"
 #include "app/MainWindow.h"
+#include "app/Plugins.h"
+#include "app/SurfacePlanting.h"
+#include "io/ArchMaterials.h"
+#include "io/SurfaceLibrary.h"
 #include "app/SelfTest.h"
 #include "app/Theme.h"
 
@@ -24,6 +31,7 @@
 #include <QStandardPaths>
 #include <QSurfaceFormat>
 #include <QTimer>
+#include <QElapsedTimer>
 
 namespace {
 
@@ -64,6 +72,11 @@ void migrateFromGNUSketch() {
 } // namespace
 
 int main(int argc, char** argv) {
+    // a file preview (the system's thumbnailer) needs no window, nor a log of its own each time
+    bool thumbnailRun = false;
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], "--thumbnail") == 0 || std::strcmp(argv[i], "-thumbnail") == 0 || std::strcmp(argv[i], "--surface-samples") == 0 || std::strcmp(argv[i], "--generate") == 0 || std::strcmp(argv[i], "--plant-surfaces") == 0) thumbnailRun = true;
+    if (thumbnailRun && qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM")) qputenv("QT_QPA_PLATFORM", "offscreen");
     QSurfaceFormat fmt;
     // Desktop OpenGL must be requested explicitly: on Wayland/EGL Qt otherwise
     // assumes OpenGL ES, and "GLES 3.3 core" fails with EGL_BAD_MATCH (3009).
@@ -78,7 +91,7 @@ int main(int argc, char** argv) {
     QApplication::setApplicationName("Forma");
     QApplication::setOrganizationName("Dev1lroot Software");
     QApplication::setApplicationVersion(QStringLiteral(FORMA_VERSION));
-    forma::Log::start();   // (before the QApplication: what Qt says while starting is in the log too)
+    if (!thumbnailRun) forma::Log::start();   // (before the QApplication: what Qt says while starting is in the log too)
     QApplication app(argc, argv);
     QApplication::setDesktopFileName(QStringLiteral("forma"));
     migrateFromGNUSketch();
@@ -109,7 +122,31 @@ int main(int argc, char** argv) {
     parser.addOption(bakeOpt);
     QCommandLineOption bakeDetail("bake-detail", "--bake: texels a metre (default 8).", "texels", "8");
     parser.addOption(bakeDetail);
-    parser.addPositionalArgument("file", "Model to open (.forma or .obj)");
+    QCommandLineOption bakeMats("bake-materials", "Bake the model's materials (one set of pictures for its surfaces; relief, grass layers and strewn things as faces), save it and exit (no window).", "model");
+    parser.addOption(bakeMats);
+    QCommandLineOption bakeTexels("bake-texels", "--bake-materials: texels a metre (default 32).", "texels", "32");
+    parser.addOption(bakeTexels);
+    QCommandLineOption bakeLive("bake-live", "--bake-materials: what the surfaces make that stays live (made when opened), not faces: any of relief,things,layers.", "parts");
+    parser.addOption(bakeLive);
+    QCommandLineOption generateOpt("generate", "Run a generator plugin (\"Tree Generator\" ...) with its last settings, save what it made to --out as a scene and exit (no window).", "generator");
+    parser.addOption(generateOpt);
+    QCommandLineOption plantOpt("plant-surfaces", "Plant the props (trees, bushes, rocks, crystals) of every surface painted on the model's loose geometry, where it is painted, save (to --out, or over it) and exit (no window).", "model");
+    parser.addOption(plantOpt);
+    QCommandLineOption libraryOpt("from-library", "--plant-surfaces: first make every material and surface named as one of the library's that one (its pictures, its surface).");
+    parser.addOption(libraryOpt);
+    QCommandLineOption bakeEstimate("bake-estimate", "--bake-materials: only say what each part would cost, bake nothing.");
+    parser.addOption(bakeEstimate);
+    QCommandLineOption outOpt("out", "--bake, --bake-materials: save to this file instead of over the model.", "file");
+    parser.addOption(outOpt);
+    QCommandLineOption thumbOpt("thumbnail", "Write a picture of a model, scene or material file to the PNG file given after it and exit (the system's file previews).", "file");
+    parser.addOption(thumbOpt);
+    QCommandLineOption thumbView("view", "--thumbnail: draw the model from eye x,y,z towards x,y,z (six numbers, metres).", "numbers");
+    parser.addOption(thumbView);
+    QCommandLineOption samples("surface-samples", "Write the library's surface materials (.materia) and a picture of each into a folder and exit.", "dir");
+    parser.addOption(samples);
+    QCommandLineOption thumbSize("size", "--thumbnail: pixels across (default 256).", "px", "256");
+    parser.addOption(thumbSize);
+    parser.addPositionalArgument("file", "Model to open (.scena, .forma or .obj); with --thumbnail, the picture to write");
     parser.process(app);
     // (the self-test changes settings and the asset library: never the user's own; Qt's test locations, ~/.qttest)
     QTemporaryDir selfTestSettings;   // (a fresh one each run: the test starts from Forma's defaults)
@@ -123,6 +160,151 @@ int main(int argc, char** argv) {
     if (parser.isSet(glProbe)) return ended(forma::runGlProbe());
     if (parser.isSet(bench)) return ended(forma::runRenderBench(parser.value(bench), 120));
 
+    if (parser.isSet(samples)) {
+        const int n = forma::writeSurfaceSamples(parser.value(samples));
+        std::printf("surface samples: %d written to %s\n", n, qPrintable(parser.value(samples)));
+        return n > 0 ? 0 : 1;
+    }
+    if (parser.isSet(thumbOpt)) {
+        const QStringList pos = parser.positionalArguments();
+        if (pos.isEmpty()) return std::fprintf(stderr, "thumbnail: where to write the picture?\n"), 2;
+        QString err;
+        QList<double> view;
+        for (const QString& n : parser.value(thumbView).split(',', Qt::SkipEmptyParts)) view << n.toDouble();
+        const QImage img = forma::fileThumbnail(parser.value(thumbOpt), parser.value(thumbSize).toInt(), &err, view);
+        if (img.isNull() || !img.save(pos.first(), "PNG")) return std::fprintf(stderr, "thumbnail: %s\n", qPrintable(err.isEmpty() ? QStringLiteral("could not write it") : err)), 1;
+        return 0;
+    }
+    forma::keepThumbnailsInFiles();   // (.scena and .materia saved from now on keep a picture of themselves)
+    if (parser.isSet(plantOpt)) {   // (headless: worlds made by scripts get their trees this way)
+        forma::Document doc;
+        QJsonObject view;
+        QString err;
+        const QString path = parser.value(plantOpt);
+        const QString out = parser.isSet(outOpt) ? parser.value(outOpt) : path;
+        if (!forma::loadNative(doc, path, &view, &err)) return std::fprintf(stderr, "plant-surfaces: %s\n", qPrintable(err)), ended(1);
+        if (parser.isSet(libraryOpt)) {
+            int n = 0;
+            for (forma::Material& m : doc.state.materials) {
+                forma::Material lib;
+                if (forma::surfaceLibraryMaterial(m.name, lib)) {
+                    m = lib, ++n;
+                    continue;
+                }
+                bool found = false;
+                for (int i = 0; i < forma::natureMaterialCount() && !found; ++i)
+                    if (forma::natureMaterialName(i) == m.name) lib = forma::natureMaterial(i), found = true;
+                for (int i = 0; i < forma::architecturalMaterialCount() && !found; ++i)
+                    if (forma::architecturalMaterialName(i) == m.name) lib = forma::architecturalMaterial(i), found = true;
+                if (found) {
+                    const bool keepBlend = m.blend;
+                    const float keepOpacity = m.opacity;
+                    m = lib, ++n;
+                    if (keepBlend) m.blend = true, m.opacity = std::min(m.opacity, keepOpacity);
+                }
+            }
+            std::printf("%d materials and surfaces from the library\n", n);
+        }
+        int planted = 0;
+        for (forma::Id s : forma::plantingSurfaces(doc)) {
+            const forma::PlantResult r = forma::plantSurface(doc, s, doc.state.mesh);
+            if (!r.ok) return std::fprintf(stderr, "plant-surfaces: %s\n", qPrintable(r.error)), ended(1);
+            std::printf("%s: %d planted\n", doc.state.materials[s].name.c_str(), r.planted);
+            planted += r.planted;
+        }
+        // (the dead ones, those planted before and taken away: dropped)
+        if (!forma::saveNative(doc, out, view, &err)) return std::fprintf(stderr, "plant-surfaces: %s\n", qPrintable(err)), ended(1);
+        std::printf("%d props planted, saved %s\n", planted, qPrintable(out));
+        return ended(0);
+    }
+    if (parser.isSet(generateOpt)) {   // (headless: a generator's result as a scene of its own)
+        const QString name = parser.value(generateOpt);
+        if (!parser.isSet(outOpt)) return std::fprintf(stderr, "generate: where to save it? (--out)\n"), ended(2);
+        forma::GeneratorPlugin* gen = nullptr;
+        QStringList names;
+        for (const forma::LoadedPlugin& p : forma::Plugins::all())
+            if (p.generator) {
+                names << p.generator->commandName();
+                if (p.generator->commandName().compare(name, Qt::CaseInsensitive) == 0) gen = p.generator;
+            }
+        if (!gen) return std::fprintf(stderr, "generate: no generator \"%s\" (there are: %s)\n", qPrintable(name), qPrintable(names.join(", "))), ended(1);
+        forma::Generated made;
+        QString why;
+        if (!gen->generate(made, &why)) return std::fprintf(stderr, "generate: %s\n", qPrintable(why)), ended(1);
+        forma::Document doc;
+        std::vector<forma::Id> to;
+        for (forma::Material& m : made.materials) doc.state.materials.push_back(std::move(m)), to.push_back(forma::Id(doc.state.materials.size()) - 1);
+        auto remap = [&](forma::Id& m) { m = m >= 0 && m < (forma::Id)to.size() ? to[m] : forma::kNone; };
+        for (forma::Face& f : made.mesh.faces) remap(f.front.material), remap(f.back.material);
+        for (forma::Vertex& v : made.mesh.vertices)
+            for (forma::PaintWeight& w : v.paint) remap(w.material);
+        forma::ComponentDef def;
+        def.name = made.name.empty() ? name.toStdString() : made.name;
+        def.uid = forma::newComponentUid();
+        def.mesh = std::move(made.mesh);
+        def.mesh.touch();
+        const size_t faces = def.mesh.aliveFaceCount();
+        doc.state.defs.push_back(std::move(def));
+        forma::Instance in;
+        in.def = 0;
+        doc.state.instances.push_back(in);
+        QString err;
+        if (!forma::saveNative(doc, parser.value(outOpt), QJsonObject(), &err)) return std::fprintf(stderr, "generate: %s\n", qPrintable(err)), ended(1);
+        std::printf("generated %s: %zu faces, %zu materials, saved %s\n", doc.state.defs[0].name.c_str(), faces, doc.state.materials.size(), qPrintable(parser.value(outOpt)));
+        return ended(0);
+    }
+    if (parser.isSet(bakeMats)) {   // (headless: the lobby and other worlds are baked this way)
+        forma::Document doc;
+        QJsonObject view;
+        QString err;
+        const QString path = parser.value(bakeMats);
+        const QString out = parser.isSet(outOpt) ? parser.value(outOpt) : path;
+        if (!forma::loadNative(doc, path, &view, &err)) return std::fprintf(stderr, "bake-materials: %s\n", qPrintable(err)), ended(1);
+        if (view.contains("style")) forma::styleFromJson(view["style"].toObject(), doc.style);
+        const std::shared_ptr<const forma::BakeData> shadows = doc.state.bake;
+        forma::MaterialBakeSettings s;
+        s.texelsPerMeter = parser.value(bakeTexels).toDouble();
+        const QStringList live = parser.value(bakeLive).split(',', Qt::SkipEmptyParts);
+        s.reliefFaces = !live.contains("relief"), s.thingFaces = !live.contains("things"), s.layerFaces = !live.contains("layers");
+        if (parser.isSet(bakeEstimate)) {
+            forma::MaterialBakeSettings probe = s;
+            probe.estimateOnly = true;
+            forma::MaterialBakeReport r;
+            std::string e;
+            if (!forma::bakeMaterials(doc.state, doc.style, probe, &r, &e)) return std::fprintf(stderr, "bake-materials: %s\n", e.c_str()), ended(1);
+            const auto& est = r.estimate;
+            const forma::MaterialBakeCost c = forma::MaterialBakeCost::of(est, s.texelsPerMeter, s.texelsPerMeter);
+            std::printf("pictures: %d page(s) of %d px, ~%.1f MB\n", c.pages, c.pageSize, c.pictures / 1e6);
+            std::printf("relief:   %zu triangles, ~%.1f MB as faces\n", est.relief, c.relief / 1e6);
+            std::printf("things:   %zu triangles, ~%.1f MB as faces\n", est.things, c.things / 1e6);
+            std::printf("layers:   %zu triangles, ~%.1f MB as faces (%zu triangles made when opened over relief faces)\n", est.layers, c.layers / 1e6,
+                        est.layersOnFacedRelief);
+            return ended(0);
+        }
+        forma::MaterialBakeReport rep;
+        std::string berr;
+        QElapsedTimer clock;
+        clock.start();
+        auto said = std::make_shared<int>(-1);
+        auto progress = [&clock, said](double f) {
+            const int pc = int(f * 100);
+            if (pc / 5 != *said / 5) std::fprintf(stderr, "  %3d%%  %.1f s\n", pc, clock.elapsed() / 1000.0), *said = pc;
+            return true;
+        };
+        if (!forma::bakeMaterials(doc.state, doc.style, s, &rep, &berr, progress)) return std::fprintf(stderr, "bake-materials: %s\n", berr.c_str()), ended(1);
+        std::printf("baked materials of %s: %s\n", qPrintable(path), rep.text().c_str());
+        if (shadows) {   // (it had baked shadows: baked again, for the new geometry, as they were baked)
+            forma::BakeSettings bs;
+            bs.sun = shadows->sun, bs.texelsPerMeter = shadows->texelsPerMeter, bs.pageSize = shadows->pageSize;
+            auto sh = std::make_shared<forma::BakeData>();
+            if (!forma::bakeShadows(doc.state, bs, *sh, {}, &berr)) return std::fprintf(stderr, "bake-materials: shadows: %s\n", berr.c_str()), ended(1);
+            doc.state.bake = sh;
+            std::printf("shadows baked again: %zu faces on %zu page(s)\n", sh->charts.size(), sh->pages.size());
+        }
+        if (!forma::saveNative(doc, out, view, &err)) return std::fprintf(stderr, "bake-materials: %s\n", qPrintable(err)), ended(1);
+        std::printf("saved %s\n", qPrintable(out));
+        return ended(0);
+    }
     if (parser.isSet(bakeOpt)) {   // (headless: for builds; the sun as the model's view keeps it)
         forma::Document doc;
         QJsonObject view;
@@ -136,7 +318,7 @@ int main(int argc, char** argv) {
         std::string berr;
         if (!forma::bakeShadows(doc.state, s, *out, {}, &berr)) return std::fprintf(stderr, "bake: %s\n", berr.c_str()), ended(1);
         doc.state.bake = out;
-        if (!forma::saveNative(doc, path, view, &err)) return std::fprintf(stderr, "bake: %s\n", qPrintable(err)), ended(1);
+        if (!forma::saveNative(doc, parser.isSet(outOpt) ? parser.value(outOpt) : path, view, &err)) return std::fprintf(stderr, "bake: %s\n", qPrintable(err)), ended(1);
         std::printf("baked %s: %zu faces on %zu page(s) of %d px, %.3g texels/m\n", qPrintable(path), out->charts.size(), out->pages.size(),
                     out->pageSize, out->texelsPerMeter);
         return ended(0);

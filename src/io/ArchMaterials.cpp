@@ -562,6 +562,41 @@ const std::vector<Spec>& natureSpecs() {
                          m.opacity = 0.7f;
                          m.maps[MapOcclusion] = MaterialMap();
                      }});
+        // Surfaces: the pictures of one of the above (or of an architectural one), and what the surface makes of a
+        // face besides (Material.h, SurfaceSpec): relief, layers (moss), grass, strewn things, tiles that do not repeat.
+        auto surfaced = [&](const char* from, const char* name, std::function<void(SurfaceSpec&)> make) {
+            const Spec* src = nullptr;
+            for (const Spec& e : v)
+                if (std::string(e.name) == from) src = &e;
+            for (const Spec& e : specs())
+                if (!src && std::string(e.name) == from) src = &e;
+            if (!src) return;
+            Spec c = *src;
+            c.name = name;
+            auto before = src->tweak;
+            c.tweak = [before, make](Material& m) {
+                if (before) before(m);
+                make(m.surface);
+            };
+            v.push_back(c);
+        };
+        // (what grows or lies on them, grass, tufts, moss, stones: surfaces of their own, painted over them with the
+        // Surface Painter: io/SurfaceLibrary)
+        surfaced("Grass", "Meadow", [&](SurfaceSpec& s) { s.vary = true, s.varySeed = 7, s.varyTint = 0.35, s.varyScale = 9; });
+        surfaced("Dry Grass", "Steppe", [&](SurfaceSpec& s) { s.vary = true, s.varySeed = 4, s.varyTint = 0.4, s.varyScale = 12; });
+        surfaced("Stone Wall", "Cobblestone", [&](SurfaceSpec& s) {   // the stones of its own Height map, really raised
+            s.relief = 0.06, s.midlevel = 0.5, s.detail = 0.12, s.pattern = SurfaceSpec::HeightMap, s.seed = 5;
+            s.vary = true, s.varySeed = 2, s.varyTint = 0.2, s.varyScale = 4;
+        });
+        surfaced("Rock", "Rocky Ground", [&](SurfaceSpec& s) {
+            s.relief = 0.18, s.midlevel = 0.4, s.detail = 0.15, s.pattern = SurfaceSpec::Noise, s.patternScale = 1.5, s.seed = 9;
+            s.vary = true, s.varySeed = 3, s.varyTint = 0.25, s.varyScale = 6;
+        });
+        surfaced("Sand", "Rippled Sand", [&](SurfaceSpec& s) {
+            s.relief = 0.025, s.midlevel = 0.5, s.detail = 0.08, s.pattern = SurfaceSpec::Ripples, s.patternScale = 0.45, s.seed = 2;
+            s.vary = true, s.varySeed = 8, s.varyTint = 0.2, s.varyScale = 5;
+        });
+        surfaced("Forest Floor", "Varied Forest Floor", [&](SurfaceSpec& s) { s.vary = true, s.varySeed = 6, s.varyTint = 0.3, s.varyScale = 5; });
         return v;
     }();
     return all;

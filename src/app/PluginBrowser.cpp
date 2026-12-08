@@ -110,7 +110,7 @@ void PluginBrowser::showDetails() {
         row(QStringLiteral("License"), p.license.toHtmlEscaped());
         row(QStringLiteral("Formats"), p.extensions.isEmpty() ? QString() : QStringLiteral(".") + p.extensions.join(QStringLiteral(", .")).toHtmlEscaped());
         row(QStringLiteral("Can"), can.join(QStringLiteral(", ")));
-        row(QStringLiteral("Command"), p.command.isEmpty() ? QString() : QStringLiteral("Extensions &gt; %1").arg(p.command.toHtmlEscaped()));
+        row(QStringLiteral("Command"), p.command.isEmpty() ? QString() : QStringLiteral("%1 &gt; %2").arg((p.menu.isEmpty() ? QStringLiteral("Extensions") : p.menu).toHtmlEscaped().replace(QStringLiteral(" > "), QStringLiteral(" &gt; ")), p.command.toHtmlEscaped()));
         row(QStringLiteral("State"), state);
         row(QStringLiteral("Website"), p.url.isEmpty() ? QString() : QStringLiteral("<a href='%1'>%1</a>").arg(p.url.toHtmlEscaped()));
         row(QStringLiteral("File"), QStringLiteral("<small>%1</small>").arg(p.file.toHtmlEscaped()));

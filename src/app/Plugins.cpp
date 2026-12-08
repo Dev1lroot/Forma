@@ -52,7 +52,8 @@ void Plugins::load() {
             const QJsonObject meta = loader.metaData().value(QStringLiteral("MetaData")).toObject();
             const QString iid = loader.metaData().value(QStringLiteral("IID")).toString();
             const bool isTool = iid == QLatin1String(FORMA_TOOL_PLUGIN_IID);
-            if (!isTool && iid != QLatin1String(FORMA_FORMAT_PLUGIN_IID)) {
+            const bool isGen = iid == QLatin1String(FORMA_GENERATOR_PLUGIN_IID);
+            if (!isTool && !isGen && iid != QLatin1String(FORMA_FORMAT_PLUGIN_IID)) {
                 gProblems << QStringLiteral("%1: not a Forma plugin").arg(fi.absoluteFilePath());
                 continue;
             }
@@ -60,6 +61,7 @@ void Plugins::load() {
             PluginInfo info;
             info.file = fi.absoluteFilePath();
             info.isTool = isTool;
+            info.isGenerator = isGen;
             info.name = meta.value(QStringLiteral("name")).toString(fi.completeBaseName());
             info.vendor = meta.value(QStringLiteral("vendor")).toString(QStringLiteral("unknown"));
             info.license = meta.value(QStringLiteral("license")).toString(QStringLiteral("unknown"));
@@ -71,9 +73,10 @@ void Plugins::load() {
             info.enabled = isEnabled(fi.fileName());
             if (info.enabled) {
                 QObject* obj = loader.instance();
-                auto* f = obj && !isTool ? qobject_cast<FormatPlugin*>(obj) : nullptr;
+                auto* f = obj && !isTool && !isGen ? qobject_cast<FormatPlugin*>(obj) : nullptr;
                 auto* t = obj && isTool ? qobject_cast<ToolPlugin*>(obj) : nullptr;
-                if (!f && !t) {
+                auto* g = obj && isGen ? qobject_cast<GeneratorPlugin*>(obj) : nullptr;
+                if (!f && !t && !g) {
                     info.problem = obj ? QStringLiteral("not a Forma plugin") : loader.errorString();
                     gProblems << QStringLiteral("%1: %2").arg(fi.absoluteFilePath(), info.problem);
                 } else if (f) {
@@ -83,7 +86,15 @@ void Plugins::load() {
                     if (info.extensions.isEmpty()) info.extensions = f->extensions();
                     if (info.description.isEmpty()) info.description = f->description();
                     gPlugins.push_back({fi.absoluteFilePath(), f, nullptr});
+                } else if (g) {
+                    info.loaded = true;
+                    info.command = g->commandName();
+                    const QString path = g->menuPath();
+                    info.menu = QStringLiteral("Draw") + (path.isEmpty() ? QString() : QStringLiteral(" > ") + QString(path).replace('/', QStringLiteral(" > ")));
+                    if (info.description.isEmpty()) info.description = g->description();
+                    gPlugins.push_back({fi.absoluteFilePath(), nullptr, nullptr, g});
                 } else {
+                    info.menu = QStringLiteral("Extensions");
                     info.loaded = true;
                     info.command = t->commandName();
                     if (info.description.isEmpty()) info.description = t->description();

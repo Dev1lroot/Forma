@@ -24,7 +24,8 @@ namespace forma {
 namespace {
 
 bool isTerraform(ToolId id) {
-    return id == ToolId::Mountain || id == ToolId::Pit || id == ToolId::Flatten || id == ToolId::TextureBrush;
+    return id == ToolId::Mountain || id == ToolId::Pit || id == ToolId::Flatten || id == ToolId::TextureBrush || id == ToolId::SurfacePainter ||
+           id == ToolId::WaterBrush;
 }
 
 bool isLightTool(ToolId id) {
@@ -322,7 +323,7 @@ void PropertiesPanel::refresh() {
         scene_->hide();
         info_->hide();
         entityBtn_->hide();
-        if (terraform) terrain_->refresh();
+        if (terraform) terrain_->setTool(tool_);
         if (light) {
             placement_->setKind(tool_ == ToolId::PlaceSpotLight ? SceneObject::SpotLight
                                 : tool_ == ToolId::PlaceDirectionalLight ? SceneObject::DirectionalLight

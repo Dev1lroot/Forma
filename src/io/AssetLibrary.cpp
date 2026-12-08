@@ -91,7 +91,7 @@ QString savePrefab(const ModelState& state, Id def, const QString& name, const Q
         if (error) *error = f.errorString();
         return {};
     }
-    f.write(modelToScena(prefab, view));
+    f.write(modelToScena(prefab, view, true));
     if (!f.commit()) {
         if (error) *error = f.errorString();
         return {};

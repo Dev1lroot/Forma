@@ -23,6 +23,15 @@ public:
     static TerrainSettings& instance();
     const TerrainBrush& brush() const { return brush_; }
     void setBrush(const TerrainBrush& b);
+    // The Surface Painter: the surface painted (its name: one of the model's, or the library's, added when painted),
+    // how dense (0 .. 1 of what the surface says) and how big (times its own size).
+    const QString& surface() const { return surface_; }
+    double surfaceDensity() const { return surfDensity_; }
+    double surfaceScale() const { return surfScale_; }
+    void setSurface(const QString& name, double density, double scale);
+    // The Water brush: how deep its floor is under the bank.
+    double waterDepth() const { return waterDepth_; }
+    void setWaterDepth(double d);
 
 signals:
     void changed();
@@ -30,6 +39,8 @@ signals:
 private:
     TerrainSettings();
     TerrainBrush brush_;
+    QString surface_ = QStringLiteral("Meadow Grass");
+    double surfDensity_ = 1, surfScale_ = 1, waterDepth_ = 1.5;
 };
 
 bool isTerrainTool(ToolId id);
@@ -63,6 +74,8 @@ private:
     // Brush direction: the surface normal, or the vertical axis while Shift is held.
     Vec3 brushDirection() const { return vertical_ ? terrainVertical(surfaceNormal_) : surfaceNormal_; }
     void setVertical(bool on);
+    // The surface painted (added to the model from the library first, if it isn't in it): inside the stroke's op.
+    Id surfaceForStroke();
 
     ToolId id_;
     std::optional<TerrainStroke> stroke_;
@@ -73,6 +86,9 @@ private:
     bool onSurface_ = false;
     Vec3 center_, surfaceNormal_ = Vec3(0, 0, 1);
     bool vertical_ = false; // Shift: brush along the vertical axis only
+    bool erasing_ = false;  // Surface Painter: Ctrl held when the stroke began
+    Id strokeSurface_ = kNone;
+    std::vector<Vec3> swept_;   // where the stroke went (to plant, or to fill with water, when it ends)
 };
 
 } // namespace forma

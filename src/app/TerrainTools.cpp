@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "TerrainTools.h"
 
+#include "SurfacePlanting.h"
 #include "Viewport.h"
+#include "io/SurfaceLibrary.h"
 
+#include <QApplication>
 #include <QKeyEvent>
 #include <QSettings>
 #include <QTimer>
@@ -39,6 +42,27 @@ TerrainSettings::TerrainSettings() {
     brush_.hardness = std::clamp(s.value("terrain/hardness", brush_.hardness).toDouble(), 0.0, 1.0);
     // Плотность сетки / детализация (целевой размер ребра или полигонов на метр)
     brush_.density = std::max(s.value("terrain/density", 1.0).toDouble(), 0.01); 
+    surface_ = s.value("terrain/surface", surface_).toString();
+    surfDensity_ = std::clamp(s.value("terrain/surfaceDensity", 1.0).toDouble(), 0.0, 1.0);
+    surfScale_ = std::clamp(s.value("terrain/surfaceScale", 1.0).toDouble(), 0.1, 10.0);
+    waterDepth_ = std::clamp(s.value("terrain/waterDepth", 1.5).toDouble(), 0.1, 50.0);
+}
+
+void TerrainSettings::setSurface(const QString& name, double density, double scale) {
+    surface_ = name;
+    surfDensity_ = std::clamp(density, 0.0, 1.0);
+    surfScale_ = std::clamp(scale, 0.1, 10.0);
+    QSettings s;
+    s.setValue("terrain/surface", surface_);
+    s.setValue("terrain/surfaceDensity", surfDensity_);
+    s.setValue("terrain/surfaceScale", surfScale_);
+    emit changed();
+}
+
+void TerrainSettings::setWaterDepth(double d) {
+    waterDepth_ = std::clamp(d, 0.1, 50.0);
+    QSettings().setValue("terrain/waterDepth", waterDepth_);
+    emit changed();
 }
 
 void TerrainSettings::setBrush(const TerrainBrush& b) {
@@ -57,7 +81,8 @@ void TerrainSettings::setBrush(const TerrainBrush& b) {
 }
 
 bool isTerrainTool(ToolId id) {
-    return id == ToolId::Mountain || id == ToolId::Pit || id == ToolId::Flatten || id == ToolId::TextureBrush;
+    return id == ToolId::Mountain || id == ToolId::Pit || id == ToolId::Flatten || id == ToolId::TextureBrush || id == ToolId::SurfacePainter ||
+           id == ToolId::WaterBrush;
 }
 
 TerrainTool::TerrainTool(Viewport* vp, ToolId id) : Tool(vp), id_(id), timer_(std::make_unique<QTimer>()) {
@@ -72,12 +97,27 @@ TerrainMode TerrainTool::mode() const {
     case ToolId::Pit: return TerrainMode::Lower;
     case ToolId::Flatten: return TerrainMode::Flatten;
     case ToolId::TextureBrush: return TerrainMode::Paint;
+    case ToolId::SurfacePainter: return TerrainMode::Surface;
+    case ToolId::WaterBrush: return TerrainMode::Water;
     default: return TerrainMode::Raise;
     }
 }
 
 QString TerrainTool::status() const {
     const TerrainBrush& b = TerrainSettings::instance().brush();
+    const TerrainSettings& ts = TerrainSettings::instance();
+    if (mode() == TerrainMode::Surface)
+        return QStringLiteral("Press and hold to paint %1 over the ground: density %2%, size %3×, radius %4 (trees, bushes and rocks are "
+                              "planted when you let go). Ctrl: erase. Ctrl+wheel: radius, Alt+wheel: hardness, Shift+wheel: density.")
+            .arg(ts.surface())
+            .arg(std::lround(ts.surfaceDensity() * 100))
+            .arg(ts.surfaceScale(), 0, 'g', 3)
+            .arg(fmtLen(b.radius));
+    if (mode() == TerrainMode::Water)
+        return QStringLiteral("Press and hold where the bank is to dig a pond %1 deep and fill it with water; drag to make it bigger. "
+                              "Radius %2, hardness %3% (hard: a pool). Ctrl+wheel: radius, Alt+wheel: hardness.")
+            .arg(fmtLen(ts.waterDepth()), fmtLen(b.radius))
+            .arg(std::lround(b.hardness * 100));
     if (mode() == TerrainMode::Paint) {
         const Material* mat = vp_->doc().material(vp_->doc().currentMaterial);
         QString name = mat ? QString::fromStdString(mat->name) : QStringLiteral("Default (erases painted textures)");
@@ -124,10 +164,30 @@ void TerrainTool::mousePress(const MouseEvent& e) {
     Vec3 p, toViewer;
     Id f;
     if (!surfaceAt(e.x, e.y, p, f, toViewer)) return;
-    static const char* names[] = {"Mountain", "Pit", "Flatten", "Texture Brush"};
+    static const char* names[] = {"Mountain", "Pit", "Flatten", "Texture Brush", "Surface Painter", "Water"};
     doc().beginOp(names[(int)mode()]);
     stroke_.emplace(mode(), TerrainSettings::instance().brush());
     stroke_->setPaintMaterial(doc().currentMaterial);
+    erasing_ = e.ctrl();
+    swept_ = {p};
+    strokeSurface_ = kNone;
+    if (mode() == TerrainMode::Surface) {
+        strokeSurface_ = surfaceForStroke();
+        if (strokeSurface_ == kNone) {
+            stroke_.reset();
+            doc().cancelOp();
+            return;
+        }
+        stroke_->setPaintMaterial(strokeSurface_);
+        const TerrainSettings& ts = TerrainSettings::instance();
+        stroke_->setSurfacePaint(erasing_ ? 0.0 : ts.surfaceDensity(), ts.surfaceScale());
+    }
+    if (mode() == TerrainMode::Water) stroke_->setWaterDepth(TerrainSettings::instance().waterDepth());
+    {   // (painting textures leaves the surfaces be)
+        std::vector<char> overlay(doc().state.materials.size(), 0);
+        for (size_t i = 0; i < overlay.size(); ++i) overlay[i] = doc().state.materials[i].surfaceOnly;
+        stroke_->setOverlay(std::move(overlay));
+    }
     if (!stroke_->begin(mesh(), p, f, toViewer)) {
         stroke_.reset();
         doc().cancelOp();
@@ -144,9 +204,24 @@ void TerrainTool::mousePress(const MouseEvent& e) {
     update();
 }
 
+Id TerrainTool::surfaceForStroke() {
+    const std::string name = TerrainSettings::instance().surface().toStdString();
+    for (Id i = 0; i < (Id)doc().state.materials.size(); ++i)
+        if (doc().state.materials[i].surfaceOnly && doc().state.materials[i].name == name) return i;
+    Material m;
+    if (!surfaceLibraryMaterial(name, m)) {
+        emit vp_->statusText(QStringLiteral("There is no surface \"%1\": pick one in the Properties panel.").arg(QString::fromStdString(name)));
+        return kNone;
+    }
+    doc().state.materials.push_back(std::move(m));
+    doc().materialsRevision++;
+    return (Id)doc().state.materials.size() - 1;
+}
+
 void TerrainTool::applyElapsed() {
     double dt = std::min(clock_.restart() / 1000.0, 0.1);
     if (!onSurface_ || dt <= 0) return;
+    if (swept_.empty() || (swept_.back() - center_).length() > TerrainSettings::instance().brush().radius * 0.25) swept_.push_back(center_);
     stroke_->apply(mesh(), center_, dt);
     applied_ += dt;
 }
@@ -204,7 +279,23 @@ void TerrainTool::mouseRelease(const MouseEvent& e) {
     const double minStroke = mode() == TerrainMode::Paint ? kMinPaintStroke : kMinStroke;
     if (applied_ < minStroke && onSurface_) stroke_->apply(mesh(), center_, minStroke - applied_);
     stroke_->finish(mesh(), center_);
+    const double R = TerrainSettings::instance().brush().radius;
+    if (mode() == TerrainMode::Surface && strokeSurface_ != kNone && !doc().state.materials[strokeSurface_].surface.props.empty()) {
+        // its trees, bushes and rocks: planted again over the patch painted, as it is painted now
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        const PlantResult r = plantSurface(doc(), strokeSurface_, mesh(), swept_, R * 1.05);
+        QApplication::restoreOverrideCursor();
+        if (!r.ok) emit vp_->statusText(r.error);
+        else if (r.planted || r.removed) emit vp_->statusText(QStringLiteral("%1 planted, %2 taken away.").arg(r.planted).arg(r.removed));
+    }
+    if (mode() == TerrainMode::Water) {
+        // the water: a little under the bank where the stroke started
+        const double depth = TerrainSettings::instance().waterDepth();
+        const double level = stroke_->origin().z - std::min(0.25, depth * 0.2);
+        if (addWater(doc(), mesh(), swept_, R, level) == kNone) emit vp_->statusText(QStringLiteral("Nothing was dug under the water's level: hold the brush longer."));
+    }
     stroke_.reset();
+    swept_.clear();
     doc().commitOp();
     update();
 }
@@ -223,6 +314,10 @@ bool TerrainTool::wheel(double steps, Qt::KeyboardModifiers mods) {
         setVcb(fmtLen(b.radius));
     } else if (alt) {
         b.hardness = std::clamp(std::round((b.hardness + steps * kHardnessStep) / kHardnessStep) * kHardnessStep, 0.0, 1.0);
+    } else if (shift && mode() == TerrainMode::Surface) {
+        TerrainSettings& ts = TerrainSettings::instance();
+        ts.setSurface(ts.surface(), std::clamp(std::round((ts.surfaceDensity() + steps * 0.05) * 20) / 20, 0.0, 1.0), ts.surfaceScale());
+        setVcb(QStringLiteral("%1%").arg(std::lround(ts.surfaceDensity() * 100)));
     } else if (shift) {
         // Регулировка целевой плотности / детализации сетки
         // From automatic, start at what automatic gives.
@@ -255,6 +350,8 @@ void TerrainTool::buildPreview(Preview& pv) {
     const Color color = mode() == TerrainMode::Raise   ? Color::rgb8(200, 110, 20)
                         : mode() == TerrainMode::Lower ? Color::rgb8(30, 110, 220)
                         : mode() == TerrainMode::Paint ? Color::rgb8(200, 40, 160)
+                        : mode() == TerrainMode::Surface ? (erasing_ && stroke_ ? Color::rgb8(220, 60, 40) : Color::rgb8(60, 170, 40))
+                        : mode() == TerrainMode::Water ? Color::rgb8(40, 140, 230)
                                                        : Color::rgb8(30, 160, 60);
     const Vec3 normal = brushDirection();
     Vec3 u, v;
@@ -275,7 +372,9 @@ void TerrainTool::buildPreview(Preview& pv) {
     switch (mode()) {
     case TerrainMode::Raise: pv.line(c, c + normal * len, color, 2.0f); break;
     case TerrainMode::Lower: pv.line(c, c - normal * len, color, 2.0f); break;
-    case TerrainMode::Paint: break;
+    case TerrainMode::Paint:
+    case TerrainMode::Surface: break;
+    case TerrainMode::Water: pv.line(c, c - normal * len, color, 2.0f); break;
     case TerrainMode::Flatten:
         pv.line(c - u * (len * 0.5), c + u * (len * 0.5), color, 2.0f);
         pv.line(c - v * (len * 0.5), c + v * (len * 0.5), color, 2.0f);
