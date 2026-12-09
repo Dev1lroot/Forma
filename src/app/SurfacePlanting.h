@@ -17,6 +17,14 @@
 
 namespace forma {
 
+// One model file (.scena, .forma, .obj, a print file) read on its own as a prefab-shaped model (MainWindow.cpp).
+bool loadModelPart(const QString& path, double printMetersPerUnit, ModelState& out, QString* err);
+
+// A surface's props that name a model file ("file:" and its path, as the surface editor leaves them): each file
+// brought in as a component (one already brought in is reused), the prop then naming that component. False: one
+// could not be read (`err` says which); the others are done.
+bool importSurfaceModels(Document& doc, Material& surface, QString* err);
+
 struct PlantResult {
     int planted = 0, removed = 0;
     bool ok = true;

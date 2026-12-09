@@ -6,6 +6,7 @@
 #include "core/SurfaceGen.h"
 #include "io/ArchMaterials.h"
 
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 
@@ -87,6 +88,32 @@ std::vector<Vec3> hull2(std::vector<Vec3> p) {
 
 } // namespace
 
+bool importSurfaceModels(Document& doc, Material& surface, QString* err) {
+    bool ok = true;
+    for (SurfaceProp& p : surface.surface.props) {
+        if (p.component.rfind("file:", 0) != 0) continue;
+        const QString path = QString::fromStdString(p.component.substr(5));
+        ModelState part;
+        QString why;
+        if (!loadModelPart(path, 1e-3, part, &why) || part.defs.empty()) {
+            if (err) *err = QStringLiteral("%1: %2").arg(QFileInfo(path).fileName(), why.isEmpty() ? QStringLiteral("could not be read") : why);
+            p.component.clear(), ok = false;
+            continue;
+        }
+        const Id def = importDefinition(doc, part, 0);
+        if (def < 0 || def >= (Id)doc.state.defs.size()) {
+            p.component.clear(), ok = false;
+            continue;
+        }
+        if (doc.state.defs[def].uid.empty()) doc.state.defs[def].uid = newComponentUid();
+        p.component = doc.state.defs[def].uid;
+    }
+    // (a prop left with no component, nor a generator's, would plant nothing: gone)
+    auto& pr = surface.surface.props;
+    pr.erase(std::remove_if(pr.begin(), pr.end(), [](const SurfaceProp& p) { return p.component.empty() && p.generator.empty(); }), pr.end());
+    return ok;
+}
+
 std::vector<Id> plantingSurfaces(const Document& doc) {
     std::vector<Id> out;
     for (Id i = 0; i < (Id)doc.state.materials.size(); ++i)
@@ -113,6 +140,19 @@ PlantResult plantSurface(Document& doc, Id surface, const Mesh& ground, const st
     std::set<std::string> mine;
     for (size_t i = 0; i < props.size(); ++i) {
         const SurfaceProp& p = props[i];
+        if (!p.component.empty()) {   // (a component of the model: as it is)
+            Id found = kNone;
+            for (Id d = 0; d < (Id)doc.state.defs.size() && found == kNone; ++d)
+                if (doc.state.defs[d].uid == p.component) found = d;
+            for (Id d = 0; d < (Id)doc.state.defs.size() && found == kNone; ++d)
+                if (doc.state.defs[d].name == p.component) found = d;
+            if (found == kNone || found == doc.state.activeDef()) {
+                res.ok = false, res.error = QStringLiteral("no component \"%1\" to plant").arg(QString::fromStdString(p.component));
+                continue;
+            }
+            variants[i].push_back(found);
+            continue;
+        }
         GeneratorPlugin* gen = nullptr;
         for (int v = 0; v < std::max(1, p.variants); ++v) {
             const std::string tag = propTag(p, v);
@@ -142,13 +182,22 @@ PlantResult plantSurface(Document& doc, Id surface, const Mesh& ground, const st
     }
 
     // the ones planted here before: taken away
+    // (a component's: those it planted, as func_detail, not ones placed by hand)
     std::vector<char> isMine(doc.state.defs.size(), 0);
     for (Id d = 0; d < (Id)doc.state.defs.size(); ++d)
         if (std::string t = tagOf(doc.state.defs[d]); !t.empty() && mine.count(t)) isMine[d] = 1;
+    for (size_t i = 0; i < props.size(); ++i)
+        if (!props[i].component.empty())
+            for (Id d : variants[i]) isMine[d] = 2;
+    // (each planted one names the surface that planted it: two surfaces planting the same thing keep their own;
+    // those planted before that was so name none)
+    const std::string by = "surface:" + doc.state.materials[surface].name;
     const Id level = doc.state.activeDef();
     for (Id i = 0; i < (Id)doc.state.instances.size(); ++i) {
         Instance& in = doc.state.instances[i];
         if (!in.alive || in.parent != level || in.def < 0 || in.def >= (Id)isMine.size() || !isMine[in.def]) continue;
+        if (in.entity.classname != "func_detail" && isMine[in.def] == 2) continue;
+        if (in.entity.targetname != by && !(isMine[in.def] == 1 && in.entity.targetname.empty())) continue;
         const Vec3 at = in.xf.transformPoint(Vec3());
         if (!inRegion(at.x, at.y)) continue;
         in.alive = false;
@@ -186,7 +235,7 @@ PlantResult plantSurface(Document& doc, Id surface, const Mesh& ground, const st
     for (size_t i = 0; i < props.size(); ++i) {
         const SurfaceProp& p = props[i];
         if (variants[i].empty() || p.density <= 0) continue;
-        const bool solid = p.generator == "Rock Generator";
+        const bool solid = p.collides;
         const double cell = std::max(0.3, std::sqrt(100.0 / p.density));
         const uint32_t sd = uint32_t(p.seed) * 2654435761U + uint32_t(i) * 40503U + uint32_t(surface) * 977U + 17U;
         for (const Tri& t : tris) {
@@ -210,14 +259,27 @@ PlantResult plantSurface(Document& doc, Id surface, const Mesh& ground, const st
                     if (wet) continue;   // (nothing planted under water)
                     const double grow = std::clamp(w0 * t.s[0] + w1 * t.s[1] + w2 * t.s[2], 0.05, 20.0);
                     const double size = (p.sizeMin + (std::max(p.sizeMax, p.sizeMin) - p.sizeMin) * surfaceHash(sd, k, j, 4)) * grow;
-                    const double yaw = surfaceHash(sd, k, j, 5) * kTurn;
+                    // its turns: X, then Y, then Z (Z's hash the one trees always had: what was planted stays)
+                    double turn[3];
+                    for (int a = 0; a < 3; ++a) {
+                        const double h = a == 2 ? surfaceHash(sd, k, j, 5) : surfaceHash(sd, k, j, 7 + uint32_t(a));
+                        turn[a] = (p.random[a] ? (2 * h - 1) * p.angle[a] : p.angle[a]) * kTurn / 360;
+                    }
+                    Mat4 turned = Mat4::rotation(Vec3(0, 0, 1), turn[2]) * Mat4::rotation(Vec3(0, 1, 0), turn[1]) * Mat4::rotation(Vec3(1, 0, 0), turn[0]);
+                    if (p.followGround) {   // (square to the slope: up turned onto the ground's normal)
+                        Vec3 n = (t.p[1] - t.p[0]).cross(t.p[2] - t.p[0]).normalized();
+                        if (n.z < 0) n = n * -1.0;
+                        const Vec3 axis = Vec3(0, 0, 1).cross(n);
+                        if (axis.length() > 1e-6) turned = Mat4::rotation(axis.normalized(), std::acos(std::clamp(n.z, -1.0, 1.0))) * turned;
+                    }
                     const Id def = variants[i][std::min(variants[i].size() - 1, size_t(surfaceHash(sd, k, j, 6) * variants[i].size()))];
                     Instance in;
                     in.def = def;
                     in.parent = level;
                     in.collides = solid;   // (trees, bushes and crystals: only seen, their leaves walked through)
                     in.entity.classname = "func_detail";   // (left out far off: Spatia's level of detail)
-                    in.xf = Mat4::translation(P) * Mat4::rotation(Vec3(0, 0, 1), yaw) * Mat4::scale(Vec3(size, size, size));
+                    in.entity.targetname = by;
+                    in.xf = Mat4::translation(P) * turned * Mat4::scale(Vec3(size, size, size));
                     doc.state.instances.push_back(in);
                     ++res.planted;
                 }

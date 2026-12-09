@@ -28,6 +28,7 @@ SurfaceScatter strew(int shape, double density, double lo, double hi, double sin
 SurfaceProp plant(const char* generator, const char* kind, double per100, double lo, double hi, int variants, uint32_t seed) {
     SurfaceProp p;
     p.generator = generator, p.kind = kind, p.density = per100, p.sizeMin = lo, p.sizeMax = hi, p.variants = variants, p.seed = seed;
+    p.collides = p.generator == "Rock Generator";
     return p;
 }
 

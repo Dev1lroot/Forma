@@ -1424,7 +1424,7 @@ static bool isImportableFile(const QString& p) {
 
 // One model file as a prefab-shaped model (AssetLibrary.h: modelAsPrefab), read
 // on its own, apart from the document.
-static bool loadModelPart(const QString& path, double printMetersPerUnit, ModelState& out, QString* err) {
+bool loadModelPart(const QString& path, double printMetersPerUnit, ModelState& out, QString* err) {
     if (isSceneFile(path)) return loadPrefab(path, out, nullptr, nullptr, err);
     Document tmp;
     if (path.endsWith(".obj", Qt::CaseInsensitive)) {

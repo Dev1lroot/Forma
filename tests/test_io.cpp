@@ -82,6 +82,10 @@ int main(int argc, char** argv) {
         SurfaceProp tree;
         tree.generator = "Tree Generator", tree.kind = "Conifer", tree.density = 2.5, tree.sizeMin = 0.7, tree.sizeMax = 1.4, tree.variants = 5, tree.seed = 42;
         grass.surface.props.push_back(tree);
+        SurfaceProp mine;   // a component of the model, laid flat (X exactly 90), random about Z, square to the slope
+        mine.generator.clear(), mine.component = "c0ffee", mine.random[0] = false, mine.angle[0] = 90, mine.angle[2] = 45;
+        mine.followGround = true, mine.collides = true;
+        grass.surface.props.push_back(mine);
         d.addMaterial(grass);
         for (Vertex& v : d.mesh().vertices)
             if (v.alive) v.paint.push_back({0, 0.5f, 1.75f});
@@ -98,8 +102,9 @@ int main(int argc, char** argv) {
         CHECK(saveNative(d, p, {}));
         Document e;
         CHECK(loadNative(e, p, nullptr));
-        CHECK(e.state.materials.size() == 1 && e.state.materials[0].surfaceOnly && e.state.materials[0].surface.props.size() == 1);
+        CHECK(e.state.materials.size() == 1 && e.state.materials[0].surfaceOnly && e.state.materials[0].surface.props.size() == 2);
         CHECK(e.state.materials[0].surface.props[0] == tree);
+        CHECK(e.state.materials[0].surface.props.size() == 2 && e.state.materials[0].surface.props[1] == mine);
         int scaled = 0;
         for (const Vertex& v : e.mesh().vertices)
             for (const PaintWeight& w : v.paint) scaled += w.material == 0 && std::fabs(w.scale - 1.75f) < 1e-4f && std::fabs(w.weight - 0.5f) < 1e-4f;

@@ -1037,8 +1037,10 @@ void TerrainPanel::editSurfaceChosen(bool asNew) {
         m.name = base;
     }
     const SurfaceSpec before = m.surface;
-    if (!editSurface(this, m)) return;
+    if (!editSurface(this, m, doc_->state)) return;
     doc_->beginOp(asNew ? "New Surface" : "Edit Surface");
+    QString unread;
+    if (!importSurfaceModels(*doc_, m, &unread)) emit vp_->statusText(unread);   // (model files chosen: components now)
     if (id == kNone) {
         doc_->state.materials.push_back(m);
         id = (Id)doc_->state.materials.size() - 1;
@@ -1054,6 +1056,7 @@ void TerrainPanel::editSurfaceChosen(bool asNew) {
         if (!r.ok) emit vp_->statusText(r.error);
     }
     doc_->commitOp();
+    doc_->notifyChanged();
     TerrainSettings& ts = TerrainSettings::instance();
     ts.setSurface(QString::fromStdString(m.name), ts.surfaceDensity(), ts.surfaceScale());
     fillSurfaces();

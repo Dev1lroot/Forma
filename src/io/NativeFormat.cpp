@@ -244,10 +244,17 @@ QJsonObject surfaceToJson(const SurfaceSpec& s) {
                               {"tint", QJsonArray{t.tint.r, t.tint.g, t.tint.b}}});
     if (!sc.isEmpty()) o["scatter"] = sc;
     QJsonArray pr;
-    for (const SurfaceProp& p : s.props)
-        pr.append(QJsonObject{{"generator", QString::fromStdString(p.generator)}, {"kind", QString::fromStdString(p.kind)},
-                              {"density", p.density}, {"size", QJsonArray{p.sizeMin, p.sizeMax}}, {"variants", p.variants},
-                              {"seed", (double)p.seed}});
+    for (const SurfaceProp& p : s.props) {
+        QJsonObject j{{"density", p.density}, {"size", QJsonArray{p.sizeMin, p.sizeMax}}, {"seed", (double)p.seed},
+                      {"random", QJsonArray{p.random[0], p.random[1], p.random[2]}}, {"angle", QJsonArray{p.angle[0], p.angle[1], p.angle[2]}},
+                      {"collides", p.collides}};
+        if (p.component.empty())
+            j["generator"] = QString::fromStdString(p.generator), j["kind"] = QString::fromStdString(p.kind), j["variants"] = p.variants;
+        else
+            j["component"] = QString::fromStdString(p.component);
+        if (p.followGround) j["followGround"] = true;
+        pr.append(j);
+    }
     if (!pr.isEmpty()) o["props"] = pr;
     if (s.vary || s.varyTint > 0)
         o["variation"] = QJsonObject{{"tiles", s.vary}, {"seed", (double)s.varySeed}, {"tint", s.varyTint}, {"scale", s.varyScale}};
@@ -293,13 +300,21 @@ SurfaceSpec surfaceFromJson(const QJsonObject& o) {
         if (s.props.size() >= 16) break;
         const QJsonObject t = v.toObject();
         SurfaceProp p;
-        p.generator = t["generator"].toString(QStringLiteral("Tree Generator")).toStdString();
+        p.generator = t["generator"].toString(t.contains("component") ? QString() : QStringLiteral("Tree Generator")).toStdString();
         p.kind = t["kind"].toString().toStdString();
         p.density = num(t["density"], 1, 0, 10000);
         const QJsonArray sz = t["size"].toArray();
         if (sz.size() == 2) p.sizeMin = num(sz[0], 0.8, 0.01, 100), p.sizeMax = num(sz[1], 1.25, 0.01, 100);
         p.variants = (int)num(t["variants"], 4, 1, 32);
         p.seed = seed(t["seed"]);
+        p.component = t["component"].toString().left(128).toStdString();
+        const QJsonArray rnd = t["random"].toArray(), ang = t["angle"].toArray();
+        for (int k = 0; k < 3; ++k) {
+            if (rnd.size() == 3) p.random[k] = rnd[k].toBool();
+            if (ang.size() == 3) p.angle[k] = num(ang[k], p.angle[k], -360, 360);
+        }
+        p.followGround = t["followGround"].toBool();
+        p.collides = t["collides"].toBool(p.component.empty() && p.generator == "Rock Generator");   // (before: rocks did)
         s.props.push_back(p);
     }
     if (const QJsonObject va = o["variation"].toObject(); !va.isEmpty()) {
