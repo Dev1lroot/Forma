@@ -3446,6 +3446,20 @@ int runSelfTest(MainWindow& w) {
         d.check(doc.state.instances[door].entity.script != "var x = ;", "and undo");
         props->refresh();
 
+        // func_water: the Water tab shows the template shader; only one's own is stored.
+        props->setClass(QStringLiteral("func_water"));
+        d.check(props->shaderEdit()->toPlainText() == EntityProperties::underwaterTemplate() && doc.state.instances[door].entity.shader.empty(),
+                "a func_water shows the underwater template");
+        props->shaderEdit()->setPlainText(QStringLiteral("void main() { frag = vec4(1.0); }"));
+        props->applyShader();
+        d.check(doc.state.instances[door].entity.shader == "void main() { frag = vec4(1.0); }", "its own underwater shader is stored");
+        props->shaderEdit()->setPlainText(EntityProperties::underwaterTemplate());
+        props->applyShader();
+        d.check(doc.state.instances[door].entity.shader.empty(), "the template as it is stores nothing");
+        for (int k = 0; k < 3; ++k) doc.undo();
+        props->refresh();
+        d.check(doc.state.instances[door].entity.classname == "func_door", "and undo back to the door");
+
         const QString path = QDir(data.path()).filePath(QStringLiteral("anim.forma"));
         QString err;
         d.check(saveNative(doc, path, {}, &err), "the model with its entities saves");

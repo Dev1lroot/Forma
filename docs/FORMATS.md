@@ -176,7 +176,10 @@ thumbnail.png         a picture of it (256 px) for file managers' previews; Form
   into the world in Spatia, facing its `target`).
 - `entities`: what an instance does (doors, buttons, actors, their scripts, physics), by the instance's number.
   `func_water` is water: its component's top face is the water's outline and level, walked into (`collision: false`)
-  and swum in (Spatia: Jump held swims up); it has no script and doesn't move.
+  and swum in (Spatia: Jump held swims up); it has no script and doesn't move. Its own keys: `shader`, a GLSL fragment
+  shader Spatia draws the world through while the eye is in the water (none: Strata's underwater look);
+  `waterColor`, `[r, g, b]` 0..1, the water's colour seen from inside (none: its material's), the shader's
+  `uWaterColor`; `visibility`, how far one sees through it in metres (default 16), the shader's `uVisibility`.
   `func_detail` is detail (the Surface Painter plants its trees, bushes, rocks and crystals so): drawn only as near as
   its size makes worth it (Spatia: some 55 metres a metre of its height), fading out before; it is still walked on
   and into where it collides, has no script and doesn't move.

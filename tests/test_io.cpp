@@ -98,6 +98,9 @@ int main(int argc, char** argv) {
         in.collides = false;
         in.entity.classname = "func_water";
         in.entity.shader = "void main() { frag = vec4(0.0, 0.2, 0.1, 1.0); }";
+        in.entity.waterTinted = true;
+        in.entity.waterColor = Color(0.1f, 0.3f, 0.2f);
+        in.entity.waterVisibility = 7.5;
         d.state.instances.push_back(in);
         QString p = dir.filePath("surface.scena");
         CHECK(saveNative(d, p, {}));
@@ -112,6 +115,7 @@ int main(int argc, char** argv) {
         CHECK(scaled == 4);
         CHECK(e.state.instances.size() == 1 && e.state.instances[0].entity.classname == "func_water" && !e.state.instances[0].collides);
         CHECK(e.state.instances.size() == 1 && e.state.instances[0].entity.shader == d.state.instances[0].entity.shader);
+        CHECK(e.state.instances.size() == 1 && e.state.instances[0].entity == d.state.instances[0].entity);
     }
 
     {

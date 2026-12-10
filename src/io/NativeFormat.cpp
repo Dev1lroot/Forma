@@ -741,6 +741,10 @@ QByteArray modelToJson(const ModelState& stateIn, const QJsonObject& view) {
             e["startState"] = QString::fromStdString(in.entity.startState);
             e["script"] = QString::fromStdString(in.entity.script);
             if (!in.entity.shader.empty()) e["shader"] = QString::fromStdString(in.entity.shader);
+            if (in.entity.classname == "func_water") {
+                if (in.entity.waterTinted) e["waterColor"] = QJsonArray{in.entity.waterColor.r, in.entity.waterColor.g, in.entity.waterColor.b};
+                e["visibility"] = in.entity.waterVisibility;
+            }
             if (in.entity.physics) {
                 e["physics"] = true;
                 e["mass"] = in.entity.mass;
@@ -1351,6 +1355,11 @@ bool modelFromJson(const QByteArray& json, ModelState& st, QJsonObject* view, QS
             in.entity.startState = e["startState"].toString().toStdString();
             in.entity.script = e["script"].toString().toStdString();
             in.entity.shader = e["shader"].toString().toStdString();
+            if (const QJsonArray wc = e["waterColor"].toArray(); wc.size() >= 3) {
+                in.entity.waterTinted = true;
+                in.entity.waterColor = Color((float)wc[0].toDouble(), (float)wc[1].toDouble(), (float)wc[2].toDouble());
+            }
+            in.entity.waterVisibility = std::max(0.1, e.value("visibility").toDouble(in.entity.waterVisibility));
             in.entity.physics = e["physics"].toBool();
             in.entity.mass = e.value("mass").toDouble(in.entity.mass);
             in.entity.friction = e.value("friction").toDouble(in.entity.friction);

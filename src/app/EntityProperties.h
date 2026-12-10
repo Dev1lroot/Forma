@@ -8,6 +8,8 @@
 #include <QWidget>
 
 #include <functional>
+#include <optional>
+#include <string>
 #include <vector>
 
 class QCheckBox;
@@ -20,6 +22,7 @@ class QPlainTextEdit;
 class QPushButton;
 class QTableWidget;
 class QTabWidget;
+class QToolButton;
 
 namespace forma {
 
@@ -42,6 +45,9 @@ public:
     void setPhysics(bool on, double mass);
     void setCollides(bool on);   // walked on and bumped into (Game Mode, Spatia), or only seen
     QPlainTextEdit* scriptEdit() const { return script_; }
+    QPlainTextEdit* shaderEdit() const { return shader_; }
+    // The underwater shader shown when a func_water has none of its own: Strata's look, written out.
+    static const QString& underwaterTemplate();
     QString message() const;
     // Targets tab.
     void addTarget(const std::string& name, double delay);
@@ -93,8 +99,17 @@ private:
     QPushButton* remove_;
     QComboBox* preset_;
     QPlainTextEdit* script_;
+    QWidget* physicsPage_;
+    QWidget* animationPage_;    // (hidden for what doesn't move: water, detail)
+    QWidget* scriptsPage_;
+    QWidget* targetsPage_;
+    QWidget* sourcesPage_;
     QWidget* waterPage_;        // (the Water tab: only for func_water)
+    QCheckBox* waterTinted_;
+    QToolButton* waterColor_;
+    QDoubleSpinBox* visibility_;
     QPlainTextEdit* shader_;
+    std::optional<std::string> lastShader_;   // the stored shader the editor last showed
     QLabel* message_;
     // tabs of plugins (plugin/FormatPlugin.h): each its own page, hidden when it has nothing to show
     struct PluginTab { FormatPlugin* plugin; QWidget* page; };
