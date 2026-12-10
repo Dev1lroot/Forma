@@ -240,6 +240,13 @@ private:
     std::map<std::string, std::unique_ptr<QOpenGLShaderProgram>> surfaceProgs_; // by source; null = does not compile
     std::map<std::string, QString> surfaceLogs_;
     std::map<std::string, std::vector<ShaderProp>> surfaceProps_;
+    // a shader that moves its surface (displace()): its depth-only program, for the shadow and depth passes
+    std::map<std::string, std::unique_ptr<QOpenGLShaderProgram>> displaceDepthProgs_;   // by source; null = none
+    const Document* frameDoc_ = nullptr;   // (the document being drawn: the depth passes find batches' materials in it)
+    QOpenGLShaderProgram* displaceDepthProgram(const Material& m);
+    void setShaderProps(QOpenGLShaderProgram* p, const Material& mat, Id matId, bool bindMaps);
+    // depth only, moved as its material's shader moves it (else the plain depth program); vp: the view's
+    void drawBatchDepth(const Batch& b, const Mat4& vp, const Mat4& xf);
     std::unique_ptr<QOpenGLShaderProgram> pbrProg_; // the standard PBR shader
     QElapsedTimer clock_;
     bool animated_ = false;

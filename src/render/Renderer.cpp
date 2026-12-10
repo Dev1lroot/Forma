@@ -43,6 +43,42 @@ void main() {
 }
 )";
 
+// kFaceVS for a custom shader that moves its surface: its displace() runs on each vertex, in the world (core/
+// Material.h: shaderVertexDecls, shaderVertexCode). Its own code keeps its line numbers (string 1).
+std::string displaceVertexSource(const std::string& user) {
+    std::string src = R"(#version 330 core
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec3 aNormal;
+layout(location=2) in vec2 aUvF;
+layout(location=3) in vec2 aUvB;
+layout(location=4) in vec4 aColF;
+layout(location=5) in vec4 aColB;
+layout(location=6) in vec4 aSurf;
+layout(location=7) in vec2 aAtlas;
+uniform mat4 uModel;
+uniform mat4 uViewProj;
+uniform mat3 uNrm;
+uniform bool uBake;
+out vec3 vN; out vec3 vWorld; out vec2 vUvF; out vec2 vUvB; out vec4 vColF; out vec4 vColB; out vec4 vSurf;
+)";
+    src += forma::shaderVertexDecls();
+    src += "#line 1 1\n" + forma::shaderVertexCode(user) + "\n#line 1 2\n";
+    src += R"(void main() {
+    vUvF = aUvF; vUvB = aUvB; vColF = aColF; vColB = aColB; vSurf = aSurf;
+    Vertex v;
+    v.position = (uModel * vec4(aPos, 1.0)).xyz;
+    v.normal = normalize(uNrm * aNormal);
+    v.uv = aUvF;
+    v.pinned = aSurf.y < 0.5 ? aSurf.z : 0.0;   // (a cut surface's vertex: its seed says it is pinned)
+    if (!uBake) displace(v);
+    vWorld = v.position;
+    vN = v.normal;
+    gl_Position = uBake ? vec4(aAtlas * 2.0 - 1.0, 0.0, 1.0) : uViewProj * vec4(v.position, 1.0);
+}
+)";
+    return src;
+}
+
 // Sun shadows (1 = lit, 0 = in shadow). The point is pushed along its normal
 // by the bias to avoid self-shadowing acne.
 //  * uShadowMap: the whole model, 3x3 PCF (the editor's shadows).
@@ -372,6 +408,7 @@ struct Surface {
     float seed;      // a thing's own random number, 0 .. 1
     float height;    // the surface's height here, 0 .. 1 (its relief: stones' tops high, the cracks low)
 };
+struct Vertex { vec3 position; vec3 normal; vec2 uv; float pinned; };   // (displace()'s: core/Material.h; it runs per vertex)
 )" SURFACE_HELPERS_GLSL;
 
 const char* kPbrTail = R"(
@@ -1063,6 +1100,8 @@ void Renderer::cleanup() {
     freeAoTargets();
     forgetUniformLocations();
     surfaceProgs_.clear();
+    displaceDepthProgs_.clear();
+    frameDoc_ = nullptr;
     surfaceLogs_.clear();
     surfaceProps_.clear();
     pbrProg_.reset();
@@ -1141,7 +1180,8 @@ bool Renderer::compileSurfaceShader(const std::string& source, QString* log) {
     if (it == surfaceProgs_.end()) {
         auto prog = std::make_unique<QOpenGLShaderProgram>();
         const QByteArray fs = pbrFragmentSource(source);
-        bool ok = prog->addShaderFromSourceCode(QOpenGLShader::Vertex, kFaceVS);
+        const std::string vs = shaderDisplaces(source) ? displaceVertexSource(source) : std::string(kFaceVS);
+        bool ok = prog->addShaderFromSourceCode(QOpenGLShader::Vertex, vs.c_str());
         ok = ok && prog->addShaderFromSourceCode(QOpenGLShader::Fragment, fs.constData());
         ok = ok && prog->link();
         forgetUniformLocations();
@@ -1153,6 +1193,46 @@ bool Renderer::compileSurfaceShader(const std::string& source, QString* log) {
     }
     if (log) *log = it->second ? QString() : surfaceLogs_[source];
     return it->second != nullptr;
+}
+
+QOpenGLShaderProgram* Renderer::displaceDepthProgram(const Material& m) {
+    if (!m.customShader() || !shaderDisplaces(m.shader) || !compileSurfaceShader(m.shader)) return nullptr;
+    auto it = displaceDepthProgs_.find(m.shader);
+    if (it == displaceDepthProgs_.end()) {
+        auto prog = std::make_unique<QOpenGLShaderProgram>();
+        const std::string vs = displaceVertexSource(m.shader);
+        bool ok = prog->addShaderFromSourceCode(QOpenGLShader::Vertex, vs.c_str());
+        ok = ok && prog->addShaderFromSourceCode(QOpenGLShader::Fragment, kDepthFS);
+        ok = ok && prog->link();
+        forgetUniformLocations();
+        if (!ok) prog.reset();
+        it = displaceDepthProgs_.emplace(m.shader, std::move(prog)).first;
+    }
+    return it->second.get();
+}
+
+void Renderer::drawBatchDepth(const Batch& b, const Mat4& vp, const Mat4& xf) {
+    const Material* m = frameDoc_ && b.advFront ? frameDoc_->material(b.matFront) : nullptr;
+    QOpenGLShaderProgram* p = m ? displaceDepthProgram(*m) : nullptr;
+    if (!p) {
+        depthProg_->bind();
+        setMat(depthProg_.get(), "uMVP", vp * xf);
+        glDrawArrays(GL_TRIANGLES, b.first, b.count);
+        return;
+    }
+    p->bind();
+    setMat(p, "uModel", xf);
+    setMat(p, "uViewProj", vp);
+    {
+        Mat4 inv = xf.inverted();
+        float n[9];
+        for (int r = 0; r < 3; ++r)
+            for (int c = 0; c < 3; ++c) n[r * 3 + c] = (float)inv.at(c, r);
+        p->setUniformValue(uloc(p, "uNrm"), QMatrix3x3(n));
+    }
+    p->setUniformValue(uloc(p, "uBake"), false);
+    setShaderProps(p, *m, b.matFront, true);
+    glDrawArrays(GL_TRIANGLES, b.first, b.count);
 }
 
 QOpenGLShaderProgram* Renderer::surfaceProgram(const Material& m) {
@@ -1356,6 +1436,7 @@ void Renderer::buildMesh(MeshGpu& g, const Mesh& m, const Document& doc, Id def)
         const PaintList* paint;
         Id vid;            // (kNone: made by the relief)
         float height;
+        float pinned = 0;  // (a cut vertex a shader's displace() must leave: aSurf's seed)
     };
     std::vector<Corner> cs;
     for (Id f = 0; f < (Id)m.faces.size(); ++f) {
@@ -1389,7 +1470,7 @@ void Renderer::buildMesh(MeshGpu& g, const Mesh& m, const Document& doc, Id def)
             for (const auto& t : rit->second)
                 for (uint32_t k : t) {
                     const SurfaceVertex& sv = surf.verts[k];
-                    cs.push_back({sv.p, sv.rest, sv.n, &surf.paint[k], kNone, sv.height});
+                    cs.push_back({sv.p, sv.rest, sv.n, &surf.paint[k], kNone, sv.height, sv.seed});
                 }
         } else {
             for (const auto& t : faceTriIds[f])
@@ -1406,7 +1487,7 @@ void Renderer::buildMesh(MeshGpu& g, const Mesh& m, const Document& doc, Id def)
                 auto hw = heatOf.find(c.vid);
                 cf = cb = heatColor(hw != heatOf.end() ? hw->second : 0.0f);
             }
-            put(en.data, c.p, c.n, uf, ub, cf, cb, 0, 0, 0, c.height);
+            put(en.data, c.p, c.n, uf, ub, cf, cb, 0, 0, c.pinned, c.height);
             ft.push_back((float)c.p.x);
             ft.push_back((float)c.p.y);
             ft.push_back((float)c.p.z);
@@ -1663,11 +1744,48 @@ void Renderer::drawMeshFaces(const MeshGpu& g, const Document& doc, const Camera
     if (mirrored) glFrontFace(GL_CCW);
 }
 
+// A custom shader's own uniforms: _Time, its properties (as set, else their default()); for a depth pass also its
+// maps (displace() may read them), on the units drawSurfaceSide gives them.
+void Renderer::setShaderProps(QOpenGLShaderProgram* p, const Material& mat, Id matId, bool bindMaps) {
+    if (const int timeLoc = p->uniformLocation("_Time"); timeLoc >= 0) { // only when the shader really reads it
+        p->setUniformValue(timeLoc, (float)(clock_.elapsed() * 0.001));
+        animated_ = true;
+    }
+    if (bindMaps) {
+        static const char* const kSamplers[MapSlotCount] = {"_NormalMap", "_MetallicMap", "_RoughnessMap", "_OcclusionMap",
+                                                            "_HeightMap", "_EmissionMap", "_OpacityMap"};
+        p->setUniformValue(uloc(p, "_BaseMap"), 3);
+        glActiveTexture(GL_TEXTURE3);
+        glBindTexture(GL_TEXTURE_2D, textureFor(matId));
+        for (int i = 0; i < MapSlotCount; ++i) {
+            p->setUniformValue(kSamplers[i], 4 + i);
+            glActiveTexture(GL_TEXTURE4 + i);
+            glBindTexture(GL_TEXTURE_2D, textureFor(matId, i));
+        }
+        glActiveTexture(GL_TEXTURE0);
+    }
+    if (!mat.customShader()) return;
+    auto cached = surfaceProps_.find(mat.shader);
+    if (cached == surfaceProps_.end()) cached = surfaceProps_.emplace(mat.shader, parseShaderProps(mat.shader)).first;
+    for (const ShaderProp& sp : cached->second) {
+        auto it = mat.shaderProps.find(sp.name);
+        const std::array<float, 4> v = it != mat.shaderProps.end() ? it->second : sp.def;
+        const QByteArray name = QByteArray::fromStdString(sp.name);
+        switch (sp.components) {
+        case 1: p->setUniformValue(name.constData(), v[0]); break;
+        case 2: p->setUniformValue(name.constData(), QVector2D(v[0], v[1])); break;
+        case 3: p->setUniformValue(name.constData(), QVector3D(v[0], v[1], v[2])); break;
+        default: p->setUniformValue(name.constData(), QVector4D(v[0], v[1], v[2], v[3])); break;
+        }
+    }
+}
+
 void Renderer::drawSurfaceSide(const Batch& b, const Material& mat, Id matId, const Camera& cam, const RenderStyle& st,
                                const Mat4& model, float fade, float alpha) {
     QOpenGLShaderProgram* p = surfaceProgram(mat);
     p->bind();
     setMat(p, "uMVP", cam.viewProjection() * model);
+    setMat(p, "uViewProj", cam.viewProjection());
     setMat(p, "uModel", model);
     {
         Mat4 inv = model.inverted();
@@ -1682,10 +1800,6 @@ void Renderer::drawSurfaceSide(const Batch& b, const Material& mat, Id matId, co
     auto rgb = [](const Color& c, float k = 1.0f) { return QVector3D(c.r * k, c.g * k, c.b * k); };
     p->setUniformValue(uloc(p, "uFade"), fade > 0 ? 0.55f : 0.0f);
     p->setUniformValue(uloc(p, "uAlpha"), alpha);
-    if (const int timeLoc = p->uniformLocation("_Time"); timeLoc >= 0) { // only when the shader really reads it
-        p->setUniformValue(timeLoc, (float)(clock_.elapsed() * 0.001));
-        animated_ = true;
-    }
     p->setUniformValue(uloc(p, "uEye"), vec3(cam.eye));
     p->setUniformValue(uloc(p, "uForward"), vec3(cam.forward()));
     p->setUniformValue(uloc(p, "uPerspective"), cam.perspective);
@@ -1741,21 +1855,7 @@ void Renderer::drawSurfaceSide(const Batch& b, const Material& mat, Id matId, co
         glBindTexture(GL_TEXTURE_2D, textureFor(matId, i));
     }
     glActiveTexture(GL_TEXTURE0);
-    if (mat.customShader()) {
-        auto cached = surfaceProps_.find(mat.shader);
-        if (cached == surfaceProps_.end()) cached = surfaceProps_.emplace(mat.shader, parseShaderProps(mat.shader)).first;
-        for (const ShaderProp& sp : cached->second) {
-            auto it = mat.shaderProps.find(sp.name);
-            const std::array<float, 4> v = it != mat.shaderProps.end() ? it->second : sp.def;
-            const QByteArray name = QByteArray::fromStdString(sp.name);
-            switch (sp.components) {
-            case 1: p->setUniformValue(name.constData(), v[0]); break;
-            case 2: p->setUniformValue(name.constData(), QVector2D(v[0], v[1])); break;
-            case 3: p->setUniformValue(name.constData(), QVector3D(v[0], v[1], v[2])); break;
-            default: p->setUniformValue(name.constData(), QVector4D(v[0], v[1], v[2], v[3])); break;
-            }
-        }
-    }
+    setShaderProps(p, mat, matId, false);
     glDrawArrays(GL_TRIANGLES, b.first, b.count);
     for (int i = 0; i <= MapSlotCount; ++i) {
         glActiveTexture(GL_TEXTURE3 + i);
@@ -2080,14 +2180,12 @@ bool Renderer::renderSceneDepth(const std::vector<std::pair<const MeshGpu*, Mat4
         glClear(GL_DEPTH_BUFFER_BIT);
         glEnable(GL_DEPTH_TEST);
         glDepthFunc(GL_LEQUAL);
-        depthProg_->bind();
         if (culling_) glEnable(GL_CULL_FACE);
         for (const auto& [g, xf] : meshes) {
-            setMat(depthProg_.get(), "uMVP", cam.viewProjection() * xf);
             if (xf.det3() < 0) glFrontFace(GL_CW);
             glBindVertexArray(g->vao);
             for (const Batch& b : g->batches)
-                if (!b.transparent && !b.paint && !b.shell && !b.cutout) glDrawArrays(GL_TRIANGLES, b.first, b.count);
+                if (!b.transparent && !b.paint && !b.shell && !b.cutout) drawBatchDepth(b, cam.viewProjection(), xf);
             glFrontFace(GL_CCW);
         }
         glDisable(GL_CULL_FACE);
@@ -2168,12 +2266,10 @@ void Renderer::drawShadowCasters(unsigned fbo, int size, const Mat4& vp, const s
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_POLYGON_OFFSET_FILL);
     glPolygonOffset(2.0f, 4.0f);
-    depthProg_->bind();
     for (const auto& [g, xf] : casters) {
-        setMat(depthProg_.get(), "uMVP", vp * xf);
         glBindVertexArray(g->vao);
         for (const Batch& b : g->batches)
-            if (!b.transparent && !b.paint && !b.shell && !b.cutout) glDrawArrays(GL_TRIANGLES, b.first, b.count);
+            if (!b.transparent && !b.paint && !b.shell && !b.cutout) drawBatchDepth(b, vp, xf);
     }
     glBindVertexArray(0);
     glDisable(GL_POLYGON_OFFSET_FILL);
@@ -2386,6 +2482,7 @@ void Renderer::collectEdges(const Mesh& m, const Mat4& model, const Document& do
 void Renderer::render(const Document& doc, const Camera& cam, const Preview& preview, double dpr) {
     if (!initialized_) return;
     animated_ = false;
+    frameDoc_ = &doc;
     const ModelState& ms = doc.state;
     const RenderStyle& st = doc.style;
     vpW_ = (int)std::lround(cam.width * dpr);
