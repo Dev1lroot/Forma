@@ -47,8 +47,11 @@ struct WaterBody {
 };
 std::vector<WaterBody> waterBodies(const Document& doc);
 // Fills the hollow dug round `points` (world XY; the ground under `level` near them) with water `level` high: a
-// func_water entity, walked through, swum in in Spatia (Jump held: up). Joins a body of water at about the same
+// func_water entity, a volume down under the ground it fills: walked into, swum in, seen under in Spatia. Joins a body of water at about the same
 // level that it touches.
 Id addWater(Document& doc, const Mesh& ground, const std::vector<Vec3>& points, double radius, double level);
+// A body of water's shape: `outline` (XY, round) as its top at z = 0, straight sides `depth` down, a bottom; every
+// face of `material`, seen from both sides
+bool waterPrism(Mesh& m, const std::vector<Vec3>& outline, double depth, Id material);
 
 } // namespace forma

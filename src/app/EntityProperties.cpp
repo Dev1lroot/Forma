@@ -15,6 +15,8 @@
 #include <QTimer>
 #include <QToolButton>
 #include <QFontDatabase>
+#include <QFile>
+#include <QFileDialog>
 #include <QCheckBox>
 #include <QFormLayout>
 #include <QGridLayout>
@@ -73,7 +75,7 @@ EntityProperties::EntityProperties(Document* doc, Viewport* vp, QWidget* parent)
     int nClasses = 0;
     const char* const* classes = entityClasses(&nClasses);
     for (int i = 0; i < nClasses; ++i) class_->addItem(QString::fromLatin1(classes[i]), QString::fromLatin1(classes[i]));
-    class_->setToolTip(QStringLiteral("func_door opens by itself or by what targets it, func_button fires its target, func_actor runs its own script, func_water is water players walk into and swim in, func_detail is detail (trees, rocks) Spatia leaves out when it is too far off to be seen."));
+    class_->setToolTip(QStringLiteral("func_door opens by itself or by what targets it, func_button fires its target, func_actor runs its own script, func_water is a volume of water players swim in and see under (its shader on the Water tab), func_detail is detail (trees, rocks) Spatia leaves out when it is too far off to be seen."));
     form->addRow(QStringLiteral("Class:"), class_);
     name_ = new QLineEdit(this);
     name_->setPlaceholderText(QStringLiteral("what targets call it; a group's name is a namespace"));
@@ -204,6 +206,67 @@ EntityProperties::EntityProperties(Document* doc, Viewport* vp, QWidget* parent)
     addRow->addWidget(addSourceBtn);
     sl->addLayout(addRow);
     tabs_->addTab(sourcesPage, QStringLiteral("Sources"));
+    // --- Water (func_water): how Spatia shows the world while the eye is inside the volume.
+    waterPage_ = new QWidget(tabs_);
+    auto* wl = new QVBoxLayout(waterPage_);
+    wl->setContentsMargins(0, 8, 0, 0);
+    auto* waterHint = new QLabel(QStringLiteral(
+        "The water is this component's volume: players inside it swim, and while their eyes are in it Spatia draws the world through "
+        "this fragment shader. Empty: Strata's underwater look, tinted by the water's material.<br>"
+        "Given: <code>vUV</code>, <code>frag</code>, <code>uScene</code> (the picture), <code>uDepth</code>, <code>uTime</code>, "
+        "<code>uEye</code>, <code>uSurface</code> (the surface's height over the eye), <code>uWaterColor</code>, <code>uTexel</code>, "
+        "<code>uAspect</code>, <code>uInvView</code>; <code>viewPos(uv)</code>, <code>worldPos(uv)</code>, <code>sceneDistance(uv)</code>, "
+        "<code>viewDir(uv)</code>. Write <code>void main()</code>; a shader with its own <code>#version</code> is given nothing. "
+        "Spatia runs it only where the host allows custom shaders."), waterPage_);
+    waterHint->setWordWrap(true);
+    waterHint->setTextFormat(Qt::RichText);
+    wl->addWidget(waterHint);
+    auto* wrow = new QHBoxLayout();
+    auto* loadShader = new QPushButton(QStringLiteral("Load .frag…"), waterPage_);
+    auto* example = new QPushButton(QStringLiteral("Example"), waterPage_);
+    example->setToolTip(QStringLiteral("A small shader to start from: a green murk and a wobble"));
+    auto* useDefault = new QPushButton(QStringLiteral("Use Default"), waterPage_);
+    useDefault->setToolTip(QStringLiteral("Clears it: Spatia shows Strata's underwater look"));
+    auto* applyBtn = new QPushButton(QStringLiteral("Apply"), waterPage_);
+    for (QPushButton* b : {loadShader, example, useDefault}) wrow->addWidget(b);
+    wrow->addStretch(1);
+    wrow->addWidget(applyBtn);
+    wl->addLayout(wrow);
+    shader_ = new QPlainTextEdit(waterPage_);
+    shader_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    shader_->setLineWrapMode(QPlainTextEdit::NoWrap);
+    shader_->setTabStopDistance(shader_->fontMetrics().horizontalAdvance(' ') * 4);
+    shader_->setPlaceholderText(QStringLiteral("(Strata's underwater look)"));
+    wl->addWidget(shader_, 1);
+    tabs_->addTab(waterPage_, QStringLiteral("Water"));
+    connect(applyBtn, &QPushButton::clicked, this, [this] { applyShader(); });
+    connect(useDefault, &QPushButton::clicked, this, [this] {
+        shader_->clear();
+        applyShader();
+    });
+    connect(example, &QPushButton::clicked, this, [this] {
+        shader_->setPlainText(QStringLiteral(
+            "void main() {\n"
+            "    vec2 uv = vUV + vec2(sin(vUV.y * 20.0 + uTime * 2.0), cos(vUV.x * 18.0 + uTime * 1.6)) * 0.004;\n"
+            "    vec3 col = texture(uScene, uv).rgb;\n"
+            "    float fog = 1.0 - exp(-sceneDistance(uv) * 0.15);\n"
+            "    frag = vec4(mix(col, vec3(0.05, 0.25, 0.12), fog), 1.0);\n"
+            "}\n"));
+        applyShader();
+    });
+    connect(loadShader, &QPushButton::clicked, this, [this] {
+        const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("Underwater Shader"), QString(),
+                                                          QStringLiteral("GLSL fragment shaders (*.frag *.glsl *.fs);;All files (*)"));
+        if (path.isEmpty()) return;
+        QFile f(path);
+        if (!f.open(QIODevice::ReadOnly) || f.size() > 64 * 1024) {
+            message_->setText(QStringLiteral("Couldn't read %1 (at most 64 KB).").arg(path));
+            return;
+        }
+        shader_->setPlainText(QString::fromUtf8(f.readAll()));
+        applyShader();
+    });
+
     for (const LoadedPlugin& lp : Plugins::all()) // (a format's own: an Open Block Model's tags)
         if (const QString title = lp.format ? lp.format->propertiesTabTitle() : QString(); !title.isEmpty())
             if (QWidget* page = lp.format->createPropertiesTab(*doc_, tabs_)) {
@@ -295,9 +358,10 @@ EntityProperties::EntityProperties(Document* doc, Viewport* vp, QWidget* parent)
 QString EntityProperties::message() const { return message_->text(); }
 
 void EntityProperties::setInstance(Id instance) {
-    if (instance != inst_) applyScript();
+    if (instance != inst_) applyScript(), applyShader();
     inst_ = instance;
     script_->clear();
+    shader_->clear();
     refresh();
 }
 
@@ -305,6 +369,12 @@ void EntityProperties::applyScript() {
     if (updating_ || !instance() || !instance()->entity.isEntity()) return;
     const std::string text = script_->toPlainText().toStdString();
     if (text != instance()->entity.script) edit("Edit Script", [&](EntityProps& e) { e.script = text; });
+}
+
+void EntityProperties::applyShader() {
+    if (updating_ || !instance() || instance()->entity.classname != "func_water") return;
+    const std::string text = shader_->toPlainText().trimmed().isEmpty() ? std::string() : shader_->toPlainText().toStdString();
+    if (text != instance()->entity.shader) edit("Underwater Shader", [&](EntityProps& e) { e.shader = text; });
 }
 
 void EntityProperties::setClass(const QString& classname) {
@@ -410,6 +480,8 @@ void EntityProperties::refresh() {
     else if (message_->text().startsWith(QStringLiteral("Press F5")) || message_->text().startsWith(QStringLiteral("It needs")))
         message_->setText(QStringLiteral("Ready: try it in Game Mode (Ctrl+G)."));
     if (!script_->hasFocus() && script_->toPlainText().toStdString() != e.script) script_->setPlainText(QString::fromStdString(e.script));
+    tabs_->setTabVisible(tabs_->indexOf(waterPage_), e.classname == "func_water");
+    if (!shader_->hasFocus() && shader_->toPlainText().toStdString() != e.shader) shader_->setPlainText(QString::fromStdString(e.shader));
     updating_ = false;
 }
 
@@ -568,6 +640,7 @@ void EntityProperties::refreshSources() {
 
 void EntityProperties::closeEvent(QCloseEvent* e) {
     applyScript();
+    applyShader();
     QWidget::closeEvent(e);
 }
 

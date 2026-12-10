@@ -34,6 +34,8 @@ public:
     void refresh();
     // Stores the text of the script editor if it changed.
     void applyScript();
+    // func_water: stores the underwater shader's text if it changed (empty: Spatia's default, Strata's look).
+    void applyShader();
     // Sets the class as the combo box does, giving it a script if it has none.
     void setClass(const QString& classname);
     void choosePreset(const QString& name);
@@ -91,6 +93,8 @@ private:
     QPushButton* remove_;
     QComboBox* preset_;
     QPlainTextEdit* script_;
+    QWidget* waterPage_;        // (the Water tab: only for func_water)
+    QPlainTextEdit* shader_;
     QLabel* message_;
     // tabs of plugins (plugin/FormatPlugin.h): each its own page, hidden when it has nothing to show
     struct PluginTab { FormatPlugin* plugin; QWidget* page; };

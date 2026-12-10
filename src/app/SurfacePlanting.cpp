@@ -323,11 +323,45 @@ std::vector<WaterBody> waterBodies(const Document& doc) {
     return out;
 }
 
+bool waterPrism(Mesh& m, const std::vector<Vec3>& outline, double depth, Id material) {
+    if (outline.size() < 3 || depth <= 0) return false;
+    Vec3 mid;
+    for (const Vec3& p : outline) mid += p;
+    mid = mid * (1.0 / double(outline.size()));
+    const size_t n = outline.size();
+    std::vector<Id> top, bottom;
+    for (const Vec3& p : outline) top.push_back(m.addVertexRaw(Vec3(p.x, p.y, 0)));
+    for (const Vec3& p : outline) bottom.push_back(m.addVertexRaw(Vec3(p.x, p.y, -depth)));
+    for (size_t i = 0; i < n; ++i) {
+        m.addEdgeRaw(top[i], top[(i + 1) % n]);
+        m.addEdgeRaw(bottom[i], bottom[(i + 1) % n]);
+        m.addEdgeRaw(top[i], bottom[i]);
+    }
+    auto face = [&](const std::vector<Id>& loop, const Vec3& out) {
+        const Id f = m.addFaceRaw(loop, {}, out);
+        if (f == kNone) return false;
+        m.faces[f].front.material = m.faces[f].back.material = material;   // (seen from inside it too)
+        return true;
+    };
+    if (!face(top, Vec3(0, 0, 1))) return false;
+    std::vector<Id> under(bottom.rbegin(), bottom.rend());
+    face(under, Vec3(0, 0, -1));
+    for (size_t i = 0; i < n; ++i) {
+        const size_t j = (i + 1) % n;
+        Vec3 out = (outline[i] + outline[j]) * 0.5 - mid;
+        out.z = 0;
+        face({top[i], bottom[i], bottom[j], top[j]}, out.length() > 1e-9 ? out.normalized() : Vec3(1, 0, 0));
+    }
+    m.touch();
+    return true;
+}
+
 Id addWater(Document& doc, const Mesh& ground, const std::vector<Vec3>& points, double radius, double level) {
     if (points.empty()) return kNone;
     // what lies under the water: the ground's corners below it, near where it was dug
     std::vector<Vec3> wet;
     double bx0 = 1e300, by0 = 1e300, bx1 = -1e300, by1 = -1e300;
+    double deepest = level;   // (the deepest ground under it: where the volume's bottom goes)
     for (const Vertex& v : ground.vertices) {
         if (!v.alive || v.p.z >= level) continue;
         bool near = false;
@@ -335,6 +369,7 @@ Id addWater(Document& doc, const Mesh& ground, const std::vector<Vec3>& points, 
             if ((v.p.x - c.x) * (v.p.x - c.x) + (v.p.y - c.y) * (v.p.y - c.y) <= radius * radius * 1.5) near = true;
         if (!near) continue;
         wet.push_back(Vec3(v.p.x, v.p.y, 0));
+        deepest = std::min(deepest, v.p.z);
         bx0 = std::min(bx0, v.p.x), bx1 = std::max(bx1, v.p.x), by0 = std::min(by0, v.p.y), by1 = std::max(by1, v.p.y);
     }
     if (wet.size() < 3) return kNone;
@@ -347,6 +382,11 @@ Id addWater(Document& doc, const Mesh& ground, const std::vector<Vec3>& points, 
         if (ax0 > bx1 + radius || bx0 > ax1 + radius || ay0 > by1 + radius || by0 > ay1 + radius) continue;
         joined = wb.instance;
         level = wb.level;
+        {   // (its own bottom, as deep as it went)
+            const Instance& ji = doc.state.instances[joined];
+            for (const Vertex& v : doc.state.defs[ji.def].mesh.vertices)
+                if (v.alive) deepest = std::min(deepest, ji.xf.transformPoint(v.p).z);
+        }
         for (const Vec3& p : wb.outline) wet.push_back(Vec3(p.x, p.y, 0));
         break;
     }
@@ -362,10 +402,9 @@ Id addWater(Document& doc, const Mesh& ground, const std::vector<Vec3>& points, 
         if (d.length() > 1e-6) p += d.normalized() * 0.4;
     }
 
-    Mesh m;
-    std::vector<Id> loop;
-    for (const Vec3& p : h) loop.push_back(m.addVertexRaw(p));
-    for (size_t i = 0; i < loop.size(); ++i) m.addEdgeRaw(loop[i], loop[(i + 1) % loop.size()]);
+    // a volume, not a face: the outline as its top, straight sides down under the deepest ground, a bottom. Spatia
+    // swims in what is inside it and sees through the water's shader while the eye is in it
+    const double down = std::max(0.5, level - deepest + 0.3);
     Id water = kNone;
     for (Id i = 0; i < (Id)doc.state.materials.size(); ++i)
         if (doc.state.materials[i].name == "Water") water = i;
@@ -383,9 +422,8 @@ Id addWater(Document& doc, const Mesh& ground, const std::vector<Vec3>& points, 
         water = (Id)doc.state.materials.size() - 1;
         doc.materialsRevision++;
     }
-    const Id f = m.addFaceRaw(loop, {}, Vec3(0, 0, 1));
-    if (f == kNone) return kNone;
-    m.faces[f].front.material = m.faces[f].back.material = water;   // (seen from under it too)
+    Mesh m;
+    if (!waterPrism(m, h, down, water)) return kNone;
     m.touch();
     if (joined != kNone) {
         doc.state.defs[doc.state.instances[joined].def].mesh = std::move(m);

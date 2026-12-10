@@ -97,6 +97,7 @@ int main(int argc, char** argv) {
         in.def = 0;
         in.collides = false;
         in.entity.classname = "func_water";
+        in.entity.shader = "void main() { frag = vec4(0.0, 0.2, 0.1, 1.0); }";
         d.state.instances.push_back(in);
         QString p = dir.filePath("surface.scena");
         CHECK(saveNative(d, p, {}));
@@ -110,6 +111,7 @@ int main(int argc, char** argv) {
             for (const PaintWeight& w : v.paint) scaled += w.material == 0 && std::fabs(w.scale - 1.75f) < 1e-4f && std::fabs(w.weight - 0.5f) < 1e-4f;
         CHECK(scaled == 4);
         CHECK(e.state.instances.size() == 1 && e.state.instances[0].entity.classname == "func_water" && !e.state.instances[0].collides);
+        CHECK(e.state.instances.size() == 1 && e.state.instances[0].entity.shader == d.state.instances[0].entity.shader);
     }
 
     {

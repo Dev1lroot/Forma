@@ -1191,7 +1191,7 @@ void InstructorPanel::showTool(ToolId id) {
     case ToolId::SurfacePainter: i = {"Surface Painter", "Paints a surface over the ground: what grows on it or lies on it, as dense and as big as you paint it. Grass, tall grass, reeds, moss, pebbles and stones are made live; trees, bushes, boulders and crystals are planted as components (each turned and sized at random) when you let go.",
         "Pick a surface in the Properties panel (Edit… to change what it strews and plants, or make a new one), set Density and Size, then press and drag over the ground. Paint again over a patch with another density or size to change it.",
         "Ctrl+drag: erase &nbsp; Ctrl+wheel: radius &nbsp; Alt+wheel: hardness &nbsp; Shift+wheel: density"}; break;
-    case ToolId::WaterBrush: i = {"Water", "Digs a pond or a pool and fills it with water: a body of water players walk into and swim in, in Spatia (Jump held: swim up).",
+    case ToolId::WaterBrush: i = {"Water", "Digs a pond or a pool and fills it with water: a volume of water players swim in and see under, in Spatia (Jump held: up, Crouch held: down).",
         "Press and hold where the bank should be, drag to make it bigger. Its floor is Depth under where you started, its water a little under the bank. A hard brush digs a pool with steep sides, a soft one a pond.",
         "Ctrl+wheel: radius &nbsp; Alt+wheel: hardness"}; break;
     case ToolId::TextureBrush: i = {"Texture Brush", "Paints the material chosen in the Materials panel over any surface, on top of the textures already there, so materials blend into each other with a soft edge.",
