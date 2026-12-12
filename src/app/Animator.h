@@ -12,6 +12,8 @@
 #include <QElapsedTimer>
 #include <QWidget>
 
+#include <optional>
+
 class QDoubleSpinBox;
 class QLabel;
 class QScrollBar;
@@ -70,6 +72,8 @@ public:
     void insertKeyframe();
     void removeKeyframe();
     void toggleTween();
+    // The tween from the keyframe before the playhead: how it goes and eases.
+    void setSpan(std::optional<TimelineKey::Transition> transition, std::optional<TimelineKey::Easing> easing);
     // A layer for each selected component placement, light or camera that has none.
     void addLayersFromSelection();
     void deleteLayer();

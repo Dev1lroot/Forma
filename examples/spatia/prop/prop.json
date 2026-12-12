@@ -1,0 +1,8 @@
+{
+  "name": "Music box",
+  "author": "Dev1lroot",
+  "description": "Press its button: the lid swings open on its hinge; press again and it closes.",
+  "model": "musicbox.scena",
+  "physics": { "mass": 1.5, "friction": 0.6, "bounce": 0.2 },
+  "scripts": ["musicbox.js"]
+}

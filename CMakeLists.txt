@@ -212,11 +212,18 @@ if(UNIX AND NOT APPLE)
   if(FORMA_HAVE_PACKING)
     list(APPEND FORMA_APPIMAGE_PLUGINS forma_packing)
   endif()
+  if(FORMA_SKP_PLUGIN)
+    list(APPEND FORMA_APPIMAGE_PLUGINS forma_skp)
+  endif()
   add_custom_target(appimage
     COMMAND ${CMAKE_SOURCE_DIR}/tools/build-appimage.sh ${CMAKE_BINARY_DIR} ${PROJECT_VERSION}
     DEPENDS forma ${FORMA_APPIMAGE_PLUGINS}
     USES_TERMINAL VERBATIM)
 endif()
+
+# Writes the models of examples/ (tools/make-examples.cpp): build/forma-make-examples examples
+add_executable(forma-make-examples tools/make-examples.cpp)
+target_link_libraries(forma-make-examples PRIVATE forma_io)
 
 if(FORMA_BUILD_TESTS)
   enable_testing()

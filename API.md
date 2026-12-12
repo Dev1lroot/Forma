@@ -108,7 +108,35 @@ forma-api call render.frame '{"camera": "Street", "path": "/tmp/street.png"}' # 
   Shared UV Map: they show the texture as one surface, unfolded across their shared edges. Closed around (the
   inside of a hole, a ring), the texture runs around and fits a whole number of tiles, so there is no seam.
   Answers `{faces, surfaces, tilesAround, tilesAround2}`.
+- `texture.map {faces?, mode?: surface|planar|box, rotation?: [x, y, z], scale?}`: as Texture → Map Texture.
+  `surface` lays it as one surface over curves (joined over every edge, a little stretched where the faces do
+  not unfold flat); `planar` and `box` project it. `rotation` turns the texture's frame in degrees, about X,
+  then Y, then Z. Answers `{faces, surfaces, tilesAround, gap, stretch}`: the worst break over an edge (in
+  tiles) and the worst stretch (1 = none).
 - `texture.uv {face, point, side?}`: the texture coordinates (in tiles) of a point on a face side.
+
+### Animator timeline
+
+- `timeline.get {}`: `{fps, length, layers: [{name, kind, target, locked, keys: [{frame, tween, transition, easing,
+  transform | pos, target, intensity, turns: [{axis, origin, angle}]}]}]}`.
+- `timeline.set {fps?, length?}`.
+- `timeline.layer {instance? | object?, name?, frame?=1}`: a layer with a first keyframe where the thing is now.
+  Answers its index.
+- `timeline.key {layer, frame, transition?, easing?, tween?}`: keys the thing as it is now (Insert Keyframe). The
+  turns made since by `instance.transform` with `rotate` (or by the Rotate tool) go with it, with their whole
+  angles: a `precise` tween replays them about their points. `transition`, `easing` and `tween` are of the span
+  from this keyframe on.
+- `timeline.span {layer, frame, transition?: precise|smooth, easing?: linear|in|out|inOut, tween?}`: the span from
+  the keyframe at or before the frame.
+- `timeline.unkey {layer, frame}`.
+- `timeline.pose {frame}`: everything animated put where it is at the (fractional) frame. Answers
+  `[{layer, transform}]` for the instance layers.
+
+```sh
+forma-api call instance.transform '{"id": 0, "rotate": {"axis": [0,0,1], "angle": 270, "origin": [0,1,0]}}'
+forma-api call timeline.key '{"layer": 0, "frame": 31}'
+forma-api call timeline.pose '{"frame": 16}'     # 135 degrees round, about [0,1,0]
+```
 
 ## History
 

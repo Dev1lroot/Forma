@@ -262,6 +262,7 @@ public:
     bool captureView(Id camera, const QString& path = {}, QImage* out = nullptr);
     void vectorPicture(bool selectionOnly);
     void createBlueprint(bool wholeModel);
+    void mapTextureDialog(); // Texture > Map Texture…: one surface or projected, turned in 3D, previewed (modal)
     QString drawingName() const; // a selected component's name, else the file's
 private:
     void buildRenderMenu();

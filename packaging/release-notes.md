@@ -4,7 +4,7 @@ animations, scripting, a first-person Game Mode and 3D printing import/export.
 See the [README](https://github.com/Dev1lroot/Forma#readme) and the
 [documentation](https://github.com/Dev1lroot/Forma/blob/main/DOCUMENTATION.md).
 
-**This is an alpha.** Save often and report problems in the issues.
+**This is a beta.** Save often and report problems in the issues.
 
 ### Downloads
 - **Linux:** `Forma-*-x86_64.AppImage`: make it executable (`chmod +x`) and run it.
@@ -37,6 +37,17 @@ See the [README](https://github.com/Dev1lroot/Forma#readme) and the
   sensitivity; the game window walks with them.
 - **Shared UV Map:** select faces, right-click → Texture → Shared UV Map, and they show the texture as one
   surface: unfolded across their edges, and around a hole or a ring in whole tiles, with no seam.
+- **Animator, precise turns:** a component turned with the Rotate tool (or the API) keeps that turn in its next
+  keyframe: the axis, the point it turned about and the whole angle, so 720° is two whole turns and a door goes
+  270° round its hinge rather than 90° back. Right-click a span for its **Transition** (Precise, or Smooth: the
+  shortest way, as before) and **Easing** (Linear, Ease In, Ease Out, Ease In and Out). Files from before keep
+  playing as they did. The API has `timeline.*` calls to build and play animations.
+- **Examples** (`examples/`): animations, scripted entities (a door and its button, a lift with call buttons, a
+  combination lock, a windmill) and a Spatia world, avatar and prop, each with a README.
+- **Map Texture** (right-click → Texture): lay a texture over curved faces as one surface (joined over every
+  edge, stretched a little rather than broken where the surface does not unfold flat, such as the rounded
+  inside of an arch), or project it planar or box-wise; turn the texture in 3D about X, Y and Z, and size its
+  tiles, with a live preview. Also `texture.map` in the API.
 - **Fixes in texturing and painting:**
   - Textures no longer shift when faces are packed into a component, opened, closed or exploded.
   - The Paint Bucket paints every selected face, not only those seen from where you are.
@@ -44,6 +55,8 @@ See the [README](https://github.com/Dev1lroot/Forma#readme) and the
     theirs until clicked.
 - The Open Block Model plugin names its game by its new name: Strata (formerly GNUBlocks); `.obm` is Dev1lroot
   Software's open JSON model format.
+- **Collaborate:** a guest's edit that reaches the host just after a change of the host's own is now turned
+  down and resynced, rather than taken over the newer model.
 - **SketchUp files** (an optional plugin): open, import and export `.skp` through OpenSKP, a third-party MIT
   library its authors made by reverse engineering the format. It is not part of Forma: the build fetches it
   from its own repository and links it into the plugin only.

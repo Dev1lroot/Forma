@@ -46,15 +46,7 @@ Session::Session(Document& doc, Api& api, QObject* parent) : QObject(parent), do
     flush_ = new QTimer(this);
     flush_->setSingleShot(true);
     flush_->setInterval(0);
-    connect(flush_, &QTimer::timeout, this, [this] {
-        if (mode_ == Joined) {
-            sendOwnCommit(broadcastWhat_);
-            notifySubscribers(broadcastWhat_);
-        } else {
-            broadcastState(broadcastWhat_, broadcastBy_);
-        }
-        broadcastBy_ = 0;
-    });
+    connect(flush_, &QTimer::timeout, this, &Session::flushNow);
     retry_ = new QTimer(this);
     retry_->setInterval(100);
     connect(retry_, &QTimer::timeout, this, &Session::tryPending);
@@ -380,6 +372,9 @@ void Session::tryPending() {
     auto commits = std::move(queuedCommits_);
     queuedCommits_.clear();
     for (auto& [peer, cm] : commits) {
+        // A change of ours (or the commit before) not yet sent out is a newer revision already: a commit made
+        // without it is stale, however soon it came in.
+        if (flush_->isActive()) flushNow();
         Conn* c = nullptr;
         for (auto& [d, o] : conns_)
             if (o->peer == peer && o->tcp && o->authed) c = o.get();
@@ -415,6 +410,17 @@ void Session::afterHistory(const std::string& what) {
     if (w.startsWith("did ")) w = w.mid(4);
     broadcastWhat_ = w;
     flush_->start();   // (after: undo calls this before it has swapped the model)
+}
+
+void Session::flushNow() {
+    flush_->stop();
+    if (mode_ == Joined) {
+        sendOwnCommit(broadcastWhat_);
+        notifySubscribers(broadcastWhat_);
+    } else {
+        broadcastState(broadcastWhat_, broadcastBy_);
+    }
+    broadcastBy_ = 0;
 }
 
 void Session::notifySubscribers(const QString& what) {

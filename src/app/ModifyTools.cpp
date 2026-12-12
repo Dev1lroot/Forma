@@ -1331,7 +1331,12 @@ void TransformTool::finish(const Mat4& mt) {
     for (auto& [v, p] : orig_) m.vertices[v].p = p;
     m.markGeometryMoved();
     m.transformVertices(verts_, mt, true);
-    for (auto& [i, xf] : instOrig_) doc().state.instances[i].xf = mt * xf;
+    HandTurn turn;
+    const bool turned = exactTurn(turn) || turnOf(mt, turn);
+    for (auto& [i, xf] : instOrig_) {
+        doc().state.instances[i].xf = mt * xf;
+        if (turned) addTurn(doc().state.instances[i].turns, turn); // (for the Animator: the whole turn, about its point)
+    }
     for (auto& [o, pt] : objOrig_) {
         doc().state.objects[o].pos = mt.transformPoint(pt.first);
         doc().state.objects[o].target = mt.transformPoint(pt.second);

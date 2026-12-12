@@ -393,6 +393,8 @@ void MainWindow::buildActions() {
     act("texfit", "", QStringLiteral("Texture: &Fit to Face"), QKeySequence(), [this] { textureFitSelection(true); });
     act("texreset", "", QStringLiteral("Texture: &Reset Position"), QKeySequence(), [this] { textureFitSelection(false); });
     act("texshare", "", QStringLiteral("Texture: &Shared UV Map (One Surface)"), QKeySequence(), [this] { shareTextureSelection(); });
+    act("texmap", "", QStringLiteral("Texture: &Map Texture…"), QKeySequence(), [this] { mapTextureDialog(); });
+    acts_["texmap"]->setStatusTip(QStringLiteral("Lay the texture over the selected faces: as one surface over curves, or projected; turned in 3D"));
     act("makecomponent", "", QStringLiteral("Make &Component…"), QKeySequence(), [this] { makeComponent(); })
         ->setStatusTip(QStringLiteral("Turn the selected geometry into a component; copies of it share their geometry."));
     act("recordstate", "", QStringLiteral("&Record Animation State"), QKeySequence(Qt::Key_F5), [this] { promptRecordState(); })
@@ -649,6 +651,7 @@ void MainWindow::buildMenus() {
     edit->addAction(acts_["texfit"]);
     edit->addAction(acts_["texreset"]);
     edit->addAction(acts_["texshare"]);
+    edit->addAction(acts_["texmap"]);
     edit->addSeparator();
     edit->addAction(acts_["repairgeometry"]);
 
@@ -2398,6 +2401,122 @@ void MainWindow::shareTextureSelection() {
     statusBar()->showMessage(msg);
 }
 
+void MainWindow::mapTextureDialog() {
+    if (doc_.selection.faces.empty()) {
+        statusBar()->showMessage(QStringLiteral("Map Texture: select the faces to lay the texture over"));
+        return;
+    }
+    viewport_->cancelTool();
+    Mesh& m = doc_.mesh();
+    const std::set<Id> faces = doc_.selection.faces;
+    // What they were, to show the choices on and to go back to.
+    std::vector<std::pair<Id, std::pair<FaceSide, FaceSide>>> before;
+    for (Id f : faces)
+        if (f >= 0 && f < (Id)m.faces.size() && m.faces[f].alive) before.push_back({f, {m.faces[f].front, m.faces[f].back}});
+    auto restore = [&] {
+        for (const auto& [f, s] : before) m.faces[f].front = s.first, m.faces[f].back = s.second;
+        m.touch();
+    };
+
+    QDialog dlg(this);
+    dlg.setWindowTitle(QStringLiteral("Map Texture"));
+    dlg.setObjectName(QStringLiteral("mapTextureDialog"));
+    auto* form = new QFormLayout(&dlg);
+    auto* mode = new QComboBox(&dlg);
+    mode->setObjectName(QStringLiteral("mapMode"));
+    mode->addItem(QStringLiteral("One surface (follows curves)"), (int)TextureProjection::Surface);
+    mode->addItem(QStringLiteral("Planar projection"), (int)TextureProjection::Planar);
+    mode->addItem(QStringLiteral("Box projection"), (int)TextureProjection::Box);
+    mode->setToolTip(QStringLiteral("One surface: the texture runs on over every edge of the faces, curves included; where they do not "
+                                    "unfold flat it is stretched a little instead of broken. Planar: projected straight through. Box: "
+                                    "each face from the side it faces most."));
+    form->addRow(QStringLiteral("Mapping:"), mode);
+    QSettings st;
+    auto angle = [&](const char* name, const QString& tip) {
+        auto* b = new QDoubleSpinBox(&dlg);
+        b->setObjectName(QLatin1String(name));
+        b->setRange(-180, 180);
+        b->setWrapping(true);
+        b->setSingleStep(5);
+        b->setDecimals(1);
+        b->setSuffix(QStringLiteral("°"));
+        b->setToolTip(tip);
+        return b;
+    };
+    auto* rx = angle("mapRotX", QStringLiteral("Turns the texture about the red (X) axis: tips it forward or back."));
+    auto* ry = angle("mapRotY", QStringLiteral("Turns the texture about the green (Y) axis: rolls it sideways, as on a wall seen from the front."));
+    auto* rz = angle("mapRotZ", QStringLiteral("Turns the texture about the blue (Z) axis: swings it round, as seen from above."));
+    form->addRow(QStringLiteral("Turn about X:"), rx);
+    form->addRow(QStringLiteral("Turn about Y:"), ry);
+    form->addRow(QStringLiteral("Turn about Z:"), rz);
+    auto* scale = new QDoubleSpinBox(&dlg);
+    scale->setObjectName(QStringLiteral("mapScale"));
+    scale->setRange(1, 10000);
+    scale->setDecimals(0);
+    scale->setSingleStep(10);
+    scale->setSuffix(QStringLiteral(" %"));
+    scale->setToolTip(QStringLiteral("The tiles' size, against the material's own (200 %: twice as big)."));
+    form->addRow(QStringLiteral("Tile size:"), scale);
+    auto* info = new QLabel(&dlg);
+    info->setObjectName(QStringLiteral("mapInfo"));
+    info->setWordWrap(true);
+    form->addRow(info);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel | QDialogButtonBox::Reset, &dlg);
+    form->addRow(buttons);
+    mode->setCurrentIndex(std::clamp(st.value("texmap/mode", 0).toInt(), 0, 2));
+    rx->setValue(st.value("texmap/rx", 0.0).toDouble());
+    ry->setValue(st.value("texmap/ry", 0.0).toDouble());
+    rz->setValue(st.value("texmap/rz", 0.0).toDouble());
+    scale->setValue(st.value("texmap/scale", 100.0).toDouble());
+    auto options = [&] {
+        TextureProjection o;
+        o.mode = (TextureProjection::Mode)mode->currentData().toInt();
+        o.rotationDegrees = Vec3(rx->value(), ry->value(), rz->value());
+        o.scale = scale->value() / 100;
+        return o;
+    };
+    auto show = [&] {
+        restore();
+        const SharedUvResult r = mapTexture(m, faces, doc_.materials(), options());
+        double stretch = 1;
+        const double gap = textureSeamGap(m, faces, doc_.materials(), &stretch);
+        QString t = QStringLiteral("%1 faces").arg(r.faces);
+        if (options().mode == TextureProjection::Surface) {
+            t += r.surfaces == 1 ? QStringLiteral(", one surface") : QStringLiteral(", %1 separate surfaces").arg(r.surfaces);
+            if (r.tilesAround > 0) t += QStringLiteral(", %1 whole tiles around").arg(r.tilesAround);
+        }
+        t += gap < 1e-3 ? QStringLiteral("; no breaks over the edges") : QStringLiteral("; breaks over the edges up to %1 of a tile").arg(gap, 0, 'f', 2);
+        t += stretch < 1.05 ? QStringLiteral(", not stretched") : QStringLiteral(", stretched up to ×%1 one way").arg(stretch, 0, 'f', 2);
+        info->setText(t);
+        viewport_->update();
+    };
+    for (QDoubleSpinBox* b : {rx, ry, rz, scale}) connect(b, &QDoubleSpinBox::valueChanged, &dlg, show);
+    connect(mode, &QComboBox::currentIndexChanged, &dlg, show);
+    connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    connect(buttons->button(QDialogButtonBox::Reset), &QPushButton::clicked, &dlg, [&] {
+        const QSignalBlocker b1(rx), b2(ry), b3(rz), b4(scale);
+        rx->setValue(0), ry->setValue(0), rz->setValue(0), scale->setValue(100);
+        show();
+    });
+    show();
+    const bool ok = dlg.exec() == QDialog::Accepted;
+    restore();
+    if (!ok) {
+        viewport_->update();
+        return;
+    }
+    st.setValue("texmap/mode", mode->currentIndex());
+    st.setValue("texmap/rx", rx->value());
+    st.setValue("texmap/ry", ry->value());
+    st.setValue("texmap/rz", rz->value());
+    st.setValue("texmap/scale", scale->value());
+    doc_.beginOp("Map Texture");
+    mapTexture(m, faces, doc_.materials(), options());
+    doc_.commitOp();
+    statusBar()->showMessage(QStringLiteral("Map Texture: ") + info->text());
+}
+
 void MainWindow::deleteGuides() {
     if (doc_.state.guides.empty()) return;
     doc_.beginOp("Delete Guides");
@@ -3529,6 +3648,7 @@ void MainWindow::contextMenu(const QPoint& globalPos, const PickResult& pick) {
             tex->addAction(acts_["texfit"]);
             tex->addAction(acts_["texreset"]);
             tex->addAction(acts_["texshare"]);
+            tex->addAction(acts_["texmap"]);
         }
         menu.addAction(acts_["soften"]);
         menu.addAction(acts_["unsoften"]);

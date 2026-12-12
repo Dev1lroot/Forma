@@ -73,6 +73,7 @@ jobs:
           update: true
           install: >-
             zip
+            git
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja
@@ -126,6 +127,7 @@ jobs:
             done | sort -u | while read d; do cp -n "$d" "$DIST/bin/" 2>/dev/null || true; done
           done
           cp README.md DOCUMENTATION.md ANIMATION.md LICENSE packaging/forma.ico "$DIST/"
+          cp -r examples "$DIST/"
           (cd dist && zip -qr "Forma-${VERSION}-windows-x64.zip" "Forma-${VERSION}-windows-x64")
           # The installer (.exe): Start menu, desktop shortcut, .forma files, uninstaller.
           makensis -V2 -DVERSION="$VERSION" -DSRCDIR="$(cygpath -w "$PWD/$DIST")" \

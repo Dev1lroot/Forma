@@ -1,0 +1,7 @@
+{
+  "name": "Example world",
+  "author": "Dev1lroot",
+  "description": "A door with its button, a lift with call buttons, a windmill, and a wall that sinks once the door has opened three times.",
+  "level": "level.scena",
+  "scripts": [ "scripts/world.js" ]
+}

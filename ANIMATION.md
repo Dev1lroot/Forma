@@ -60,6 +60,24 @@ the elapsed time is shown beside them.
 | Hide or protect | The eye and the lock of the layer |
 | Delete a layer | The second button below the layers, or right-click → Delete Layer |
 
+## Precise turns, transitions and easing
+
+When you turn a component with the **Rotate** tool, its next keyframe keeps that turn exactly: the axis, the point
+it turned about and the whole angle. Turn a wheel 720° and it makes two whole turns, though it ends as it began;
+turn a door 270° about its hinge and it goes 270° round the hinge, not 90° back the short way. Several turns before
+one keyframe are all kept, in order.
+
+Right-click a span for how its tween goes:
+
+- **Transition → Precise** (teal; new keyframes): the turns are made again as they were made, each about its own
+  point. Anything else (a move) is blended as Smooth does.
+- **Transition → Smooth** (blue): position and rotation blended separately, the rotation the shortest way. Files
+  from before 0.5.0 play this way, as they did.
+- **Easing**: Linear, Ease In (starts slowly), Ease Out (ends slowly), Ease In and Out.
+
+[examples/animation](examples/animation/README.md) has a turntable, a door on its hinge, Precise and Smooth side by
+side, and the four easings.
+
 Every change to the timeline is one undo step, including a keyframe Auto Key adds
 (undoing the move takes its keyframe away too). While a component is open for
 editing, the timeline leaves it alone until you close it.

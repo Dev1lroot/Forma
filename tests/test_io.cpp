@@ -33,6 +33,7 @@
 #include <QTemporaryDir>
 
 #include <cmath>
+#include <memory>
 #include <cstdio>
 
 using namespace forma;
@@ -116,6 +117,35 @@ int main(int argc, char** argv) {
         CHECK(e.state.instances.size() == 1 && e.state.instances[0].entity.classname == "func_water" && !e.state.instances[0].collides);
         CHECK(e.state.instances.size() == 1 && e.state.instances[0].entity.shader == d.state.instances[0].entity.shader);
         CHECK(e.state.instances.size() == 1 && e.state.instances[0].entity == d.state.instances[0].entity);
+    }
+
+    {
+        // A UV map's corners (Map Texture over curves) and its kind survive saving.
+        Document d;
+        Mesh& m = d.mesh();
+        const Id a = m.addVertex({0, 0, 0}), b = m.addVertex({1, 0, 0}), c = m.addVertex({1, 1, 0}), e = m.addVertex({0, 1, 0});
+        const Id f = m.addFaceRaw({a, b, c, e}, {}, Vec3(0, 0, 1));
+        TexMap& t = m.faces[f].front.tex;
+        t.valid = t.shared = true;
+        t.u = Vec3(1, 0, 0), t.v = Vec3(0, 1, 0);
+        t.cornerPos = {m.pos(a), m.pos(b), m.pos(c), m.pos(e)};
+        t.cornerFix = {Vec2(0, 0), Vec2(0.1, 0), Vec2(0, 0.2), Vec2(-0.05, 0)};
+        t.cornerLoops = {4};
+        m.faces[f].back.tex.valid = m.faces[f].back.tex.projected = true;
+        m.touch();
+        const QString p = dir.filePath("corners.scena");
+        CHECK(saveNative(d, p, {}));
+        Document e2;
+        CHECK(loadNative(e2, p, nullptr));
+        const Face* g = nullptr;
+        for (const Face& F : e2.mesh().faces)
+            if (F.alive) g = &F;
+        CHECK(g && g->front.tex.hasCorners() && g->front.tex.cornerLoops == std::vector<int>{4} && g->front.tex.shared);
+        CHECK(g && g->back.tex.projected && !g->back.tex.hasCorners());
+        CHECK(g && (faceTexCoord(*g, true, Vec3(1, 1, 0), nullptr) - Vec2(1, 1.2)).length() < 1e-9);
+        // (between corners: blended)
+        const Vec2 mid = g ? faceTexCoord(*g, true, Vec3(0.5, 0.5, 0), nullptr) : Vec2();
+        CHECK(mid.x > 0.5 && mid.x < 0.55 && mid.y > 0.5 && mid.y < 0.56);
     }
 
     {
@@ -400,6 +430,7 @@ int main(int argc, char** argv) {
             CHECK(bf.open(QIODevice::ReadOnly));
             std::map<QString, QByteArray> bfiles;
             CHECK(readZip(bf.readAll(), bfiles));
+            bf.close();   // (Windows won't replace a file that is still open)
             int maps = 0;
             for (const auto& [n, b] : bfiles) maps += n.startsWith(QStringLiteral("lightmaps/"));
             CHECK(maps == (int)bk->pages.size());
@@ -1470,6 +1501,182 @@ on("trigger", function (arg) {
         ModelState st;
         CHECK(modelFromBytes(modelToScena(d.state), st) && st.materials.size() == 1 && st.materials[0].graph == m.graph);
         std::printf("[ ok ] material graph in .materia and .scena\n");
+    }
+
+    {
+        // examples/: every model opens; the animations move as their READMEs say; the scripted entities do what
+        // their scripts say; every script compiles; the Spatia packages name files that are there.
+        const QString ex = QStringLiteral(FORMA_SOURCE_DIR "/examples");
+        auto open = [&](const char* rel, Document& d) {
+            const bool ok = loadNative(d, ex + "/" + rel, nullptr);
+            if (!ok) std::printf("  (cannot open examples/%s)\n", rel);
+            return ok;
+        };
+        auto layerXf = [](ModelState& st, int layer, double frame) {
+            applyTimeline(st, frame);
+            return st.instances[st.timeline.layers[size_t(layer)].target].xf;
+        };
+        auto heading = [](const Mat4& m) { return std::atan2(m.at(1, 0), m.at(0, 0)) * 180 / kPi; };
+        {
+            Document d;
+            CHECK(open("animation/turntable.scena", d) && d.state.timeline.layers.size() == 2);
+            if (d.state.timeline.layers.size() == 2) {
+                CHECK(near(heading(layerXf(d.state, 0, 25)), 180, 1e-6) || near(heading(layerXf(d.state, 0, 25)), -180, 1e-6));
+                CHECK(near(heading(layerXf(d.state, 0, 13)), 90, 1e-6));       // two whole turns, at the same speed
+                CHECK(near(heading(layerXf(d.state, 0, 61)), 90, 1e-6)); // 450 degrees: once round and a quarter
+            }
+        }
+        {
+            Document d;
+            CHECK(open("animation/door-swing.scena", d) && d.state.timeline.layers.size() == 2);
+            if (d.state.timeline.layers.size() == 2) {
+                // The hinge stays put all the way; open at 25, held, shut at 73.
+                for (double f = 1; f <= 73; f += 3)
+                    CHECK(layerXf(d.state, 0, f).transformPoint(Vec3(-0.5, 0, 0)).nearlyEquals(Vec3(-0.5, 0, 0.02), 1e-9));
+                CHECK(near(heading(layerXf(d.state, 0, 25)), -110, 1e-6) && near(heading(layerXf(d.state, 0, 40)), -110, 1e-6));
+                CHECK(near(heading(layerXf(d.state, 0, 73)), 0, 1e-6));
+                applyTimeline(d.state, 10);
+                const SceneObject& lamp = d.state.objects[d.state.timeline.layers[1].target];
+                CHECK(near(lamp.intensity, 0));
+                applyTimeline(d.state, 37);
+                CHECK(near(lamp.intensity, 4));
+            }
+        }
+        {
+            Document d;
+            CHECK(open("animation/precise-vs-smooth.scena", d) && d.state.timeline.layers.size() == 2);
+            if (d.state.timeline.layers.size() == 2) {
+                CHECK(near(heading(layerXf(d.state, 0, 25)), 135, 1e-6)); // precise: the way it was turned
+                CHECK(near(heading(layerXf(d.state, 1, 25)), -45, 1e-6)); // smooth: the short way
+            }
+        }
+        {
+            Document d;
+            CHECK(open("animation/easing.scena", d) && d.state.timeline.layers.size() == 4);
+            if (d.state.timeline.layers.size() == 4) {
+                const double lin = layerXf(d.state, 0, 19).at(0, 3), in = layerXf(d.state, 1, 19).at(0, 3), out = layerXf(d.state, 2, 19).at(0, 3),
+                             both = layerXf(d.state, 3, 19).at(0, 3);
+                CHECK(near(lin, 0, 1e-9) && in < -1 && out > 1 && near(both, 0, 1e-9));
+            }
+        }
+        // The scripted ones, run.
+        auto entityNamed = [](EntityWorld& w, const char* name) {
+            for (int i = 0; i < w.count(); ++i)
+                if (w.entity(i).props.targetname == name) return i;
+            return -1;
+        };
+        struct Run {
+            Document d;
+            std::unique_ptr<EntityWorld> world;
+            CollisionWorld col;
+            bool start(const QString& path) {
+                if (!loadNative(d, path, nullptr)) return false;
+                world = std::make_unique<EntityWorld>(d.state);
+                col.buildFromModel(d.state);
+                world->start(col);
+                if (!world->errors().isEmpty()) std::printf("%s\n", qPrintable(world->errors().join('\n')));
+                return world->errors().isEmpty();
+            }
+            void run(double seconds) {
+                for (double t = 0; t < seconds; t += 0.02) world->update(0.02);
+            }
+            const Mat4& xf(int e) { return d.state.instances[world->entity(e).parts[0].instance].xf; }
+        };
+        {
+            Run r;
+            CHECK(r.start(ex + "/scripting/door-and-button.scena"));
+            const int door = entityNamed(*r.world, "door"), button = entityNamed(*r.world, "button");
+            CHECK(door >= 0 && button >= 0 && r.world->linked(door) && r.world->usable(button));
+            if (door >= 0 && button >= 0) {
+                r.world->use(button);
+                r.run(1.6);
+                CHECK(near(heading(r.xf(door)), 100, 1e-6)); // open
+                r.run(4.5);
+                CHECK(near(heading(r.xf(door)), 0, 1e-6)); // and shut by itself
+            }
+        }
+        {
+            Run r;
+            CHECK(r.start(ex + "/scripting/lift.scena"));
+            const int lift = entityNamed(*r.world, "lift"), high = entityNamed(*r.world, "call_high");
+            CHECK(lift >= 0 && high >= 0);
+            if (lift >= 0 && high >= 0) {
+                const double z0 = r.xf(lift).at(2, 3);
+                r.world->use(high);
+                r.run(4);
+                CHECK(near(r.xf(lift).at(2, 3) - z0, 3, 1e-6)); // called up
+                r.run(10);
+                CHECK(near(r.xf(lift).at(2, 3) - z0, 0, 1e-6)); // and back down by itself
+            }
+        }
+        {
+            Run r;
+            CHECK(r.start(ex + "/scripting/combination-lock.scena"));
+            const int gate = entityNamed(*r.world, "gate");
+            const int red = entityNamed(*r.world, "red"), green = entityNamed(*r.world, "green"), blue = entityNamed(*r.world, "blue");
+            CHECK(gate >= 0 && red >= 0 && green >= 0 && blue >= 0);
+            if (gate >= 0 && red >= 0 && green >= 0 && blue >= 0) {
+                const double z0 = r.xf(gate).at(2, 3);
+                for (int b : {red, green, blue}) r.world->use(b), r.run(0.7);
+                r.run(2.5);
+                CHECK(near(r.xf(gate).at(2, 3), z0, 1e-9)); // the wrong code
+                for (int b : {blue, red, green}) r.world->use(b), r.run(0.7);
+                r.run(2.5);
+                CHECK(near(r.xf(gate).at(2, 3) - z0, -2.85, 1e-6)); // the right one
+            }
+        }
+        {
+            Run r;
+            CHECK(r.start(ex + "/scripting/windmill.scena"));
+            const int mill = entityNamed(*r.world, "windmill");
+            CHECK(mill >= 0);
+            if (mill >= 0) {
+                // A quarter turn about the hub (along Y) each 1.2 s: half way through the second, 135 degrees.
+                r.run(1.2 * 1.5);
+                const Mat4& m = r.xf(mill);
+                const double about = std::atan2(m.at(0, 2), m.at(0, 0)) * 180 / kPi;
+                CHECK(std::fabs(std::fabs(about) - 135) < 3);
+            }
+        }
+        {
+            Run r;
+            CHECK(r.start(ex + "/spatia/world/level.scena"));
+            CHECK(r.world->count() == 7); // door, button, secret, lift, two call buttons, windmill
+        }
+        {
+            Run r;
+            CHECK(r.start(ex + "/spatia/prop/musicbox.scena"));
+            const int lid = entityNamed(*r.world, "lid"), button = entityNamed(*r.world, "button");
+            if (lid >= 0 && button >= 0) {
+                r.world->use(button);
+                r.run(1.5);
+                const Mat4& m = r.xf(lid);
+                CHECK(near(std::atan2(m.at(2, 1), m.at(1, 1)) * 180 / kPi, 105, 1e-6)); // open on its hinge
+            } else {
+                CHECK(false);
+            }
+        }
+        // Every script compiles; the packages' manifests parse and name files that are there.
+        for (const QString& dir : {QStringLiteral("/scripting/scripts"), QStringLiteral("/spatia/world/scripts"), QStringLiteral("/spatia/avatar"),
+                                   QStringLiteral("/spatia/prop")})
+            for (const QFileInfo& f : QDir(ex + dir).entryInfoList({QStringLiteral("*.js")}, QDir::Files)) {
+                QFile file(f.filePath());
+                QString err;
+                const bool ok = file.open(QIODevice::ReadOnly) && checkEntityScript(QString::fromUtf8(file.readAll()), &err);
+                if (!ok) std::printf("  (%s: %s)\n", qPrintable(f.fileName()), qPrintable(err));
+                CHECK(ok);
+            }
+        for (const char* manifest : {"spatia/world/world.json", "spatia/avatar/avatar.json", "spatia/prop/prop.json"}) {
+            QFile f(ex + "/" + manifest);
+            QJsonParseError pe;
+            const QJsonObject o = f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll(), &pe).object() : QJsonObject();
+            CHECK(!o.isEmpty());
+            const QString base = QFileInfo(f.fileName()).path() + "/";
+            const QString model = o.contains("level") ? o["level"].toString() : o["model"].toString();
+            CHECK(!model.isEmpty() && QFileInfo::exists(base + model));
+            for (const auto& sv : o["scripts"].toArray()) CHECK(QFileInfo::exists(base + sv.toString()));
+        }
+        std::printf("[ ok ] the examples open, play and run their scripts\n");
     }
 
     return g_failed ? 1 : 0;

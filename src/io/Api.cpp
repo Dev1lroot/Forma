@@ -860,9 +860,142 @@ void Api::addBuiltins() {
            Mat4 xf;
            if (!toTransform(p, xf, err)) return QJsonValue();
            Instance& I = d.state.instances[i];
+           const Mat4 was = I.xf;
            I.xf = p["absolute"].toBool() ? xf : xf * I.xf;
+           // Remembered for the Animator's next keyframe: a rotate's whole angle about its own point.
+           HandTurn turn;
+           if (!p["absolute"].toBool() && !p.contains("matrix") && p.contains("rotate") && !p.contains("scale")) {
+               const QJsonObject r = p["rotate"].toObject();
+               Vec3 axis(0, 0, 1), o;
+               toVec(p["origin"], o);
+               toVec(r["axis"], axis);
+               toVec(r["origin"], o);
+               turn.axis = axis.normalized(), turn.pivot = o, turn.angle = r["angle"].toDouble() * kPi / 180;
+               addTurn(I.turns, turn);
+           } else if (turnOf(I.xf * was.inverted(), turn)) {
+               addTurn(I.turns, turn);
+           }
            return QJsonValue(fromMat(I.xf));
        });
+    // --- The Animator's timeline -----------------------------------------------------------------------------
+    auto keyJson = [](const TimelineLayer& l, const TimelineKey& k) {
+        QJsonObject o{{"frame", k.frame}, {"tween", k.tween}, {"transition", transitionName(k.transition)}, {"easing", easingName(k.easing)}};
+        if (l.kind == TimelineLayer::Instance) {
+            o["transform"] = fromMat(k.xf);
+            QJsonArray turns;
+            for (const HandTurn& h : k.turns)
+                turns.append(QJsonObject{{"axis", QJsonArray{h.axis.x, h.axis.y, h.axis.z}},
+                                         {"origin", QJsonArray{h.pivot.x, h.pivot.y, h.pivot.z}},
+                                         {"angle", h.angle * 180 / kPi}});
+            o["turns"] = turns;
+        } else {
+            o["pos"] = QJsonArray{k.pos.x, k.pos.y, k.pos.z};
+            o["target"] = QJsonArray{k.target.x, k.target.y, k.target.z};
+            o["intensity"] = k.intensity;
+        }
+        return o;
+    };
+    // The span settings given (transition, easing, tween) onto keyframe k.
+    auto spanSettings = [](const QJsonObject& p, TimelineKey& k, QString* err) {
+        if (p.contains("transition") && !transitionFromName(p["transition"].toString().toStdString(), k.transition))
+            return *err = "transition: precise or smooth", false;
+        if (p.contains("easing") && !easingFromName(p["easing"].toString().toStdString(), k.easing))
+            return *err = "easing: linear, in, out or inOut", false;
+        if (p.contains("tween")) k.tween = p["tween"].toBool(true);
+        return true;
+    };
+    auto layerOf = [&d](const QJsonObject& p, QString* err) -> TimelineLayer* {
+        const int i = p["layer"].toInt(-1);
+        if (i < 0 || i >= (int)d.state.timeline.layers.size()) return *err = "no such layer", nullptr;
+        return &d.state.timeline.layers[i];
+    };
+    ro("timeline.get", "{}", "The Animator's timeline: {fps, length, layers: [{name, kind, target, locked, keys: [{frame, tween, "
+       "transition, easing, transform | pos, target, intensity, turns: [{axis, origin, angle}]}]}]}.", [&d, keyJson](const QJsonObject&, QString*) {
+        QJsonArray layers;
+        for (const TimelineLayer& l : d.state.timeline.layers) {
+            QJsonArray keys;
+            for (const TimelineKey& k : l.keys) keys.append(keyJson(l, k));
+            layers.append(QJsonObject{{"name", QString::fromStdString(l.name)},
+                                      {"kind", l.kind == TimelineLayer::Instance ? "instance" : "object"},
+                                      {"target", l.target}, {"locked", l.locked}, {"keys", keys}});
+        }
+        return QJsonValue(QJsonObject{{"fps", d.state.timeline.fps}, {"length", d.state.timeline.length}, {"layers", layers}});
+    });
+    ed("timeline.set", "{fps?, length?}", "Frame rate and length (in frames) of the timeline.", [&d](const QJsonObject& p, QString* err) {
+        Timeline& tl = d.state.timeline;
+        if (p.contains("fps")) {
+            const double f = p["fps"].toDouble();
+            if (!(f >= 1 && f <= 240)) return *err = "fps: 1 .. 240", QJsonValue();
+            tl.fps = f;
+        }
+        if (p.contains("length")) tl.length = std::clamp(p["length"].toInt(tl.length), 1, 100000);
+        return QJsonValue(QJsonObject{{"fps", tl.fps}, {"length", tl.length}});
+    });
+    ed("timeline.layer", "{instance? | object?, name?, frame?=1}",
+       "A layer for a component placement or a light / camera, with a first keyframe holding where it is now. Answers its index.",
+       [&d](const QJsonObject& p, QString* err) {
+           TimelineLayer l;
+           if (p.contains("instance")) {
+               l.kind = TimelineLayer::Instance, l.target = p["instance"].toInt(-1);
+               if (!validInstance(d.state, l.target)) return *err = "no such instance", QJsonValue();
+           } else {
+               l.kind = TimelineLayer::Object, l.target = p["object"].toInt(-1);
+               if (!layerTargetAlive(d.state, l)) return *err = "give instance or object", QJsonValue();
+           }
+           for (const TimelineLayer& o : d.state.timeline.layers)
+               if (o.kind == l.kind && o.target == l.target) return *err = "it has a layer already", QJsonValue();
+           l.name = p["name"].toString(QStringLiteral("Layer %1").arg(d.state.timeline.layers.size() + 1)).toStdString();
+           if (l.kind == TimelineLayer::Instance) d.state.instances[l.target].turns.clear();
+           setKey(l, captureKey(d.state, l, std::max(1, p["frame"].toInt(1))));
+           d.state.timeline.layers.push_back(std::move(l));
+           return QJsonValue((int)d.state.timeline.layers.size() - 1);
+       });
+    ed("timeline.key", "{layer, frame, transition?, easing?, tween?}",
+       "Keys the layer's thing at the frame as it is now (Insert Keyframe), with the turns made since (instance.transform's "
+       "rotate: replayed exactly by a precise transition, a whole turn or more too). transition, easing and tween are of the "
+       "span from this keyframe on. Answers the keyframe.", [&d, layerOf, spanSettings, keyJson](const QJsonObject& p, QString* err) {
+           TimelineLayer* l = layerOf(p, err);
+           if (!l) return QJsonValue();
+           if (!layerTargetAlive(d.state, *l)) return *err = "the layer's thing is gone", QJsonValue();
+           const int frame = p["frame"].toInt(0);
+           if (frame < 1) return *err = "frame: 1 or more", QJsonValue();
+           TimelineKey probe;
+           if (!spanSettings(p, probe, err)) return QJsonValue();
+           const int k = recordKey(d.state, *l, frame);
+           spanSettings(p, l->keys[k], err);
+           d.state.timeline.length = std::max(d.state.timeline.length, frame);
+           return QJsonValue(keyJson(*l, l->keys[k]));
+       });
+    ed("timeline.span", "{layer, frame, transition?, easing?, tween?}",
+       "How the tween from the keyframe at or before the frame goes: transition precise | smooth, easing linear | in | out | "
+       "inOut, tween false to hold.", [layerOf, spanSettings, keyJson](const QJsonObject& p, QString* err) {
+           TimelineLayer* l = layerOf(p, err);
+           if (!l) return QJsonValue();
+           const int k = l->keyBefore(p["frame"].toInt(1));
+           if (k < 0) return *err = "no keyframe at or before that frame", QJsonValue();
+           if (!spanSettings(p, l->keys[k], err)) return QJsonValue();
+           return QJsonValue(keyJson(*l, l->keys[k]));
+       });
+    ed("timeline.unkey", "{layer, frame}", "Clears the keyframe at the frame.", [layerOf](const QJsonObject& p, QString* err) {
+        TimelineLayer* l = layerOf(p, err);
+        if (!l) return QJsonValue();
+        const int k = l->keyAt(p["frame"].toInt(0));
+        if (k < 0) return *err = "no keyframe at that frame", QJsonValue();
+        l->keys.erase(l->keys.begin() + k);
+        return QJsonValue(true);
+    });
+    ed("timeline.pose", "{frame}", "Puts everything animated where it is at the (fractional) frame. Answers the placements of the "
+       "instance layers: [{layer, transform}].", [&d](const QJsonObject& p, QString* err) {
+        if (d.state.editing != kNone) return *err = "close the open component first", QJsonValue();
+        applyTimeline(d.state, p["frame"].toDouble(1));
+        QJsonArray out;
+        for (int i = 0; i < (int)d.state.timeline.layers.size(); ++i) {
+            const TimelineLayer& l = d.state.timeline.layers[i];
+            if (l.kind == TimelineLayer::Instance && layerTargetAlive(d.state, l))
+                out.append(QJsonObject{{"layer", i}, {"transform", fromMat(d.state.instances[l.target].xf)}});
+        }
+        return QJsonValue(out);
+    });
     ed("instance.clone", "{id}", "Another instance of the same component, in the same place.", [&d](const QJsonObject& p, QString* err) {
         const Id i = p["id"].toInt(-1);
         if (!validInstance(d.state, i)) return *err = "no such instance", QJsonValue();
@@ -952,6 +1085,32 @@ void Api::addBuiltins() {
            if (fs.empty()) return *err = "no faces (give faces, or select some)", QJsonValue();
            const SharedUvResult r = shareTextureMap(d.mesh(), fs, d.materials());
            return QJsonValue(QJsonObject{{"faces", r.faces}, {"surfaces", r.surfaces}, {"tilesAround", r.tilesAround}, {"tilesAround2", r.tilesAround2}});
+       });
+    ed("texture.map", "{faces?, mode?: surface|planar|box, rotation?:[x,y,z] degrees, scale?=1}",
+       "Lays the texture over the faces (else the selected ones), as Texture > Map Texture: one surface over curves (joined over "
+       "every edge, stretched a little where it does not unfold flat), or projected straight through or box-wise; the texture's "
+       "frame turned in 3D. Answers {faces, surfaces, tilesAround, gap, stretch}.",
+       [&d](const QJsonObject& p, QString* err) {
+           std::set<Id> fs = d.selection.faces;
+           if (p.contains("faces") && !toIds(p["faces"], fs)) return *err = "faces: array of ids", QJsonValue();
+           for (Id f : fs)
+               if (!validFace(d.mesh(), f)) return *err = QString("no face %1").arg(f), QJsonValue();
+           if (fs.empty()) return *err = "no faces (give faces, or select some)", QJsonValue();
+           TextureProjection o;
+           const QString mode = p["mode"].toString("surface");
+           if (mode == "surface") o.mode = TextureProjection::Surface;
+           else if (mode == "planar") o.mode = TextureProjection::Planar;
+           else if (mode == "box") o.mode = TextureProjection::Box;
+           else return *err = "mode: surface, planar or box", QJsonValue();
+           const QJsonArray r = p["rotation"].toArray();
+           if (p.contains("rotation") && r.size() != 3) return *err = "rotation: [x, y, z] in degrees", QJsonValue();
+           if (r.size() == 3) o.rotationDegrees = Vec3(r[0].toDouble(), r[1].toDouble(), r[2].toDouble());
+           o.scale = p["scale"].toDouble(1);
+           if (o.scale <= 0) return *err = "scale: more than 0", QJsonValue();
+           const SharedUvResult res = mapTexture(d.mesh(), fs, d.materials(), o);
+           double stretch = 1;
+           const double gap = textureSeamGap(d.mesh(), fs, d.materials(), &stretch);
+           return QJsonValue(QJsonObject{{"faces", res.faces}, {"surfaces", res.surfaces}, {"tilesAround", res.tilesAround}, {"gap", gap}, {"stretch", stretch}});
        });
     ro("texture.uv", "{face, point:[x,y,z], side?:\"front\"|\"back\"}", "Texture coordinates (in tiles) of a point on a face side.",
        [&d](const QJsonObject& p, QString* err) {

@@ -1,0 +1,8 @@
+{
+  "name": "Example",
+  "author": "Dev1lroot",
+  "description": "Forma's default avatar with two scripts: it looks around when idle, and waves when its \"wave\" param is up.",
+  "model": "avatar.forma",
+  "params": [ { "name": "wave", "default": 0 } ],
+  "scripts": [ "look.js", "wave.js" ]
+}

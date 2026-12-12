@@ -303,6 +303,13 @@ keyframe appears (or press F6). Between keyframes a **motion tween** (blue, with
 arrow) moves smoothly; without one the thing holds. Drag keyframes, right-click for
 tweens, eye and lock per layer, frame rate, length, play and loop. Saved with the model.
 
+A turn made with the Rotate tool is kept by the next keyframe exactly (its axis, its point, its whole angle: 720°
+is two whole turns), and a **Precise** tween makes it again about that point. Right-click a span for
+**Transition** (Precise, or Smooth: the shortest way) and **Easing** (Linear, Ease In, Ease Out, Ease In and Out).
+
+**Examples:** [examples/](examples/README.md) has animations, scripted entities (doors, lifts, a combination lock,
+a windmill) and a Spatia world, avatar and prop.
+
 **Step by step: [ANIMATION.md](ANIMATION.md)** (a door that opens and a lamp that
 comes on).
 
@@ -841,7 +848,18 @@ re-maps selected faces. **Shared UV Map (One Surface)** maps the selected faces 
 is unfolded across the edges they share, so it runs on over a curved wall, a rounded box or the inside of a
 round hole without breaks. Where the faces close around (a hole, a ring, a band), the texture runs around and
 its tile is stretched slightly so a whole number of tiles fits: no seam where it meets itself. Painting a
-shared map with another material keeps it, at the new tile size. Packing faces into a component, opening it,
+shared map with another material keeps it, at the new tile size.
+
+**Map Texture…** (right-click → Texture, or Edit) lays the texture over the selected faces with a preview:
+- **One surface (follows curves):** like Shared UV Map, from the largest face, with the texture upright. Over
+  curves that cannot be flattened (a rounded edge, the inside of an arch, a dome) it stays joined over every
+  edge and stretches a little instead, spread as evenly as it can; the dialog says how much. Each face keeps its
+  own texture position at each corner for this, so neighbouring faces meet exactly.
+- **Planar projection:** projected straight through, as a slide projector would.
+- **Box projection:** each face from the side it faces most.
+- **Turn about X, Y, Z:** turns the texture in 3D before it is laid on: about Y to tilt bricks on a front
+  wall, about X to tip it forward or back, about Z to swing it round.
+- **Tile size:** bigger or smaller than the material's own. Packing faces into a component, opening it,
 closing it and exploding it leave the textures where they were. The Materials panel also ships generated textures (brick,
 wood, tiles, grass, concrete, gravel, water, stone) and a colour palette.
 

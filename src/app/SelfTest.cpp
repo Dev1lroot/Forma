@@ -378,6 +378,92 @@ int runSelfTest(MainWindow& w) {
         PlayerSettings::reset();
     }
 
+    // --- Animator: turned with the Rotate tool, the keyframe replays that very turn, about that point ---------------
+    if (auto* anim = w.findChild<AnimatorPanel*>()) {
+        doc.reset();
+        solidBoxAt(d.mesh(), Vec3(1, 0, 0), Vec3(2, 1, 1));
+        Selection all;
+        for (Id f = 0; f < (Id)d.mesh().faces.size(); ++f)
+            if (d.mesh().faces[f].alive) all.faces.insert(f);
+        doc.beginOp("Make Component");
+        const Id box = makeComponent(doc.state, all, "Wheel");
+        doc.commitOp();
+        anim->modelReplaced();
+        anim->setAutoKey(true);
+        doc.selection.clear();
+        doc.selection.instances.insert(box);
+        doc.notifySelection();
+        anim->setFrame(1);
+        anim->addLayersFromSelection();
+        anim->setFrame(25);
+        const Mat4 start = doc.state.instances[box].xf;
+        vp->setTool(ToolId::Rotate);
+        d.move(d.screen(Vec3(0, 0, 0)));
+        d.key(Qt::Key_Up); // the ground plane
+        d.click(d.screen(Vec3(0, 0, 0)));
+        d.click(d.screen(Vec3(1, 0, 0)));
+        d.move(d.screen(Vec3(0, 1, 0)));
+        d.type("270");
+        vp->setTool(ToolId::Select);
+        const TimelineLayer* L = doc.state.timeline.layers.empty() ? nullptr : &doc.state.timeline.layers[0];
+        const int k25 = L ? L->keyAt(25) : -1;
+        d.check(k25 >= 0 && L->keys[k25].turns.size() == 1 && std::fabs(std::fabs(L->keys[k25].turns[0].angle) - 1.5 * kPi) < 1e-9 &&
+                    L->keys[k25].turns[0].pivot.length() < 1e-6,
+                "Rotate 270° with Auto Key: the keyframe keeps the whole turn and the point it turned about");
+        anim->setFrame(13);
+        const Mat4 mid = doc.state.instances[box].xf;
+        const Vec3 o0 = start.transformPoint(Vec3()), o1 = mid.transformPoint(Vec3());
+        const double turned = std::fabs(std::remainder(std::atan2(o1.y, o1.x) - std::atan2(o0.y, o0.x), 2 * kPi)) * 180 / kPi;
+        d.check(std::fabs(o1.length() - o0.length()) < 1e-6 && std::fabs(turned - 135) < 1e-6,
+                "half way it has turned 135° about that point (not 45° back the short way)");
+        anim->setCurrentLayer(0);
+        anim->setFrame(5);
+        anim->setSpan(TimelineKey::Smooth, std::nullopt);
+        anim->setFrame(13);
+        const Vec3 o2 = doc.state.instances[box].xf.transformPoint(Vec3());
+        const double smooth = std::fabs(std::remainder(std::atan2(doc.state.instances[box].xf.at(1, 0), doc.state.instances[box].xf.at(0, 0)), 2 * kPi)) * 180 / kPi;
+        d.check(std::fabs(smooth - 45) < 1e-6 && std::fabs(o2.length() - o0.length()) > 1e-3, "Transition > Smooth: the short way, as before");
+        doc.reset();
+        anim->modelReplaced();
+    }
+
+    // --- Texture > Map Texture: a dialog that previews, turns the texture in 3D, and is one undo step ---------------
+    {
+        doc.reset();
+        solidBoxAt(d.mesh(), Vec3(0, 0, 0), Vec3(2, 1, 1));
+        Material brick;
+        brick.name = "Brick";
+        brick.texture.data = std::make_shared<const std::vector<uint8_t>>(std::vector<uint8_t>{1});
+        brick.texture.worldWidth = 0.4, brick.texture.worldHeight = 0.2;
+        const Id bm = doc.addMaterial(brick);
+        doc.selection.clear();
+        for (Id f = 0; f < (Id)d.mesh().faces.size(); ++f)
+            if (d.mesh().faces[f].alive) d.mesh().faces[f].front.material = bm, doc.selection.faces.insert(f);
+        d.mesh().touch();
+        doc.notifySelection();
+        bool sawDialog = false;
+        QString info;
+        QTimer::singleShot(300, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dlg || dlg->objectName() != QStringLiteral("mapTextureDialog")) return;
+            sawDialog = true;
+            if (auto* mode = dlg->findChild<QComboBox*>(QStringLiteral("mapMode"))) mode->setCurrentIndex(0);
+            if (auto* ry = dlg->findChild<QDoubleSpinBox*>(QStringLiteral("mapRotY"))) ry->setValue(30);
+            if (auto* l = dlg->findChild<QLabel*>(QStringLiteral("mapInfo"))) info = l->text();
+            dlg->accept();
+        });
+        w.mapTextureDialog();
+        int mapped = 0;
+        for (const Face& F : d.mesh().faces) mapped += F.alive && F.front.tex.valid && F.front.tex.shared;
+        d.check(sawDialog && mapped == 6 && info.contains(QStringLiteral("one surface")) && info.contains(QStringLiteral("no breaks")),
+                "Texture > Map Texture lays the texture over the selected faces as one surface, no breaks");
+        doc.undo();
+        int left = 0;
+        for (const Face& F : d.mesh().faces) left += F.alive && F.front.tex.valid;
+        d.check(left == 0, "and one undo takes it back");
+        doc.reset();
+    }
+
     // --- Vertices: Shift with nothing selected shows them; picked, they move ------
     // (first: the steps after this one start from an empty model and the camera as it was)
     {
@@ -899,7 +985,7 @@ int runSelfTest(MainWindow& w) {
         d.check((amx - amn).nearlyEquals(Vec3(2, 1, 1), 1e-6) && amn.nearlyEquals(Vec3(20, 0, 0), 1e-6),
                 "face grip scales a component along one axis about the opposite face");
         d.click(d.screen(Vec3(22, 0.5, 0.5)));
-        d.type("500");   // (mm: the model's units)
+        d.type("0.5");   // (a factor, not a length: no units)
         instanceBounds(doc.state, a, amn, amx);
         d.check((amx - amn).nearlyEquals(Vec3(1, 1, 1), 1e-6), "scale back with the moved grip");
 
@@ -1473,6 +1559,7 @@ int runSelfTest(MainWindow& w) {
         d.click(d.screen(at37), Qt::ShiftModifier);
         vp->setTool(ToolId::Select);
         bool step35 = false;
+        if (vm != kNone)
         for (Id ed : d.mesh().vertexEdges(vm)) {
             const Vec3 dd = (d.mesh().pos(d.mesh().edges[ed].other(vm)) - mid).normalized();
             step35 = step35 || std::fabs(std::acos(std::clamp(dd.dot(e), -1.0, 1.0)) * 180.0 / kPi - 35.0) < 1e-6;

@@ -166,6 +166,9 @@ protected:
     bool begin(const char* opName, bool copy);
     void applyLive(const Mat4& m);
     void finish(const Mat4& m);
+    // The turn the transform being finished makes, exactly (its whole angle, about its own point), for the
+    // Animator's keyframes; otherwise it is worked out from the transform.
+    virtual bool exactTurn(HandTurn&) const { return false; }
     void cancelLive();
     void toggleCopy();
     virtual Mat4 currentTransform() const = 0;
@@ -228,6 +231,10 @@ class RotateTool : public TransformTool {
 public:
     using TransformTool::TransformTool;
     ToolId id() const override { return ToolId::Rotate; }
+    bool exactTurn(HandTurn& t) const override {
+        t.axis = normal_, t.pivot = center_, t.angle = angle_;
+        return true;
+    }
     QString status() const override;
     QString vcbLabel() const override { return QStringLiteral("Angle"); }
     void reset() override;

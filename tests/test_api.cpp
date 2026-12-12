@@ -196,6 +196,9 @@ int main(int argc, char** argv) {
         Document hd, gd;
         Api ha(hd), ga(gd);
         Session host(hd, ha), guest(gd, ga);
+        // (what each side says, in the output when a check fails)
+        QObject::connect(&host, &Session::message, [](const QString& m) { std::fprintf(stderr, "    host: %s\n", qPrintable(m)); });
+        QObject::connect(&guest, &Session::message, [](const QString& m) { std::fprintf(stderr, "    guest: %s\n", qPrintable(m)); });
         QString err;
         CHECK(host.host(0, "secret", "Host", &err));
         const quint16 port = host.port();
@@ -257,6 +260,7 @@ int main(int argc, char** argv) {
         Document xd;
         Api xa(xd);
         Session intruder(xd, xa);
+        QObject::connect(&intruder, &Session::message, [](const QString& m) { std::fprintf(stderr, "    intruder: %s\n", qPrintable(m)); });
         QString said;
         QObject::connect(&intruder, &Session::message, [&](const QString& m) { said += m; });
         intruder.join("127.0.0.1", port, "guess", "Mallory");
@@ -356,6 +360,64 @@ int main(int argc, char** argv) {
         r = call(api, "render.vector", {{"view", "right"}, {"selection", true}, {"segmentsOnly", true}}).toObject();
         CHECK(r["visible"].toInt() == 4);
         CHECK(std::fabs(r["bounds"].toArray()[2].toDouble() - r["bounds"].toArray()[0].toDouble() - 2) < 1e-9);
+    }
+
+    {   // the Animator's timeline: a turn by the API replayed exactly (270 degrees, about its own point)
+        Document d;
+        Api api(d);
+        const int f = call(api, "mesh.polygon", square()).toObject()["faces"].toArray()[0].toInt();
+        const int inst = call(api, "component.make", {{"faces", QJsonArray{f}}, {"name", "Door"}}).toInt(-1);
+        CHECK(inst >= 0);
+        call(api, "timeline.set", {{"fps", 30}, {"length", 60}});
+        const int layer = call(api, "timeline.layer", {{"instance", inst}, {"name", "Door"}}).toInt(-1);
+        CHECK(layer == 0);
+        call(api, "instance.transform", {{"id", inst}, {"rotate", QJsonObject{{"axis", pt(0, 0, 1)}, {"angle", 270}, {"origin", pt(0, 1, 0)}}}});
+        const QJsonObject k = call(api, "timeline.key", {{"layer", layer}, {"frame", 31}, {"easing", "linear"}}).toObject();
+        CHECK(k["transition"].toString() == "precise" && k["turns"].toArray().size() == 1);
+        CHECK(std::fabs(k["turns"].toArray()[0].toObject()["angle"].toDouble() - 270) < 1e-9);
+        // Half way: 135 degrees round (the instance's origin, 1 m from the hinge, at -90 degrees at the start).
+        const QJsonArray m = call(api, "timeline.pose", {{"frame", 16}}).toArray()[0].toObject()["transform"].toArray();
+        CHECK(m.size() == 16);
+        const double ox = m.size() == 16 ? m[12].toDouble() : 0, oy = m.size() == 16 ? m[13].toDouble() - 1 : 0;
+        CHECK(std::fabs(std::atan2(oy, ox) * 180 / kPi - 45) < 1e-6 && std::fabs(std::hypot(ox, oy) - 1) < 1e-9);
+        // smooth: the other way round (45 degrees back).
+        call(api, "timeline.span", {{"layer", layer}, {"frame", 1}, {"transition", "smooth"}});
+        const QJsonArray s2 = call(api, "timeline.pose", {{"frame", 16}}).toArray()[0].toObject()["transform"].toArray();
+        CHECK(s2.size() == 16 && std::fabs(std::atan2(s2[1].toDouble(), s2[0].toDouble()) * 180 / kPi + 45) < 1e-6);
+        QString err;
+        call(api, "timeline.span", {{"layer", layer}, {"frame", 1}, {"easing", "sideways"}}, &err);
+        CHECK(!err.isEmpty());
+        const QJsonObject tl = call(api, "timeline.get").toObject();
+        CHECK(tl["layers"].toArray().size() == 1 && tl["layers"].toArray()[0].toObject()["keys"].toArray().size() == 2);
+        // Saved and opened again: the turn, the transition and the easing stay.
+        call(api, "timeline.span", {{"layer", layer}, {"frame", 1}, {"transition", "precise"}, {"easing", "inOut"}});
+        const QString path = dir.filePath("anim.scena");
+        call(api, "doc.save", {{"path", path}});
+        Document e;
+        Api api2(e);
+        call(api2, "doc.open", {{"path", path}});
+        const QJsonArray keys = call(api2, "timeline.get").toObject()["layers"].toArray()[0].toObject()["keys"].toArray();
+        CHECK(keys.size() == 2 && keys[0].toObject()["easing"].toString() == "inOut" && keys[0].toObject()["transition"].toString() == "precise");
+        CHECK(keys.size() == 2 && std::fabs(keys[1].toObject()["turns"].toArray()[0].toObject()["angle"].toDouble() - 270) < 1e-9);
+        // The snippet in examples/animation/README.md, as it is written there.
+        Document g;
+        Api api3(g);
+        call(api3, "mesh.polygon", square());
+        const QString code = QStringLiteral(
+            "var i = forma.component.make({faces: forma.mesh.get({}).faces.map(function (f) { return f.id; }), name: \"Door\"});\n"
+            "var layer = forma.timeline.layer({instance: i, name: \"Door\"});\n"
+            "forma.instance.transform({id: i, rotate: {axis: [0, 0, 1], angle: 270, origin: [0, 0, 0]}});\n"
+            "forma.timeline.key({layer: layer, frame: 49, easing: \"inOut\"});\n"
+            "forma.timeline.pose({frame: 25});\n");
+        QString jsErr;
+        const QJsonValue posed = call(api3, "script.eval", {{"code", code}}, &jsErr);
+        if (!jsErr.isEmpty()) std::printf("  (script.eval: %s)\n", qPrintable(jsErr));
+        CHECK(jsErr.isEmpty() && g.state.timeline.layers.size() == 1 && g.state.timeline.layers[0].keys.size() == 2);
+        if (g.state.timeline.layers.size() == 1) {
+            const Mat4& x = g.state.instances[g.state.timeline.layers[0].target].xf;
+            CHECK(std::fabs(std::atan2(x.at(1, 0), x.at(0, 0)) * 180 / kPi - 135) < 1e-6);
+        }
+        (void)posed;
     }
 
     std::printf("%d passed, %d failed\n", g_passed, g_failed);

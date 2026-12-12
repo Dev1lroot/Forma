@@ -50,6 +50,18 @@ QJsonObject sideToJson(const FaceSide& s) {
         uv["u"] = vec(s.tex.u);
         uv["v"] = vec(s.tex.v);
         if (s.tex.shared) uv["shared"] = true;
+        if (s.tex.projected) uv["projected"] = true;
+        if (s.tex.hasCorners()) {
+            QJsonArray corners;
+            for (size_t k = 0; k < s.tex.cornerPos.size(); ++k) {
+                const Vec3& p = s.tex.cornerPos[k];
+                corners.append(QJsonArray{p.x, p.y, p.z, s.tex.cornerFix[k].x, s.tex.cornerFix[k].y});
+            }
+            uv["corners"] = corners;
+            QJsonArray loops;
+            for (int L : s.tex.cornerLoops) loops.append(L);
+            uv["cornerLoops"] = loops;
+        }
         o["uv"] = uv;
     }
     if (s.axis.length2() > 0.5) o["axis"] = vec(s.axis);
@@ -66,6 +78,14 @@ FaceSide sideFromJson(const QJsonObject& o) {
         s.tex.u = vec(uv["u"]);
         s.tex.v = vec(uv["v"]);
         s.tex.shared = uv.value("shared").toBool(false);
+        s.tex.projected = uv.value("projected").toBool(false);
+        for (const QJsonValue& c : uv.value("corners").toArray()) {
+            const QJsonArray a = c.toArray();
+            if (a.size() != 5) continue;
+            s.tex.cornerPos.push_back(Vec3(a[0].toDouble(), a[1].toDouble(), a[2].toDouble()));
+            s.tex.cornerFix.push_back(Vec2(a[3].toDouble(), a[4].toDouble()));
+        }
+        for (const QJsonValue& L : uv.value("cornerLoops").toArray()) s.tex.cornerLoops.push_back(L.toInt());
     }
     if (o.contains("axis")) s.axis = vec(o["axis"]).normalized();
     return s;
@@ -841,6 +861,15 @@ QByteArray modelToJson(const ModelState& stateIn, const QJsonObject& view) {
                 QJsonObject kj;
                 kj["frame"] = k.frame;
                 kj["tween"] = k.tween;
+                kj["transition"] = QString::fromLatin1(transitionName(k.transition));
+                if (k.easing != TimelineKey::Linear) kj["easing"] = QString::fromLatin1(easingName(k.easing));
+                if (!k.turns.empty()) {
+                    // The turns made by hand on the way to it: [axis x, y, z, pivot x, y, z, degrees].
+                    QJsonArray turns;
+                    for (const HandTurn& h : k.turns)
+                        turns.append(QJsonArray{h.axis.x, h.axis.y, h.axis.z, h.pivot.x, h.pivot.y, h.pivot.z, h.angle * 180 / kPi});
+                    kj["turns"] = turns;
+                }
                 if (l.kind == TimelineLayer::Instance) {
                     QJsonArray xf;
                     for (double v : k.xf.m) xf.append(v);
@@ -1411,6 +1440,20 @@ bool modelFromJson(const QByteArray& json, ModelState& st, QJsonObject* view, QS
                 TimelineKey k;
                 k.frame = std::max(1, kj["frame"].toInt(1));
                 k.tween = kj["tween"].toBool(true);
+                // (keyframes from before 0.5 went the shortest way: they still do)
+                if (!transitionFromName(kj["transition"].toString().toStdString(), k.transition)) k.transition = TimelineKey::Smooth;
+                if (!easingFromName(kj["easing"].toString().toStdString(), k.easing)) k.easing = TimelineKey::Linear;
+                for (const auto& tv : kj["turns"].toArray()) {
+                    const QJsonArray a = tv.toArray();
+                    if (a.size() != 7 || k.turns.size() >= 4096) continue;
+                    HandTurn h;
+                    h.axis = Vec3(a[0].toDouble(), a[1].toDouble(), a[2].toDouble());
+                    h.pivot = Vec3(a[3].toDouble(), a[4].toDouble(), a[5].toDouble());
+                    h.angle = a[6].toDouble() * kPi / 180;
+                    bool finite = std::isfinite(h.angle) && std::fabs(h.angle) < 1e6;
+                    for (int c = 0; c < 3; ++c) finite = finite && std::isfinite(h.axis[c]) && std::isfinite(h.pivot[c]);
+                    if (finite && h.axis.length() > 1e-9) h.axis = h.axis.normalized(), k.turns.push_back(h);
+                }
                 const QJsonArray xf = kj["transform"].toArray();
                 if (xf.size() == 16)
                     for (int i = 0; i < 16; ++i) k.xf.m[i] = xf[i].toDouble();

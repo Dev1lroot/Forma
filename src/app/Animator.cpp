@@ -88,6 +88,7 @@ void TimelineView::paintEvent(QPaintEvent*) {
     const QColor every5 = dark ? QColor(255, 255, 255, 10) : QColor(0, 0, 0, 14);
     const QColor holdFill = dark ? QColor(90, 92, 98) : QColor(200, 200, 200);
     const QColor tweenFill = dark ? QColor(56, 92, 140) : QColor(178, 215, 255);
+    const QColor preciseFill = dark ? QColor(48, 118, 110) : QColor(170, 228, 214); // a Precise tween
     const QColor keyColor = dark ? QColor(235, 235, 235) : QColor(20, 20, 20);
     const QColor selRow = pal.color(QPalette::Highlight);
     p.fillRect(rect(), base);
@@ -132,7 +133,7 @@ void TimelineView::paintEvent(QPaintEvent*) {
             const int end = k + 1 < l.keys.size() ? l.keys[k + 1].frame - 1 : a.frame;
             const QRectF span(frameX(a.frame), y + 1, (end - a.frame + 1) * kCell, kRow - 3);
             const bool tween = a.tween && k + 1 < l.keys.size();
-            p.fillRect(span, tween ? tweenFill : holdFill);
+            p.fillRect(span, !tween ? holdFill : a.transition == TimelineKey::Precise && l.kind == TimelineLayer::Instance ? preciseFill : tweenFill);
             p.setPen(grid);
             p.drawRect(span);
             if (tween && end > a.frame) {
@@ -270,6 +271,33 @@ void TimelineView::contextMenuEvent(QContextMenuEvent* e) {
     const bool tween = k >= 0 && l.keys[k].tween;
     menu.addAction(tween ? QStringLiteral("Remove Motion Tween") : QStringLiteral("Create Motion Tween"), panel_, &AnimatorPanel::toggleTween)
         ->setEnabled(!l.locked && k >= 0);
+    // How the tween from the keyframe before goes.
+    QMenu* how = menu.addMenu(QStringLiteral("Transition"));
+    how->setEnabled(!l.locked && tween);
+    const struct {
+        TimelineKey::Transition t;
+        const char* text;
+    } transitions[] = {
+        {TimelineKey::Precise, "Precise: the turns as they were made, about their own points"},
+        {TimelineKey::Smooth, "Smooth: the shortest way, turning and moving blended"},
+    };
+    for (const auto& tr : transitions) {
+        QAction* a = how->addAction(QString::fromUtf8(tr.text), panel_, [this, tr] { panel_->setSpan(tr.t, std::nullopt); });
+        a->setCheckable(true);
+        a->setChecked(k >= 0 && l.keys[k].transition == tr.t);
+    }
+    QMenu* ease = menu.addMenu(QStringLiteral("Easing"));
+    ease->setEnabled(!l.locked && tween);
+    const struct {
+        TimelineKey::Easing e;
+        const char* text;
+    } easings[] = {{TimelineKey::Linear, "Linear (steady)"}, {TimelineKey::EaseIn, "Ease In (starts slowly)"},
+                   {TimelineKey::EaseOut, "Ease Out (ends slowly)"}, {TimelineKey::EaseInOut, "Ease In and Out"}};
+    for (const auto& ea : easings) {
+        QAction* a = ease->addAction(QString::fromUtf8(ea.text), panel_, [this, ea] { panel_->setSpan(std::nullopt, ea.e); });
+        a->setCheckable(true);
+        a->setChecked(k >= 0 && l.keys[k].easing == ea.e);
+    }
     menu.addSeparator();
     menu.addAction(QStringLiteral("Rename Layer…"), panel_, [this, layer] { panel_->renameLayer(layer); });
     menu.addAction(QStringLiteral("Delete Layer"), panel_, &AnimatorPanel::deleteLayer);
@@ -512,10 +540,8 @@ void AnimatorPanel::tick() {
 void AnimatorPanel::insertKeyframe() {
     TimelineLayer* l = layerPtr();
     if (!l || l->locked || !layerTargetAlive(doc_->state, *l)) return;
-    const int before = l->keyBefore(frame_);
-    const bool tween = before >= 0 ? l->keys[before].tween : true;
     doc_->beginOp("Insert Keyframe");
-    setKey(*layerPtr(), captureKey(doc_->state, *layerPtr(), frame_, tween));
+    recordKey(doc_->state, *layerPtr(), frame_);
     commitTimelineOp();
     refresh();
 }
@@ -539,6 +565,19 @@ void AnimatorPanel::toggleTween() {
     if (k < 0) return;
     doc_->beginOp(l->keys[k].tween ? "Remove Motion Tween" : "Create Motion Tween");
     layerPtr()->keys[k].tween = !layerPtr()->keys[k].tween;
+    commitTimelineOp();
+    setFrame(frame_);
+    refresh();
+}
+
+void AnimatorPanel::setSpan(std::optional<TimelineKey::Transition> transition, std::optional<TimelineKey::Easing> easing) {
+    TimelineLayer* l = layerPtr();
+    if (!l || l->locked) return;
+    const int k = l->keyBefore(frame_);
+    if (k < 0) return;
+    doc_->beginOp(transition ? "Transition" : "Easing");
+    if (transition) layerPtr()->keys[k].transition = *transition;
+    if (easing) layerPtr()->keys[k].easing = *easing;
     commitTimelineOp();
     setFrame(frame_);
     refresh();
@@ -649,8 +688,7 @@ void AnimatorPanel::documentChanged() {
         TimelineKey pose;
         if (!evaluateLayer(l, frame_, pose) || !keyDiffers(st, l, pose)) continue;
         // Part of the edit just made: its undo takes the keyframe away too.
-        const int before = l.keyBefore(frame_);
-        setKey(l, captureKey(st, l, frame_, before >= 0 ? l.keys[before].tween : true));
+        recordKey(st, l, frame_);
         changed = true;
     }
     if (changed) doc_->modified = true;

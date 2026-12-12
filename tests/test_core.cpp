@@ -5834,5 +5834,196 @@ int main() {
         CHECK(std::fabs(std::hypot((uc.x - ua.x) * 0.3, uc.y - ua.y) - along) < 1e-6);
     });
 
+
+    // A band of a sphere (it does not unfold flat), of flat four-sided faces: rings of a surface of revolution.
+    auto sphereBand = [](Mesh& m, int around, int rings, double fromDeg, double toDeg) {
+        std::vector<std::vector<Id>> v(rings + 1);
+        for (int i = 0; i <= rings; ++i) {
+            const double phi = (20 + 110.0 * i / rings) * kPi / 180; // from near the top down past the middle
+            for (int j = 0; j <= around; ++j) {
+                const double th = (fromDeg + (toDeg - fromDeg) * j / around) * kPi / 180;
+                v[i].push_back(m.addVertex(Vec3(std::sin(phi) * std::cos(th), std::sin(phi) * std::sin(th), std::cos(phi))));
+            }
+        }
+        std::set<Id> faces;
+        for (int i = 0; i < rings; ++i)
+            for (int j = 0; j < around; ++j) {
+                const Vec3 c = (m.pos(v[i][j]) + m.pos(v[i + 1][j + 1])) * 0.5;
+                const Id f = m.addFaceRaw({v[i][j], v[i + 1][j], v[i + 1][j + 1], v[i][j + 1]}, {}, c);
+                if (f != kNone) faces.insert(f);
+            }
+        m.touch();
+        return faces;
+    };
+    test("map texture: one surface over a curve that does not unfold flat, joined over every edge", [&] {
+        Document doc;
+        doc.state.materials.push_back(tiles(0.2, 0.1));
+        Mesh& m = doc.state.mesh;
+        const std::set<Id> band = sphereBand(m, 10, 6, 0, 150);
+        CHECK(band.size() == 60);
+        for (Id f : band) m.faces[f].front.material = m.faces[f].back.material = 0;
+        TextureProjection o;
+        const SharedUvResult r = mapTexture(m, band, doc.state.materials, o);
+        CHECK(r.faces == 60 && r.surfaces == 1 && r.tilesAround == 0);
+        double stretch = 0;
+        const double gap = textureSeamGap(m, band, doc.state.materials, &stretch);
+        CHECK(gap < 1e-6);         // no break anywhere
+        CHECK(stretch < 2.0);      // a little stretched (it must be somewhere), nowhere much
+        int withCorners = 0;
+        for (Id f : band) withCorners += m.faces[f].front.tex.hasCorners();
+        CHECK(withCorners > 0);    // (faces that are not a plane map's: their corners kept)
+        // Moved and turned, the texture goes with it, corners and all.
+        const Vec3 probe = m.pos(m.faces[*band.rbegin()].outer[1]) * 0.6 + m.pos(m.faces[*band.rbegin()].outer[3]) * 0.4;
+        const Id pf = *band.rbegin();
+        const Vec2 uv0 = faceTexCoord(m.faces[pf], true, probe, &doc.state.materials[0]);
+        const Mat4 xf = Mat4::translation(Vec3(3, -1, 2)) * Mat4::rotation(Vec3(1, 2, 3).normalized(), 0.7);
+        std::set<Id> all;
+        for (Id v = 0; v < (Id)m.vertices.size(); ++v) all.insert(v);
+        m.transformVertices(all, xf, false);
+        CHECK((faceTexCoord(m.faces[pf], true, xf.transformPoint(probe), &doc.state.materials[0]) - uv0).length() < 1e-9);
+        CHECK(textureSeamGap(m, band, doc.state.materials) < 1e-6);
+        // Painted with other tiles: still joined.
+        doc.state.materials.push_back(tiles(0.33, 0.21));
+        for (Id f : band) retileSide(m.faces[f].front, &doc.state.materials[0], &doc.state.materials[1]), m.faces[f].front.material = 1;
+        CHECK(textureSeamGap(m, band, doc.state.materials) < 1e-6);
+    });
+    test("map texture: turned in 3D, projected, upright on a wall", [&] {
+        std::vector<Material> mats{tiles(0.5, 0.25)};
+        Mesh m;
+        // A wall facing -Y, 2 x 1 m.
+        const Id a = m.addVertex({0, 0, 0}), b = m.addVertex({2, 0, 0}), c = m.addVertex({2, 0, 1}), d = m.addVertex({0, 0, 1});
+        const Id wall = m.addFaceRaw({a, b, c, d}, {}, Vec3(0, -1, 0));
+        m.faces[wall].front.material = 0;
+        m.touch();
+        auto du = [&](const Vec3& from, const Vec3& to) {
+            return faceTexCoord(m.faces[wall], true, to, &mats[0]) - faceTexCoord(m.faces[wall], true, from, &mats[0]);
+        };
+        // One surface, not turned: the texture upright (u along the wall, v up), tiles their size.
+        TextureProjection o;
+        mapTexture(m, {wall}, mats, o);
+        CHECK(std::fabs(std::fabs(du({0, 0, 0}, {0.5, 0, 0}).x) - 1) < 1e-9 && std::fabs(du({0, 0, 0}, {0.5, 0, 0}).y) < 1e-9);
+        CHECK(std::fabs(du({0, 0, 0}, {0, 0, 0.25}).y - 1) < 1e-9 && std::fabs(du({0, 0, 0}, {0, 0, 0.25}).x) < 1e-9);
+        // Turned 30 degrees about Y (the way the wall looks): along the wall the texture rises.
+        o.rotationDegrees = Vec3(0, 30, 0);
+        mapTexture(m, {wall}, mats, o);
+        const Vec2 along = du({0, 0, 0}, {1, 0, 0});
+        // (in metres: tiles 0.5 x 0.25; the angle of the texture's u against the wall's run, either way round)
+        const double angle = std::atan2(along.y * 0.25, along.x * 0.5) * 180 / kPi;
+        CHECK(std::fabs(std::fabs(angle) - 30) < 1e-6 || std::fabs(std::fabs(angle) - 150) < 1e-6);
+        // Twice the size: half as many tiles.
+        o.rotationDegrees = Vec3();
+        o.scale = 2;
+        mapTexture(m, {wall}, mats, o);
+        CHECK(std::fabs(std::fabs(du({0, 0, 0}, {1, 0, 0}).x) - 1) < 1e-9);
+        // Planar, not turned: projected along Y, straight onto the wall (u along X, v up).
+        o = TextureProjection();
+        o.mode = TextureProjection::Planar;
+        mapTexture(m, {wall}, mats, o);
+        CHECK(m.faces[wall].front.tex.projected && std::fabs(du({0, 0, 0}, {0.5, 0, 0}).x - 1) < 1e-9 && std::fabs(du({0, 0, 0}, {0, 0, 0.25}).y - 1) < 1e-9);
+        // Box: a floor gets the projection from above, the wall from the front.
+        const Id e = m.addVertex({0, 0, 0}), f = m.addVertex({0, -1, 0}), g = m.addVertex({2, -1, 0});
+        const Id floor = m.addFaceRaw({e, b, g, f}, {}, Vec3(0, 0, 1));
+        m.faces[floor].front.material = 0;
+        m.touch();
+        o.mode = TextureProjection::Box;
+        mapTexture(m, {wall, floor}, mats, o);
+        const Vec2 fl = faceTexCoord(m.faces[floor], true, {0, -0.25, 0}, &mats[0]) - faceTexCoord(m.faces[floor], true, {0, 0, 0}, &mats[0]);
+        CHECK(fl.length() > 0.5); // (the floor's texture runs across it, not edge-on)
+        // Planar or box: painting another material keeps it.
+        FaceSide s = m.faces[floor].front;
+        retileSide(s, &mats[0], &mats[0]);
+        CHECK(s.tex.valid);
+    });
+
+
+    test("timeline: a turn by hand is replayed exactly, about its point, past half a turn and twice round", [&] {
+        ModelState st;
+        st.defs.push_back(ComponentDef{});
+        Instance in;
+        in.def = 0;
+        in.xf = Mat4::translation(Vec3(5, 2, 0)); // a door whose origin is not on its hinge
+        st.instances.push_back(in);
+        TimelineLayer door;
+        door.kind = TimelineLayer::Instance;
+        door.target = 0;
+        recordKey(st, door, 1);
+        st.timeline.layers.push_back(door);
+        TimelineLayer& L = st.timeline.layers[0];
+        const Vec3 hinge(5, 3, 0), corner(5, 2, 0); // (the hinge line: x = 5, y = 3, upright)
+        auto turnBy = [&](double deg) {
+            HandTurn h;
+            h.axis = Vec3(0, 0, 1), h.pivot = hinge, h.angle = deg * kPi / 180;
+            st.instances[0].xf = turnMatrix(h) * st.instances[0].xf;
+            addTurn(st.instances[0].turns, h); // (as the Rotate tool does)
+        };
+        // 270 degrees by hand, in three goes at frame 31.
+        turnBy(90), turnBy(90), turnBy(90);
+        recordKey(st, L, 31);
+        CHECK(L.keys.size() == 2 && L.keys[1].turns.size() == 1 && std::fabs(L.keys[1].turns[0].angle - 1.5 * kPi) < 1e-12);
+        CHECK(st.instances[0].turns.empty()); // used up by the keyframe
+        auto cornerAt = [&](double frame) {
+            applyTimeline(st, frame);
+            return st.instances[0].xf.transformPoint(Vec3());
+        };
+        auto angleAt = [&](double frame) {
+            const Vec3 c = cornerAt(frame) - hinge;
+            return std::atan2(c.y, c.x) * 180 / kPi; // (the corner starts at -90 degrees about the hinge)
+        };
+        // Half way: 135 degrees on, the way it was turned (not 45 back the shortest way); the corner stays on its
+        // circle round the hinge all the time.
+        CHECK(std::fabs(angleAt(16) - 45) < 1e-9);
+        for (double f = 1; f <= 31; f += 2.5) CHECK(std::fabs((cornerAt(f) - hinge).length() - (corner - hinge).length()) < 1e-9);
+        CHECK(std::fabs(angleAt(6) - (-90 + 45)) < 1e-9);
+        // Smooth (the old way): the shortest way, 45 degrees backwards at half way, the origin on a straight line.
+        L.keys[0].transition = TimelineKey::Smooth;
+        applyTimeline(st, 16);
+        CHECK(std::fabs(std::atan2(st.instances[0].xf.at(1, 0), st.instances[0].xf.at(0, 0)) * 180 / kPi - (-45)) < 1e-9);
+        L.keys[0].transition = TimelineKey::Precise;
+        // Twice round (720 degrees): the same pose at both ends, still turns.
+        applyTimeline(st, 31);
+        turnBy(90); // to 360 ...
+        turnBy(360);
+        recordKey(st, L, 61);
+        CHECK(L.keys[2].turns.size() == 1 && std::fabs(L.keys[2].turns[0].angle - 2 * kPi * 450 / 360) < 1e-12);
+        CHECK(std::fabs(angleAt(31 + 30 * 0.2) - (-180 + 90)) < 1e-9); // a fifth of 450: 90 on from -180
+        // Turned again where a keyframe is: on top of it, not instead.
+        applyTimeline(st, 31);
+        turnBy(-30);
+        recordKey(st, L, 31);
+        CHECK(std::fabs(L.keys[1].turns[0].angle - 240 * kPi / 180) < 1e-12);
+        // A keyframe put in between, at a third: it takes a third of the next one's turn; the motion is the same.
+        const double before = angleAt(11);
+        applyTimeline(st, 11);
+        recordKey(st, L, 11);
+        CHECK(L.keys.size() == 4 && std::fabs(L.keys[1].turns[0].angle - 80 * kPi / 180) < 1e-9 &&
+              std::fabs(L.keys[2].turns[0].angle - 160 * kPi / 180) < 1e-9);
+        CHECK(std::fabs(angleAt(11) - before) < 1e-9);
+        CHECK(std::fabs(angleAt(21) - (-90 + 160)) < 1e-9);
+        // Easing: in at a quarter is a sixteenth of the way.
+        L.keys[0].easing = TimelineKey::EaseIn;
+        CHECK(std::fabs(angleAt(1 + 10 * 0.25) - (-90 + 80.0 / 16)) < 1e-9);
+        CHECK(std::fabs(easeTween(TimelineKey::EaseOut, 0.5) - 0.75) < 1e-12 && std::fabs(easeTween(TimelineKey::EaseInOut, 0.5) - 0.5) < 1e-12);
+        // Moved by hand as well: the turns exact, the move on a straight line, both ends as keyed.
+        st.timeline.layers.clear();
+        st.instances[0].xf = Mat4();
+        st.instances[0].turns.clear();
+        TimelineLayer w;
+        w.kind = TimelineLayer::Instance;
+        w.target = 0;
+        recordKey(st, w, 1);
+        st.instances[0].xf = Mat4::translation(Vec3(4, 0, 0));
+        turnBy(200);
+        const Mat4 end = st.instances[0].xf;
+        recordKey(st, w, 11);
+        st.timeline.layers.push_back(w);
+        applyTimeline(st, 11);
+        for (int i = 0; i < 16; ++i) CHECK(std::fabs(st.instances[0].xf.m[i] - end.m[i]) < 1e-9);
+        // A transform that only turns: the turn it makes.
+        HandTurn h;
+        CHECK(turnOf(Mat4::translation(Vec3(1, 2, 3)) * Mat4::rotation(Vec3(0, 1, 0), 0.5) * Mat4::translation(Vec3(-1, -2, -3)), h));
+        CHECK(std::fabs(h.angle - 0.5) < 1e-9 && h.axis.nearlyEquals(Vec3(0, 1, 0), 1e-9) && std::fabs(h.pivot.x - 1) < 1e-9 && std::fabs(h.pivot.z - 3) < 1e-9);
+        CHECK(!turnOf(Mat4::translation(Vec3(1, 0, 0)), h) && !turnOf(Mat4::scale(Vec3(2, 2, 2)), h));
+    });
+
     return g_failed ? 1 : 0;
 }

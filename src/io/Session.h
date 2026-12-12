@@ -115,6 +115,7 @@ private:
     QByteArray packState() const;
     bool unpackState(const QByteArray& b64, ModelState& out, QString* err) const;
     void tryPending();
+    void flushNow();   // (sends the change waiting for flush_ now)
 
     Document& doc_;
     Api& api_;

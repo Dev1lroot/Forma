@@ -7,7 +7,7 @@
 ![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus)
 ![Qt 6](https://img.shields.io/badge/Qt-6-41CD52?logo=qt)
 ![OpenGL 3.3](https://img.shields.io/badge/OpenGL-3.3-5586A4?logo=opengl)
-![Status: alpha](https://img.shields.io/badge/status-alpha-orange)
+![Status: beta](https://img.shields.io/badge/status-beta-yellow)
 
 **Forma** was formerly known as GNUSketch. Models saved as `.gsketch` (and library
 materials saved as `.gsmat`) still open; Forma saves scenes as `.scena` and materials as `.materia` (older `.forma` and `.fmat` still open; see
@@ -18,8 +18,9 @@ prefabs, materials and plugins from GNUSketch are carried over on first start.
 push/pull**: draw edges, faces appear by themselves, pull them into solids. It is
 made for architectural and engineering models, and goes further than sketching:
 physically based materials, components with animations and scripts, a first-person
-**Game Mode** to walk through buildings and levels, and 3D printing files (3MF, AMF,
-STL, PLY, OFF) in and out in real units.
+**Game Mode** to walk through buildings and levels, dimensioned technical drawings and
+blueprints straight from the model, and 3D printing files (3MF, AMF, STL, PLY, OFF) in
+and out in real units.
 
 Written from scratch in C++20 with Qt 6 and OpenGL 3.3, clean-room (no proprietary
 code, formats or artwork); models are stored as open, documented JSON.
@@ -28,8 +29,39 @@ code, formats or artwork); models are stored as open, documented JSON.
 
 **[Documentation: every tool with a moving picture →](DOCUMENTATION.md)** ·
 **[Animation tutorial →](ANIMATION.md)** ·
+**[Examples: animations, scripts, a Spatia world →](examples/README.md)** ·
 **[Gears: meshing gears, racks and bevel pairs →](GEARS.md)** ·
+**[API: drive Forma from scripts and agents →](API.md)** ·
 **[Downloads (Linux AppImage, Windows) →](https://github.com/Dev1lroot/Forma/releases)**
+
+## New in 0.5.0 (beta)
+
+- **Render menu:** capture the view or a placed camera as an image; draw the model's
+  edges in parallel projection as a vector picture (SVG, DXF, PDF, PNG) to turn 3D into
+  2D plans.
+- **Blueprints:** select something, then Render → Selection → Create Blueprint: front,
+  top and left views plus an isometric view, hidden edges dashed, dimension chains in
+  millimetres, on an A4–A0 sheet with frame and title block at a standard scale (ISO
+  conventions, first angle projection). Saved as a multi-page PDF (one page per sheet
+  at large scales), DXF for CAD, SVG or PNG.
+- **Animator, precise turns:** a turn made with the Rotate tool is kept whole in the
+  keyframe, about the point it turned around, so 270° plays as 270° and a door stays on
+  its hinge. Each span has a **Transition** (Precise, or Smooth in-betweening) and an
+  **Easing** (Linear, Ease In, Ease Out, Ease In and Out).
+- **Texturing:** Shared UV Map and Map Texture lay one texture over curved faces as a
+  single surface with no seams (round holes, rings, arches), with 3D rotation about X,
+  Y and Z; painting fixes for selections and components.
+- **Display style toggles:** X-ray, Back Edges, Wireframe, Colors, Shadows, Textures and
+  Shaders, each on or off by itself.
+- **Properties follow the tool:** bone settings with the Bone and Weight Paint tools,
+  player height (cm), speed, jump and field of view with the Game Mode tool.
+- **SketchUp `.skp`** through an optional plugin (see [Plugins](#plugins)).
+- **[Examples](examples/README.md):** animations, scripted entities and a Spatia world,
+  avatar and prop.
+- Faster snapping in large models; a scripting API for timelines, blueprints, vector
+  pictures and camera orbits.
+
+All the details are in the [release notes](packaging/release-notes.md).
 
 ## What it does
 
@@ -37,11 +69,12 @@ code, formats or artwork); models are stored as open, documented JSON.
 |---|---|
 | ![Push/Pull](docs/media/pushpull.gif) | **Direct modelling.** Lines split and close into faces; faces are true n-gons with holes. Push/Pull, Move, Rotate, Scale with grips, Offset, Follow Me, Round Corners, Bend, Solid Tools (union, subtract, intersect, trim, split, and a Knife that cuts any model along a flat face). Inference snaps to endpoints, midpoints, edges, faces, axes, parallels and intersections; lengths can snap to steps, and typed values are exact. |
 | ![Bend](docs/media/bend.gif) | **Shapes beyond boxes.** Bend anything around an axis, ten parametric primitives, standard parts (ISO metric screws, nuts and washers with real threads, involute spur gears, racks and bevel gears that mesh, see [GEARS.md](GEARS.md)), terrain sculpting with brushes, and effects: Noise, Blur, Decimate, Remesh to quads/hexagons/triangles, Voxelate, De-triangulate, Gear Notches, Screw Thread, Thicken, Hollow and Solidify. |
-| ![Animator](docs/media/animator.gif) | **Alive models.** Components with animation states, an Animator timeline with keyframes and motion tweens, entities scripted in JavaScript (doors, buttons, actors), rigid-body physics, and Game Mode to walk around in first person. |
-| ![PBR materials](docs/media/pbr.png) | **Look and light.** PBR materials with maps and custom GLSL surface shaders, sun with shadows, point, spot and directional lights, ambient occlusion, and optional cinematic lighting: ray traced soft shadows and light rays. |
-| ![Hollow](docs/media/hollow.png) | **Made to be built.** Real units with chosen precision, 3D printing export and import (3MF, AMF, STL, PLY, OFF), Hollow with an exact wall thickness, Solidify for clean printable solids, the Slicer to cut a large model into parts that fit the build plate (with pegs, keys or ribs to glue them), OBJ (n-gons) and glTF 2.0 export. |
+| ![Animator](docs/media/animator.gif) | **Alive models.** Components with animation states, an Animator timeline with keyframes, motion tweens, precise turns about a hinge and easing, bones with weight painting, entities scripted in JavaScript (doors, buttons, lifts, actors), rigid-body physics, and Game Mode to walk around in first person with your own player height and speed. See the [examples](examples/README.md). |
+| ![PBR materials](docs/media/pbr.png) | **Look and light.** PBR materials with maps and custom GLSL surface shaders, textures laid seamlessly over curved surfaces (Shared UV Map, Map Texture with 3D rotation), sun with shadows, point, spot and directional lights, ambient occlusion, optional cinematic lighting (ray traced soft shadows and light rays), and display styles you combine freely: X-ray, back edges, wireframe, colours, shadows, textures, shaders. |
+| ![Blueprint](docs/media/blueprint.png) | **Drawings from the model.** Render → Selection → Create Blueprint makes a dimensioned technical drawing in the ISO conventions: front, top and left views and an isometric view, hidden edges dashed, a sheet from A4 to A0 with frame and title block at a standard scale, one PDF page per sheet. Vector pictures of any side (SVG, DXF, PDF) turn the model into 2D plans; Capture View and Capture from Camera save images. Everything is also in the [API](API.md). |
+| ![Hollow](docs/media/hollow.png) | **Made to be built.** Real units with chosen precision, 3D printing export and import (3MF, AMF, STL, PLY, OFF), Hollow with an exact wall thickness, Solidify for clean printable solids, the Slicer to cut a large model into parts that fit the build plate (with pegs, keys or ribs to glue them), OBJ (n-gons) and glTF 2.0 export, and SketchUp `.skp` through an optional plugin. |
 
-![The interface: Hierarchy, Properties, Materials, Instructor and the Animator](docs/media/window.png)
+![The interface: the Render menu, display style toggles, Hierarchy, History, Properties, Materials, Instructor and the Animator with a precise span](docs/media/window.png)
 
 ## Build
 
@@ -153,12 +186,18 @@ was read, tags, props and animations included.
 pictures, and has the in-depth reference (geometry model, inference, file formats).
 [GEARS.md](GEARS.md) is the guide to gears: spur pairs, trains, rack and pinion,
 bevel gears at right angles, with animations.
+[ANIMATION.md](ANIMATION.md) is the animation tutorial (keyframes, precise turns,
+transitions and easing). [API.md](API.md) is the scripting API, used by
+`tools/forma-api` and by agents. [examples/](examples/README.md) has ready-made
+animations, scripted entities and a Spatia world, avatar and prop; their models are
+written by `tools/make-examples.cpp`.
 `TESTING.md` is the manual test checklist. The pictures are rendered by Forma
 itself: `tools/readme-media.sh` (a virtual screen; needs Python with Pillow).
 
 ## Not implemented yet
 
-Component axes editing, 3-point arc and pie, rotated rectangle, text, dimensions,
+Component axes editing, 3-point arc and pie, rotated rectangle, text, dimensions in the
+model (blueprints are dimensioned),
 section planes, tags/layers, scenes, an Intersect Faces command, folding of faces that
 move out of plane, and playing the Animator's timeline in Game Mode.
 
