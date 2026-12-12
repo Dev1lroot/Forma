@@ -76,6 +76,7 @@ add_library(forma_io SHARED
   src/io/Api.h src/io/Api.cpp
   src/io/Session.h src/io/Session.cpp
 )
+target_compile_definitions(forma_io PRIVATE FORMA_IO_BUILDING)   # (see Session.h)
 find_package(ZLIB REQUIRED)
 target_link_libraries(forma_io PUBLIC forma_core Qt6::Core Qt6::Gui Qt6::Qml Qt6::Network PRIVATE ZLIB::ZLIB)
 target_compile_options(forma_io PRIVATE -Wall -Wextra)

@@ -45,7 +45,16 @@ class QTimer;
 
 namespace forma {
 
-class Session : public QObject {
+// On Windows a program using forma_io must import Session: its signals are found by address, and a function
+// called through MinGW's auto-export thunk has another address than in the DLL, so a connect() from the program
+// would never fire. (No dllexport on the DLL side: that would turn MinGW's export of every symbol off.)
+#if defined(_WIN32) && !defined(FORMA_IO_BUILDING)
+#define FORMA_IO_IMPORT __declspec(dllimport)
+#else
+#define FORMA_IO_IMPORT
+#endif
+
+class FORMA_IO_IMPORT Session : public QObject {
     Q_OBJECT
 public:
     Session(Document& doc, Api& api, QObject* parent = nullptr);

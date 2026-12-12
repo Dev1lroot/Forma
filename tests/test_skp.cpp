@@ -46,6 +46,7 @@ static int faceCount(const Document& d) {
 }
 
 int main(int argc, char** argv) {
+    qputenv("QT_QPA_PLATFORM", "offscreen");   // (no display needed)
     QGuiApplication app(argc, argv);
     QTemporaryDir dir;
 
