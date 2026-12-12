@@ -164,12 +164,85 @@ private:
     static bool rayHitsBox(const Box& b, const Ray& r);
     // A placement could have a point at p (world), within tol.
     bool boxContains(const Box& b, const Mat4& xf, const Vec3& p, double tol) const;
-    // Any of a placement (its mesh's box, placed) projects within tolPx of the cursor.
-    bool nearCursor(const PlacedInstance& p, double px, double py, double tolPx) const {
-        const MeshBoxes& b = boxesOf(sourceMesh(p));
-        return b.any && boxNearCursor(b.all, p.xf, px, py, tolPx);
-    }
     mutable std::unordered_map<const Mesh*, MeshBoxes> boxes_;
+    // What can project within a square of tolPx around the cursor: four
+    // planes (a, b, c, d with a*x + b*y + c*z + d >= 0 inside) through the
+    // camera. Moved into a placement's own coordinates by toLocal, it picks
+    // out of a mesh's Bvh only what lies near the cursor.
+    struct Frustum {
+        double p[4][4];
+    };
+    Frustum cursorFrustum(double px, double py, double tolPx) const;
+    static Frustum toLocal(const Frustum& f, const Mat4& xf);
+    static bool boxInFrustum(const Box& b, const Frustum& f);
+    // Bounding-volume tree over a mesh's vertices, edges or faces (in its own
+    // coordinates), shared by every placement of the mesh and kept until it
+    // changes: a query visits only the elements whose box passes the test.
+    struct Bvh {
+        struct Node {
+            Box box;
+            uint32_t first = 0, count = 0; // leaf: items [first, first + count); inner: children first, first + 1
+        };
+        std::vector<Node> nodes;
+        std::vector<Id> ids;    // items, leaf by leaf
+        std::vector<Box> boxes; // their boxes, in the same order
+    };
+    struct MeshBvh {
+        bool built = false;
+        uint64_t revision = 0;
+        size_t nv = 0, ne = 0, nf = 0;
+        Bvh verts, edges, faces;
+    };
+    mutable std::unordered_map<const Mesh*, MeshBvh> bvh_;
+    const MeshBvh& bvhOf(const Mesh& m) const;
+    static void buildBvhNode(Bvh& b, const std::vector<Box>& boxes, const std::vector<Vec3>& centres,
+                             std::vector<uint32_t>& order, uint32_t node, uint32_t lo, uint32_t hi);
+    template <class Test, class Visit>
+    static void queryBvh(const Bvh& b, Test&& test, Visit&& visit);
+    // Every item of b whose box is inside the frustum (local to the mesh).
+    template <class Visit>
+    static void queryFrustum(const Bvh& b, const Frustum& local, Visit&& visit) {
+        queryBvh(b, [&](const Box& x) { return boxInFrustum(x, local); }, visit);
+    }
+    // Any of a placement (its mesh's box, placed) can project inside f.
+    bool nearCursor(const PlacedInstance& p, const Frustum& f) const {
+        const MeshBoxes& b = boxesOf(sourceMesh(p));
+        return b.any && boxInFrustum(b.all, toLocal(f, p.xf));
+    }
+    // Where the mesh being edited lands on screen: its vertices projected
+    // once, and its vertices, edges and faces binned by screen box in a grid
+    // of cells. Rebuilt when the mesh or the camera changes, so a mouse move
+    // tests only what lies near the cursor instead of the whole mesh (a big
+    // loose terrain has hundreds of thousands of edges and faces).
+    struct ScreenIndex {
+        const Mesh* mesh = nullptr;
+        uint64_t revision = 0;
+        size_t nv = 0, ne = 0, nf = 0;
+        Mat4 vp;
+        int width = 0, height = 0;
+        bool perspective = false, built = false;
+        double x0 = 0, y0 = 0; // top-left of the grid (it reaches past the viewport)
+        int cols = 0, rows = 0;
+        std::vector<double> sx, sy;
+        std::vector<uint8_t> front; // the vertex projects (is not behind the camera)
+        struct Bins {
+            std::vector<uint32_t> start; // cell c holds ids[start[c] .. start[c+1])
+            std::vector<Id> ids;
+            std::vector<Id> always; // partly behind the camera, or too big to bin: always tested
+        };
+        Bins verts, edges, faces;
+    };
+    enum class Kind { Vert, Edge, Face };
+    static constexpr double kCellPx = 24.0, kMarginPx = 48.0;
+    mutable ScreenIndex screen_;
+    mutable std::vector<uint32_t> stamp_;
+    mutable uint32_t stampGen_ = 0;
+    const ScreenIndex& screenIndex() const;
+    // Ids (ascending) of the active mesh's vertices, edges or faces whose
+    // screen box comes within tolPx of the cursor: nothing farther can be
+    // within tolPx of it, nor hit by its ray. Everything when the cursor is
+    // off the grid. What lies wholly behind the camera is left out.
+    std::vector<Id> nearby(Kind k, double px, double py, double tolPx) const;
     bool rayHitsFace(const FaceRef& f, const Ray& r, double& t) const;
     bool faceContains(const FaceRef& f, const Vec3& worldP) const;
     // Where the face-face intersection line under the cursor runs inside both
@@ -185,12 +258,22 @@ private:
     bool outlineNearCursor(const FaceRef& F, double px, double py, double tolPx) const;
     bool pickCorner(double px, double py, double tolPx, const std::vector<FaceRef>& faces, double tFront, Vec3& out) const;
     bool pickAnyEdge(double px, double py, double tolPx, const std::set<Id>* excludeVerts, double tFace, EdgeHit& hit) const;
-    // World-space hard edges of the instances that offer snaps (cached).
-    const std::vector<Segment>& instanceEdges(int index, const PlacedInstance& p) const;
     bool snapsTo(const PlacedInstance& p) const;
     // What offers snaps besides the mesh being edited: the placed components and,
     // while a component is open, the model's loose geometry around it (def kNone).
-    std::vector<PlacedInstance> snapSources() const;
+    const std::vector<PlacedInstance>& snapSources() const { return *sourcesMemo_; }
+    // Every placement (placedInstances); valid inside a PlacedScope.
+    const std::vector<PlacedInstance>& placedAll() const { return *placedMemo_; }
+    // Works the placements out once (the document does not change during a
+    // query; a big world has thousands of them) for as long as the outermost
+    // scope lasts.
+    struct PlacedScope {
+        const InferenceEngine& e;
+        bool owner;
+        explicit PlacedScope(const InferenceEngine& eng);
+        ~PlacedScope();
+    };
+    mutable std::optional<std::vector<PlacedInstance>> placedMemo_, sourcesMemo_;
     const Mesh& sourceMesh(const PlacedInstance& p) const {
         return p.def == kNone ? doc_.state.mesh : doc_.state.defs[p.def].mesh;
     }
@@ -206,12 +289,6 @@ private:
     std::optional<Vec3> remembered_; // last hovered endpoint for "from point" inference
     std::optional<Segment> rememberedEdge_; // last hovered edge for "parallel" inference
     std::optional<Vec3> rememberedNormal_;  // last hovered face for "perpendicular to face"
-    struct CachedEdges {
-        uint64_t revision = 0;
-        Mat4 xf;
-        std::vector<Segment> edges;
-    };
-    mutable std::map<Id, CachedEdges> instEdges_;
 };
 
 } // namespace forma
