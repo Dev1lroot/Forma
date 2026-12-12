@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(Forma VERSION 0.4.0 LANGUAGES CXX)
+project(Forma VERSION 0.5.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -24,6 +24,9 @@ add_library(forma_core SHARED
   src/core/Material.h src/core/Material.cpp
   src/core/MaterialGraph.h src/core/MaterialGraph.cpp
   src/core/Triangulate.h src/core/Triangulate.cpp
+  src/core/HiddenLines.h src/core/HiddenLines.cpp
+  src/core/Drawing.h src/core/Drawing.cpp
+  src/core/Blueprint.h src/core/Blueprint.cpp
   src/core/Mesh.h src/core/Mesh.cpp
   src/core/Bake.h src/core/Bake.cpp
   src/core/SurfaceGen.h src/core/SurfaceGen.cpp
@@ -59,6 +62,7 @@ set(CMAKE_AUTORCC ON)
 
 add_library(forma_io SHARED
   src/io/NativeFormat.h src/io/NativeFormat.cpp
+  src/io/DrawingExport.h src/io/DrawingExport.cpp
   src/io/ObjIO.h src/io/ObjIO.cpp
   src/io/GltfExport.h src/io/GltfExport.cpp
   src/io/StlExport.h src/io/StlExport.cpp
@@ -117,6 +121,7 @@ add_executable(forma
   src/app/MainWindow.h src/app/MainWindow.cpp src/app/DockTitle.h src/app/DockTitle.cpp src/app/BakeDialog.h src/app/BakeDialog.cpp src/app/BakeMaterialsDialog.h src/app/BakeMaterialsDialog.cpp
   src/app/Plugins.h src/app/Plugins.cpp
   src/app/Collab.cpp
+  src/app/RenderMenu.cpp
   src/app/HistoryPanel.h src/app/HistoryPanel.cpp
   src/app/PluginBrowser.h src/app/PluginBrowser.cpp
   src/plugin/FormatPlugin.h
@@ -159,6 +164,11 @@ install(FILES src/plugin/FormatPlugin.h src/plugin/ToolPlugin.h src/plugin/Gener
 add_subdirectory(plugins/obm)
 add_subdirectory(plugins/valve)
 add_subdirectory(plugins/nature)   # Draw > Nature: the Tree, Rock and Crystal generators
+# SketchUp (.skp) through OpenSKP, a third-party library fetched from its own repository (see plugins/skp)
+option(FORMA_SKP_PLUGIN "Build the SketchUp (.skp) plugin, which uses the third-party OpenSKP library" ON)
+if(FORMA_SKP_PLUGIN)
+  add_subdirectory(plugins/skp)
+endif()
 # Packing Solver (a tool plugin): built once it is complete.
 set(FORMA_HAVE_PACKING OFF)
 if(EXISTS ${CMAKE_SOURCE_DIR}/plugins/packing/CMakeLists.txt)
@@ -230,6 +240,12 @@ if(FORMA_BUILD_TESTS)
   add_executable(forma_obm_tests tests/test_obm.cpp)
   target_link_libraries(forma_obm_tests PRIVATE forma_obm_format forma_io)
   add_test(NAME obm COMMAND forma_obm_tests)
+
+  if(FORMA_SKP_PLUGIN)
+    add_executable(forma_skp_tests tests/test_skp.cpp)
+    target_link_libraries(forma_skp_tests PRIVATE forma_skp_format forma_io Qt6::Gui)
+    add_test(NAME skp COMMAND forma_skp_tests)
+  endif()
 
   if(FORMA_HAVE_PACKING AND EXISTS ${CMAKE_SOURCE_DIR}/tests/test_packing.cpp)
     add_executable(forma_packing_tests tests/test_packing.cpp)

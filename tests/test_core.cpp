@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Headless tests for the geometry kernel.
 #include "core/Animation.h"
+#include "core/Blueprint.h"
+#include "core/HiddenLines.h"
 #include "core/Physics.h"
 #include "core/Components.h"
 #include "core/Document.h"
@@ -5519,6 +5521,317 @@ int main() {
         CHECK(!compileGraph(bad, glsl, &err) && !err.empty());
         bad.remove(o);
         CHECK(!compileGraph(bad, glsl, &err));
+    });
+
+    // ---- hidden lines and blueprints ------------------------------------------------------------------------
+    auto hlBox = [](Mesh& m, double x0, double y0, double x1, double y1, double h) {
+        rect(m, x0, y0, x1, y1);
+        m.pushPull(onlyFace(m), -h);
+    };
+    auto count = [](const Projection& p, bool hidden) {
+        int n = 0;
+        for (const auto& s : p.segments) n += s.hidden == hidden;
+        return n;
+    };
+    test("hidden lines: a box from the front and in iso", [&] {
+        Document doc;
+        hlBox(doc.state.mesh, 0, 0, 2, 1, 1);
+        ProjectionOptions po;
+        namedView("front", po.dir, po.up);
+        Projection p = projectHiddenLines(doc, projectionParts(doc, true), po);
+        // The front face's four edges; the back ones fall on them, the side ones end on.
+        CHECK_EQ(count(p, false), 4);
+        CHECK_EQ(count(p, true), 0);
+        CHECK(std::fabs(p.mx.x - p.mn.x - 2) < 1e-9 && std::fabs(p.mx.y - p.mn.y - 1) < 1e-9);
+        po.dir = Vec3(1, 1, -1);
+        p = projectHiddenLines(doc, projectionParts(doc, true), po);
+        CHECK_EQ(count(p, false), 9); // three faces seen
+        CHECK_EQ(count(p, true), 3);  // the corner at the back
+        po.hidden = false;
+        p = projectHiddenLines(doc, projectionParts(doc, true), po);
+        CHECK_EQ(count(p, true), 0);
+        // Faces filled: the three seen sides... and their backs' far ones behind them, back to front.
+        po.faces = true;
+        p = projectHiddenLines(doc, projectionParts(doc, true), po);
+        CHECK_EQ((int)p.faces.size(), 6);
+    });
+    test("hidden lines: an edge partly behind another solid", [&] {
+        Document doc;
+        Mesh front, back;
+        hlBox(front, 0, 0, 2, 1, 1);   // in front (y 0..1)
+        hlBox(back, 1, 2, 3, 3, 0.5);  // behind it (y 2..3), half of it sticking out on the right
+        ProjectionPart a, b;
+        a.mesh = &front;
+        b.mesh = &back;
+        ProjectionOptions po;
+        namedView("front", po.dir, po.up);
+        const Projection p = projectHiddenLines(doc, {a, b}, po);
+        // The back box's top front edge (z 0.5, x 1..3): hidden for x 1..2, seen for x 2..3.
+        bool hid = false, vis = false;
+        for (const auto& s : p.segments) {
+            if (std::fabs(s.a.y - 0.5) > 1e-5 || std::fabs(s.b.y - 0.5) > 1e-5) continue;
+            const double x0 = std::min(s.a.x, s.b.x), x1 = std::max(s.a.x, s.b.x);
+            if (s.hidden && std::fabs(x0 - 1) < 1e-5 && std::fabs(x1 - 2) < 1e-5) hid = true;
+            if (!s.hidden && std::fabs(x0 - 2) < 1e-5 && std::fabs(x1 - 3) < 1e-5) vis = true;
+        }
+        CHECK(hid);
+        CHECK(vis);
+        // Only the selection: a selected face brings its own edges and nothing else.
+        Document one;
+        hlBox(one.state.mesh, 0, 0, 1, 1, 1);
+        for (Id f = 0; f < (Id)one.state.mesh.faces.size(); ++f)
+            if (one.state.mesh.faces[f].alive && one.state.mesh.faces[f].normal.z > 0.99) one.selection.faces.insert(f);
+        ProjectionOptions top;
+        namedView("top", top.dir, top.up);
+        const Projection q = projectHiddenLines(one, projectionParts(one), top);
+        CHECK_EQ(count(q, false), 4);
+    });
+    test("blueprint: scale, sheet, dimensions", [&] {
+        CHECK(scaleText(0.02) == "1:50");
+        CHECK(scaleText(2) == "2:1");
+        CHECK(scaleText(1) == "1:1");
+        CHECK(dimensionText(0.4) == "400");
+        CHECK(dimensionText(1.2345) == "1234.5");
+        Document doc;
+        hlBox(doc.state.mesh, 0, 0, 2, 1, 1);
+        BlueprintOptions o;
+        o.title = "Box";
+        Blueprint bp = makeBlueprint(doc, projectionParts(doc, true), o);
+        CHECK(bp.fits);
+        CHECK(std::fabs(bp.size.x - 2) < 1e-9 && std::fabs(bp.size.y - 1) < 1e-9 && std::fabs(bp.size.z - 1) < 1e-9);
+        // A standard scale, and the drawing on a standard sheet.
+        bool standard = false;
+        for (double r : standardScales()) standard |= std::fabs(r - bp.ratio) < 1e-12;
+        CHECK(standard);
+        double W, H;
+        sheetSize(bp.sheet, W, H);
+        CHECK(bp.sheets.size() == 1 && !bp.perView && bp.names[0] == "All views");
+        CHECK(bp.sheets[0].width == W && bp.sheets[0].height == H);
+        // The overall sizes are dimensioned, the title is in the title block.
+        std::set<std::string> texts;
+        for (const auto& t : bp.sheets[0].texts) texts.insert(t.text);
+        CHECK(texts.count("2000") && texts.count("1000"));
+        CHECK(texts.count("Box") && texts.count(scaleText(bp.ratio)) && texts.count("Front view") && texts.count("Top view"));
+        // Every line on the sheet.
+        bool inside = true;
+        for (const auto& l : bp.sheets[0].lines)
+            for (const Vec2& q : l.pts) inside &= q.x >= -1e-9 && q.y >= -1e-9 && q.x <= W + 1e-9 && q.y <= H + 1e-9;
+        CHECK(inside);
+        // A chosen sheet and scale are kept; too small a sheet for them is said.
+        o.sheet = 0;
+        o.ratio = 0.02;
+        bp = makeBlueprint(doc, projectionParts(doc, true), o);
+        CHECK(bp.sheet == 0 && bp.ratio == 0.02 && bp.fits);
+        o.ratio = 1;
+        bp = makeBlueprint(doc, projectionParts(doc, true), o);
+        CHECK(!bp.fits && bp.sheets.size() == 1);
+        // Bigger: at 1:10 on A3 the views don't fit one sheet together, so each gets its own (numbered n/N,
+        // each with its overall sizes, the same sheet and scale); one sheet only, it doesn't fit.
+        o.sheet = 1;
+        o.ratio = 0.1;
+        bp = makeBlueprint(doc, projectionParts(doc, true), o);
+        CHECK(bp.fits && bp.perView && bp.sheets.size() == 4 && bp.sheet == 1 && bp.ratio == 0.1);
+        CHECK(bp.names.size() == 4 && bp.names[0] == "Front view" && bp.names[1] == "Top view" && bp.names[2] == "Left view" &&
+              bp.names[3] == "Isometric view");
+        for (size_t i = 0; i < bp.sheets.size(); ++i) {
+            std::set<std::string> t;
+            for (const auto& x : bp.sheets[i].texts) t.insert(x.text);
+            CHECK(t.count(std::to_string(i + 1) + "/4") && t.count("Box") && t.count("1:10"));
+            CHECK(bp.sheets[i].width == 420 && bp.sheets[i].height == 297);
+            if (i < 3) CHECK(t.count(i == 2 ? "1000" : "2000") && t.count("1000"));
+        }
+        o.layout = BlueprintOptions::Single;
+        CHECK(!makeBlueprint(doc, projectionParts(doc, true), o).fits);
+        // Asked for: a sheet each even where all would fit one; and automatic picks one sheet when they fit.
+        o.layout = BlueprintOptions::PerView;
+        o.sheet = -1, o.ratio = 0;
+        bp = makeBlueprint(doc, projectionParts(doc, true), o);
+        CHECK(bp.fits && bp.perView && bp.sheets.size() == 4);
+        o.iso = false;
+        CHECK(makeBlueprint(doc, projectionParts(doc, true), o).sheets.size() == 3);
+        o.iso = true;
+        o.layout = BlueprintOptions::Automatic;
+        CHECK(makeBlueprint(doc, projectionParts(doc, true), o).sheets.size() == 1);
+        // No dimensions: no dimension values.
+        o.ratio = 0;
+        o.dimensions = false;
+        bp = makeBlueprint(doc, projectionParts(doc, true), o);
+        texts.clear();
+        for (const auto& t : bp.sheets[0].texts) texts.insert(t.text);
+        CHECK(!texts.count("2000"));
+    });
+
+
+    // ---- UV mapping: packing and unpacking, shared maps ------------------------------------------------------------
+    auto tiles = [](double w, double h) {
+        Material t;
+        t.name = "Tiles";
+        t.texture.data = std::make_shared<const std::vector<uint8_t>>(std::vector<uint8_t>{1});
+        t.texture.worldWidth = w, t.texture.worldHeight = h;
+        return t;
+    };
+    // Same texture position: equal up to whole tiles.
+    auto sameTile = [](const Vec2& a, const Vec2& b) {
+        const Vec2 d = a - b;
+        return std::fabs(d.x - std::round(d.x)) < 1e-6 && std::fabs(d.y - std::round(d.y)) < 1e-6;
+    };
+    test("texture stays put when packed into a component, opened, closed and exploded", [&] {
+        Document doc;
+        ModelState& st = doc.state;
+        st.materials.push_back(tiles(0.37, 0.23));
+        hlBox(st.mesh, 0.31, 0.47, 1.3, 0.9, 0.7); // (its corner off the tile grid)
+        for (Face& F : st.mesh.faces)
+            if (F.alive) F.front.material = 0;
+        // Where every face's texture lies in the world: uv at its corners.
+        auto worldUv = [&](const ModelState& s) {
+            std::vector<std::pair<Vec3, Vec2>> out;
+            auto add = [&](const Mesh& m, const Mat4& xf) {
+                for (const Face& F : m.faces)
+                    if (F.alive && F.front.material == 0)
+                        for (Id v : F.outer) out.push_back({xf.transformPoint(m.pos(v)), faceTexCoord(F, true, m.pos(v), &s.materials[0])});
+            };
+            add(s.mesh, Mat4());
+            for (const PlacedInstance& p : placedInstances(s)) add(s.defs[p.def].mesh, p.xf);
+            std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) {
+                return std::make_tuple(a.first.x, a.first.y, a.first.z, a.second.x) < std::make_tuple(b.first.x, b.first.y, b.first.z, b.second.x);
+            });
+            return out;
+        };
+        auto same = [&](const std::vector<std::pair<Vec3, Vec2>>& a, const std::vector<std::pair<Vec3, Vec2>>& b) {
+            if (a.size() != b.size()) return false;
+            for (size_t i = 0; i < a.size(); ++i) {
+                // (the same corner of each face: matched by position, its uv among that corner's faces)
+                bool found = false;
+                for (size_t j = 0; j < b.size() && !found; ++j)
+                    found = (a[i].first - b[j].first).length() < 1e-9 && (a[i].second - b[j].second).length() < 1e-9;
+                if (!found) return false;
+            }
+            return true;
+        };
+        const auto before = worldUv(st);
+        Selection all;
+        for (Id f = 0; f < (Id)st.mesh.faces.size(); ++f)
+            if (st.mesh.faces[f].alive) all.faces.insert(f);
+        const Id inst = makeComponent(st, all, "Box");
+        CHECK(inst != kNone);
+        CHECK(same(before, worldUv(st)));
+        // Moved, opened, closed: the texture goes with it.
+        st.instances[inst].xf = Mat4::translation(Vec3(0.123, -0.456, 0.789)) * Mat4::rotation(Vec3(0, 0, 1), 0.3) * st.instances[inst].xf;
+        const auto moved = worldUv(st);
+        openComponent(st, inst);
+        std::vector<std::pair<Vec3, Vec2>> open;
+        for (const Face& F : st.defs[st.instances[inst].def].mesh.faces)
+            if (F.alive)
+                for (Id v : F.outer) {
+                    const Mesh& m = st.defs[st.instances[inst].def].mesh;
+                    open.push_back({m.pos(v), faceTexCoord(F, true, m.pos(v), &st.materials[0])});
+                }
+        CHECK(same(moved, open));
+        closeComponent(st);
+        CHECK(same(moved, worldUv(st)));
+        explodeInstance(st, inst);
+        CHECK(same(moved, worldUv(st)));
+    });
+    test("shared UV map: the inside of a round hole as one surface, whole tiles around", [&] {
+        Document doc;
+        ModelState& st = doc.state;
+        st.materials.push_back(tiles(0.1, 0.05));
+        Mesh& m = st.mesh;
+        m.drawPolyline({{-1, -1, 0}, {1, -1, 0}, {1, 1, 0}, {-1, 1, 0}}, true);
+        const int N = 24;
+        const double R = 0.4;
+        std::vector<Vec3> circle;
+        for (int i = 0; i < N; ++i) circle.push_back(Vec3(R * std::cos(2 * kPi * i / N), R * std::sin(2 * kPi * i / N), 0));
+        m.drawPolyline(circle, true);
+        // The disc out, the plate pushed up into a slab with a hole through it.
+        Id plate = kNone;
+        for (Id f = 0; f < (Id)m.faces.size(); ++f)
+            if (m.faces[f].alive) {
+                if (m.faces[f].holes.empty()) m.eraseFace(f);
+                else plate = f;
+            }
+        CHECK(plate != kNone);
+        m.pushPull(plate, -0.3);
+        std::set<Id> hole;
+        for (Id f = 0; f < (Id)m.faces.size(); ++f) {
+            if (!m.faces[f].alive || std::fabs(m.faces[f].normal.z) > 0.1) continue;
+            const Vec3 c = m.faceInteriorPoint(f);
+            if (std::hypot(c.x, c.y) < R + 1e-6) hole.insert(f);
+        }
+        CHECK((int)hole.size() == N);
+        for (Id f : hole) m.faces[f].front.material = m.faces[f].back.material = 0;
+        const SharedUvResult r = shareTextureMap(m, hole, st.materials);
+        CHECK(r.faces == N && r.surfaces == 1);
+        // Around: perimeter / 0.1 m tiles, rounded to whole ones.
+        const double perimeter = N * 2 * R * std::sin(kPi / N);
+        CHECK(r.tilesAround == (int)std::lround(perimeter / 0.1));
+        // Every edge between two faces of it: the texture runs on (the same uv from both, up to whole tiles at the seam);
+        // and away from the seam, exactly the same.
+        int joined = 0, seams = 0;
+        bool continuous = true;
+        for (Id e = 0; e < (Id)m.edges.size(); ++e) {
+            if (!m.edges[e].alive) continue;
+            std::vector<Id> fs;
+            for (Id f : m.edgeFaces(e))
+                if (hole.count(f)) fs.push_back(f);
+            if (fs.size() != 2) continue;
+            for (Id v : m.edges[e].v) {
+                const Vec2 a = faceTexCoord(m.faces[fs[0]], true, m.pos(v), &st.materials[0]);
+                const Vec2 b = faceTexCoord(m.faces[fs[1]], true, m.pos(v), &st.materials[0]);
+                continuous = continuous && sameTile(a, b);
+                if ((a - b).length() < 1e-9) ++joined;
+                else ++seams;
+            }
+        }
+        CHECK(continuous);
+        CHECK(joined == 2 * (N - 1) && seams == 2);
+        // It runs around (u) and up (v), the tile's size kept up the wall.
+        for (Id f : hole) {
+            const TexMap& t = m.faces[f].front.tex;
+            CHECK(t.valid && t.shared && m.faces[f].back.tex.shared);
+            CHECK(std::fabs(t.u.z) < 1e-9 && std::fabs(std::fabs(t.v.z) - 1 / 0.05) < 1e-6);
+        }
+        // Painted with another tile size, all of it at once: still one surface, whole tiles around.
+        st.materials.push_back(tiles(0.07, 0.07));
+        for (Id f : hole) retileSide(m.faces[f].front, &st.materials[0], &st.materials[1]), m.faces[f].front.material = 1;
+        const SharedUvResult r2 = shareTextureMap(m, hole, st.materials);
+        CHECK(r2.tilesAround == (int)std::lround(perimeter / 0.07));
+        // A plain explicit mapping is dropped by painting another material; a shared one is kept, rescaled.
+        FaceSide plain;
+        plain.tex.valid = true;
+        retileSide(plain, &st.materials[0], &st.materials[1]);
+        CHECK(!plain.tex.valid);
+        FaceSide sh;
+        sh.tex.valid = sh.tex.shared = true;
+        sh.tex.u = Vec3(10, 0, 0);
+        retileSide(sh, &st.materials[0], &st.materials[1]);
+        CHECK(sh.tex.valid && std::fabs(sh.tex.u.x - 10 * 0.1 / 0.07) < 1e-9);
+    });
+    test("shared UV map: an open strip of faces unfolds flat without a seam", [&] {
+        Mesh m;
+        // Three faces folded like a screen.
+        const Id a = m.addVertex({0, 0, 0}), b = m.addVertex({1, 0, 0}), c = m.addVertex({1.5, 0.8, 0}), d = m.addVertex({1.6, 1.8, 0.3});
+        const Id a2 = m.addVertex({0, 0, 1}), b2 = m.addVertex({1, 0, 1}), c2 = m.addVertex({1.5, 0.8, 1}), d2 = m.addVertex({1.6, 1.8, 1.3});
+        const Id f0 = m.addFaceRaw({a, b, b2, a2}, {}, Vec3(0, -1, 0));
+        const Id f1 = m.addFaceRaw({b, c, c2, b2}, {}, Vec3(0.8, -0.5, 0));
+        const Id f2 = m.addFaceRaw({c, d, d2, c2}, {}, Vec3(1, -0.1, 0));
+        m.touch();
+        std::vector<Material> mats(1);
+        mats[0].texture.data = std::make_shared<const std::vector<uint8_t>>(std::vector<uint8_t>{1});
+        mats[0].texture.worldWidth = 0.3;
+        for (Id f : {f0, f1, f2}) m.faces[f].front.material = 0;
+        const TexMap first = explicitTexMap(m.faces[f0], true, &mats[0]);
+        const SharedUvResult r = shareTextureMap(m, {f0, f1, f2}, mats);
+        CHECK(r.faces == 3 && r.tilesAround == 0);
+        // The first face keeps its mapping; across both folds the same uv from either side.
+        CHECK(m.faces[f0].front.tex.u.nearlyEquals(first.u, 1e-12) && m.faces[f0].front.tex.v.nearlyEquals(first.v, 1e-12));
+        for (auto [f, g, v] : {std::tuple{f0, f1, b}, {f0, f1, b2}, {f1, f2, c}, {f1, f2, c2}})
+            CHECK((faceTexCoord(m.faces[f], true, m.pos(v), &mats[0]) - faceTexCoord(m.faces[g], true, m.pos(v), &mats[0])).length() < 1e-9);
+        // Lengths along the surface kept: unfolded, a to c (round the fold, at the bottom) is |ab| + |bc| in metres
+        // (tiles 0.3 x 1 m back to metres).
+        const double along = (m.pos(b) - m.pos(a)).length() + (m.pos(c) - m.pos(b)).length();
+        const Vec2 ua = faceTexCoord(m.faces[f0], true, m.pos(a), &mats[0]), uc = faceTexCoord(m.faces[f2], true, m.pos(c), &mats[0]);
+        CHECK(std::fabs(std::hypot((uc.x - ua.x) * 0.3, uc.y - ua.y) - along) < 1e-6);
     });
 
     return g_failed ? 1 : 0;

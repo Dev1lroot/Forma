@@ -141,8 +141,8 @@ private:
     void apply();
     Document* doc_;
     Viewport* vp_;
-    QButtonGroup* faceGroup_;
-    QToolButton* xray_;
+    QToolButton* toggles_[7];   // StyleToggles: X-ray .. Shaders
+    QToolButton* hiddenLine_;
     QCheckBox* edges_;
     QCheckBox* backEdges_;
     QCheckBox* profiles_;

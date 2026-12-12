@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Forma - Open Block Model (.obm), GNUBlocks' model format (its docs/obm.md),
+// Forma - Open Block Model (.obm), Dev1lroot Software's open JSON model format, used by Strata, formerly GNUBlocks (its docs/obm.md),
 // read into a Forma model and written back out of one.
 //
 // Reading: each group becomes a component (its rotation about its pivot the

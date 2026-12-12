@@ -28,6 +28,9 @@ QDoubleSpinBox* coord(QWidget* parent) {
     s->setDecimals(3);
     s->setSingleStep(0.01);
     s->setSuffix(QStringLiteral(" m"));
+    // Three in a row fit the Properties panel's width (sized for -1000000.000 m, they would not).
+    s->setMinimumWidth(52);
+    s->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     return s;
 }
 } // namespace
@@ -69,7 +72,8 @@ BonesPanel::BonesPanel(Document* doc, Viewport* vp, QWidget* parent) : QWidget(p
     roll_->setRange(-180, 180);
     roll_->setSuffix(QStringLiteral("°"));
     form->addRow(QStringLiteral("Roll"), roll_);
-    swings_ = new QCheckBox(QStringLiteral("Swings (a tail, ears, hair: physics in Spatia)"), this);
+    swings_ = new QCheckBox(QStringLiteral("Swings"), this);
+    swings_->setToolTip(QStringLiteral("A tail, ears, hair: it swings with physics in Spatia"));
     form->addRow(swings_);
     auto unit = [&](double lo, double hi) {
         auto* s = new QDoubleSpinBox(this);
@@ -95,8 +99,8 @@ BonesPanel::BonesPanel(Document* doc, Viewport* vp, QWidget* parent) : QWidget(p
     weights_->setToolTip(QStringLiteral("Every loose vertex follows its nearest bone"));
     row2->addWidget(bind_);
     row2->addWidget(unbind_);
-    row2->addWidget(weights_);
     lay->addLayout(row2);
+    lay->addWidget(weights_);   // (its own row: three across are wider than the Properties panel)
 
     auto* row3 = new QHBoxLayout;
     row3->addWidget(new QLabel(QStringLiteral("Try pose"), this));

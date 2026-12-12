@@ -5,6 +5,7 @@
 // can work on the open model while you watch (tools/forma-api). Collaborate > Host Session opens the model to
 // the LAN with a password; Join Session works on someone else's.
 #include "MainWindow.h"
+#include "core/HiddenLines.h"
 
 #include "DockTitle.h"
 #include "HistoryPanel.h"
@@ -296,9 +297,10 @@ void MainWindow::addViewMethods() {
                  QImage img = viewport_->grabFramebuffer();
                  if (img.isNull()) return *err = "the view could not be read", QJsonValue();
                  const int w = p["width"].toInt(0), h = p["height"].toInt(0);
-                 if (w > 0 || h > 0)
-                     img = img.scaled(w > 0 ? w : img.width() * h / img.height(), h > 0 ? h : img.height() * w / img.width(),
-                                      Qt::KeepAspectRatio, Qt::SmoothTransformation);
+                 // (one side given: exactly that, the other in proportion)
+                 if (w > 0 && h > 0) img = img.scaled(w, h, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+                 else if (w > 0) img = img.scaledToWidth(w, Qt::SmoothTransformation);
+                 else if (h > 0) img = img.scaledToHeight(h, Qt::SmoothTransformation);
                  const QString path = p["path"].toString();
                  if (!path.isEmpty() && !api.remote()) {
                      if (!img.save(path)) return *err = "cannot write " + path, QJsonValue();
@@ -332,17 +334,101 @@ void MainWindow::addViewMethods() {
                 viewport_->zoomExtents();
                 return true;
             }});
-    api.add("view.standard", {"{view: top|bottom|front|back|left|right|iso}", "A standard view.", false,
+    api.add("view.standard", {"{view: top|bottom|front|back|left|right|iso}", "A standard view (as the Camera menu's: front looks along +Y).", false,
                               [this](const QJsonObject& p, QString* err) -> QJsonValue {
-                                  static const std::map<QString, Vec3> dirs{
-                                      {"top", {0, 0, 1}},  {"bottom", {0, 0, -1}}, {"front", {0, -1, 0}}, {"back", {0, 1, 0}},
-                                      {"left", {-1, 0, 0}}, {"right", {1, 0, 0}},  {"iso", {1, -1, 1}}};
-                                  auto it = dirs.find(p["view"].toString().toLower());
-                                  if (it == dirs.end()) return *err = "view: top, bottom, front, back, left, right or iso", QJsonValue();
-                                  viewport_->setStandardView(it->second);
+                                  Vec3 dir, up;
+                                  if (!namedView(p["view"].toString().toStdString(), dir, up))
+                                      return *err = "view: top, bottom, front, back, left, right or iso", QJsonValue();
+                                  viewport_->setStandardView(dir);
                                   return true;
                               }});
-    api.add("view.style", {"{faceStyle?: wireframe|hiddenline|shaded|textures|monochrome, xray?, edges?, backEdges?, shadows?}",
+    api.add("view.orbit",
+            {"{degrees, axis?: z|x|y|[x,y,z] = z, around?: target|selection|model|[x,y,z] = target}",
+             "Turns the camera around an axis through a point (the view's target, the selection's or the model's centre): "
+             "the model seems to turn the other way. Answers the camera.",
+             false, [this](const QJsonObject& p, QString* err) -> QJsonValue {
+                 Camera& c = viewport_->camera();
+                 Vec3 axis(0, 0, 1);
+                 const QJsonValue a = p["axis"];
+                 if (a.isString()) {
+                     const QString n = a.toString().toLower();
+                     if (n == "x") axis = Vec3(1, 0, 0);
+                     else if (n == "y") axis = Vec3(0, 1, 0);
+                     else if (n != "z") return *err = "axis: x, y, z or [x,y,z]", QJsonValue();
+                 } else if (!a.isUndefined() && !vec(a, axis)) return *err = "axis: x, y, z or [x,y,z]", QJsonValue();
+                 if (axis.length() < 1e-9) return *err = "axis: not zero", QJsonValue();
+                 axis = axis.normalized();
+                 Vec3 pivot = c.target;
+                 const QJsonValue ar = p["around"];
+                 if (ar.isString() && ar.toString() != "target") {
+                     const QString n = ar.toString();
+                     if (n != "selection" && n != "model") return *err = "around: target, selection, model or [x,y,z]", QJsonValue();
+                     Vec3 mn(1e300, 1e300, 1e300), mx(-1e300, -1e300, -1e300);
+                     for (const ProjectionPart& part : projectionParts(doc_, n == "model")) {
+                         const Mesh& m = *part.mesh;
+                         auto grow = [&](Id v) {
+                             const Vec3 w = part.xf.transformPoint(m.pos(v));
+                             mn = Vec3(std::min(mn.x, w.x), std::min(mn.y, w.y), std::min(mn.z, w.z));
+                             mx = Vec3(std::max(mx.x, w.x), std::max(mx.y, w.y), std::max(mx.z, w.z));
+                         };
+                         if (part.all) {
+                             for (Id v = 0; v < (Id)m.vertices.size(); ++v)
+                                 if (m.vertices[v].alive) grow(v);
+                         } else {
+                             for (Id f : part.faces)
+                                 for (Id v : m.faceVertices(f)) grow(v);
+                             for (Id e : part.edges) grow(m.edges[e].v[0]), grow(m.edges[e].v[1]);
+                         }
+                     }
+                     if (mn.x > mx.x) return *err = n == "model" ? "the model is empty" : "nothing selected", QJsonValue();
+                     pivot = (mn + mx) * 0.5;
+                 } else if (!ar.isUndefined() && !ar.isString() && !vec(ar, pivot)) return *err = "around: target, selection, model or [x,y,z]", QJsonValue();
+                 const double t = p["degrees"].toDouble() * kPi / 180;
+                 auto turn = [&](const Vec3& v) { // Rodrigues
+                     return v * std::cos(t) + axis.cross(v) * std::sin(t) + axis * (axis.dot(v) * (1 - std::cos(t)));
+                 };
+                 c.eye = pivot + turn(c.eye - pivot);
+                 c.target = pivot + turn(c.target - pivot);
+                 c.up = turn(c.up);
+                 viewport_->cameraChanged();
+                 viewport_->update();
+                 return QJsonObject{{"eye", vec(c.eye)}, {"target", vec(c.target)}, {"up", vec(c.up)}, {"fov", c.fovY},
+                                    {"perspective", c.perspective}};
+             }});
+    api.add("render.frame",
+            {"{camera?: id|name, path?, width?, height?}",
+             "The 3D view as an image (Render > Capture View), or what a camera placed in the model sees: written to path "
+             "(.png .jpg .webp), or answered as base64 PNG in \"png\" (remote callers: always base64).",
+             false, [this, &api](const QJsonObject& p, QString* err) -> QJsonValue {
+                 Id cam = kNone;
+                 if (p.contains("camera")) {
+                     const auto& objs = doc_.state.objects;
+                     const QJsonValue c = p["camera"];
+                     for (Id i = 0; i < (Id)objs.size() && cam == kNone; ++i)
+                         if (objs[i].alive && objs[i].isCamera() &&
+                             (c.isDouble() ? c.toInt() == i : QString::fromStdString(objs[i].name) == c.toString()))
+                             cam = i;
+                     if (cam == kNone) return *err = "camera: the id or name of a camera in the model", QJsonValue();
+                 }
+                 QImage img;
+                 if (!captureView(cam, {}, &img)) return *err = "the view could not be read", QJsonValue();
+                 const int w = p["width"].toInt(0), h = p["height"].toInt(0);
+                 // (one side given: exactly that, the other in proportion)
+                 if (w > 0 && h > 0) img = img.scaled(w, h, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+                 else if (w > 0) img = img.scaledToWidth(w, Qt::SmoothTransformation);
+                 else if (h > 0) img = img.scaledToHeight(h, Qt::SmoothTransformation);
+                 const QString path = p["path"].toString();
+                 if (!path.isEmpty() && !api.remote()) {
+                     if (!img.save(path)) return *err = "cannot write " + path, QJsonValue();
+                     return QJsonObject{{"path", path}, {"width", img.width()}, {"height", img.height()}};
+                 }
+                 QByteArray png;
+                 QBuffer buf(&png);
+                 buf.open(QIODevice::WriteOnly);
+                 img.save(&buf, "PNG");
+                 return QJsonObject{{"png", QString::fromLatin1(png.toBase64())}, {"width", img.width()}, {"height", img.height()}};
+             }});
+    api.add("view.style", {"{faceStyle?: wireframe|hiddenline|shaded|textures|monochrome, colors?, textures?, shaders?, xray?, edges?, backEdges?, shadows?}",
                            "The display style.", false, [this](const QJsonObject& p, QString* err) -> QJsonValue {
                                RenderStyle& st = doc_.style;
                                if (p.contains("faceStyle")) {
@@ -353,7 +439,12 @@ void MainWindow::addViewMethods() {
                                    auto it = fs.find(p["faceStyle"].toString().toLower());
                                    if (it == fs.end()) return *err = "faceStyle: wireframe, hiddenline, shaded, textures or monochrome", QJsonValue();
                                    st.faceStyle = it->second;
+                                   if (st.faceStyle == RenderStyle::Shaded) st.textures = false; // (as it always meant)
+                                   st.normalizeFaceStyle();
                                }
+                               if (p.contains("colors")) st.colors = p["colors"].toBool();
+                               if (p.contains("textures")) st.textures = p["textures"].toBool();
+                               if (p.contains("shaders")) st.shaders = p["shaders"].toBool();
                                if (p.contains("xray")) st.xray = p["xray"].toBool();
                                if (p.contains("edges")) st.edges = p["edges"].toBool();
                                if (p.contains("backEdges")) st.backEdges = p["backEdges"].toBool();

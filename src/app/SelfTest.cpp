@@ -5,6 +5,7 @@
 #include "EffectsUi.h"
 #include "Hierarchy.h"
 #include "EntityProperties.h"
+#include "core/Blueprint.h"
 #include "core/Animation.h"
 #include "core/Effects.h"
 #include "GameMode.h"
@@ -57,6 +58,8 @@
 #include <QComboBox>
 #include "Animator.h"
 #include "BoneTool.h"
+#include "BonesPanel.h"
+#include "io/Api.h"
 #include "WeightTool.h"
 #include "SceneTools.h"
 #include <QMenu>
@@ -213,6 +216,167 @@ int runSelfTest(MainWindow& w) {
     d.pump();
     vp->setFocus();
     vp->camera().setViewport(vp->width(), vp->height());
+
+    // --- Render menu: captures, the vector picture and the blueprint; view.standard and view.orbit ------
+    {
+        const Camera cameraBefore = vp->camera();
+        doc.reset();
+        solidBoxAt(d.mesh(), Vec3(0, 0, 0), Vec3(2, 1, 1));
+        d.mesh().touch();
+        vp->camera().zoomExtents(Vec3(0, 0, 0), Vec3(2, 1, 1));
+        // In the menu bar between Camera and Draw.
+        QStringList titles;
+        for (QAction* a : w.menuBar()->actions()) titles << a->text().remove('&');
+        const int ri = (int)titles.indexOf(QStringLiteral("Render"));
+        d.check(ri > 0 && titles.value(ri - 1) == QStringLiteral("Camera") && titles.value(ri + 1) == QStringLiteral("Draw"),
+                "Render is in the menu bar, between Camera and Draw");
+        d.check(w.findChild<QAction*>(QStringLiteral("render_capture")) && w.findChild<QAction*>(QStringLiteral("render_vector")) &&
+                    w.findChild<QAction*>(QStringLiteral("render_blueprint")),
+                "Render has Capture View, Vector Picture and Selection > Create Blueprint");
+        QImage shot;
+        d.check(w.captureView(kNone, {}, &shot) && !shot.isNull() && shot.width() >= vp->width(), "Capture View takes the 3D view's picture");
+        // Through a camera of the model: its picture, and the view as it was after.
+        SceneObject cam;
+        cam.kind = SceneObject::ViewCamera;
+        cam.name = "Shot cam";
+        cam.pos = Vec3(1, -6, 0.5);
+        cam.target = Vec3(1, 0.5, 0.5);
+        doc.state.objects.push_back(cam);
+        const Id camId = (Id)doc.state.objects.size() - 1;
+        const Vec3 eyeBefore = vp->camera().eye;
+        QImage through;
+        d.check(w.captureView(camId, {}, &through) && !through.isNull() && through != shot, "Capture from Camera sees what the model's camera sees");
+        d.check((vp->camera().eye - eyeBefore).length() < 1e-9, "and the view is back where it was after");
+        QString err;
+        const QJsonObject frame = w.api().call(QStringLiteral("render.frame"), {{"camera", "Shot cam"}, {"width", 160}}, &err).toObject();
+        d.check(err.isEmpty() && frame["width"].toInt() == 160 && !frame["png"].toString().isEmpty(), "render.frame through a camera by its name");
+        // view.standard looks along the same directions as the Camera menu; view.orbit turns the camera about the model.
+        auto look = [&] { return (vp->camera().target - vp->camera().eye).normalized(); };
+        w.api().call(QStringLiteral("view.standard"), {{"view", "front"}}, &err);
+        d.check(look().dot(Vec3(0, 1, 0)) > 0.999, "view.standard front looks along +Y, as Camera > Standard Views > Front");
+        w.api().call(QStringLiteral("view.orbit"), {{"degrees", 90}, {"around", "model"}}, &err);
+        d.check(err.isEmpty() && look().dot(Vec3(-1, 0, 0)) > 0.999, "view.orbit 90 degrees about Z turns the front view into the right one");
+        // Create Blueprint opens its preview with a Save button.
+        // Layout "a sheet for each view": its pages are stepped through (Sheet 1 of 4 ... 4 of 4).
+        bool sawSave = false;
+        QString firstPage, lastPage;
+        QTimer::singleShot(300, &w, [&] {
+            if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                for (QPushButton* b : dlg->findChildren<QPushButton*>()) sawSave |= b->text().startsWith(QStringLiteral("Save"));
+                auto* layout = dlg->findChild<QComboBox*>(QStringLiteral("blueprintLayout"));
+                auto* label = dlg->findChild<QLabel*>(QStringLiteral("sheetLabel"));
+                auto* next = dlg->findChild<QPushButton*>(QStringLiteral("sheetNext"));
+                if (layout && label && next) {
+                    layout->setCurrentIndex(layout->findData((int)BlueprintOptions::PerView));
+                    firstPage = label->text();
+                    for (int i = 0; i < 5; ++i) next->click();
+                    lastPage = label->text();
+                }
+                dlg->reject();
+            }
+        });
+        w.createBlueprint(true);
+        d.check(sawSave, "Render > Create Blueprint opens a preview with a Save button");
+        d.check(firstPage.startsWith(QStringLiteral("Sheet 1 of 4")) && lastPage.startsWith(QStringLiteral("Sheet 4 of 4")),
+                "Blueprint, a sheet for each view: the preview steps through its 4 sheets");
+        if (!firstPage.startsWith(QStringLiteral("Sheet 1"))) std::fprintf(stderr, "  sheet label: %s / %s\n", qPrintable(firstPage), qPrintable(lastPage));
+        doc.reset();
+        vp->camera() = cameraBefore;
+        vp->cameraChanged();
+    }
+
+    // --- Paint bucket: every selected face; a component's material replaced all over it -----------------------
+    {
+        const Camera cameraBefore = vp->camera();
+        doc.reset();
+        solidBoxAt(d.mesh(), Vec3(0, 0, 0), Vec3(2, 2, 2));
+        d.mesh().touch();
+        vp->camera().zoomExtents(Vec3(0, 0, 0), Vec3(2, 2, 2));
+        vp->cameraChanged();
+        auto addMat = [&](const char* name, int r, int g, int b) {
+            Material m;
+            m.name = name;
+            m.color = Color::rgb8(r, g, b);
+            return doc.addMaterial(m);
+        };
+        const Id red = addMat("Red", 200, 40, 40), blue = addMat("Blue", 40, 40, 200), green = addMat("Green", 40, 200, 40);
+        // The face most turned towards the camera (seen), its middle on screen.
+        auto facing = [&](const Mesh& m, const Mat4& xf) {
+            Id best = kNone;
+            double bd = -1;
+            for (Id f = 0; f < (Id)m.faces.size(); ++f) {
+                if (!m.faces[f].alive) continue;
+                const Vec3 c = xf.transformPoint(m.faceInteriorPoint(f));
+                const double dd = transformCovector(xf, m.faces[f].normal).normalized().dot((vp->camera().eye - c).normalized());
+                if (dd > bd) bd = dd, best = f;
+            }
+            return best;
+        };
+        vp->setTool(ToolId::Paint);
+        // All six faces selected, one clicked: all six fronts painted, the three turned away too.
+        doc.selection.clear();
+        for (Id f = 0; f < (Id)d.mesh().faces.size(); ++f)
+            if (d.mesh().faces[f].alive) doc.selection.faces.insert(f);
+        doc.notifySelection();
+        doc.currentMaterial = red;
+        const Id seen = facing(d.mesh(), Mat4());
+        d.click(d.screen(d.mesh().faceInteriorPoint(seen)));
+        int fronts = 0, backs = 0;
+        for (const Face& F : d.mesh().faces)
+            if (F.alive) fronts += F.front.material == red, backs += F.back.material == red;
+        d.check(fronts == 6 && backs == 0, "Paint on a selection paints every selected face, also those turned away");
+        // Packed into a component; one face blue. Clicked green: the red faces all green, the blue one stays blue.
+        Id other = kNone;
+        for (Id f = 0; f < (Id)d.mesh().faces.size(); ++f)
+            if (d.mesh().faces[f].alive && f != seen) other = f;
+        d.mesh().faces[other].front.material = blue;
+        Selection all = doc.selection;
+        const Id inst = makeComponent(doc.state, all, "Painted");
+        doc.selection.clear();
+        doc.notifySelection();
+        d.mesh().touch();
+        const Mesh& cm = doc.state.defs[doc.state.instances[inst].def].mesh;
+        const Id hit = facing(cm, doc.state.instances[inst].xf);
+        const bool hitRed = cm.faces[hit].front.material == red;
+        doc.currentMaterial = green;
+        d.click(d.screen(doc.state.instances[inst].xf.transformPoint(cm.faceInteriorPoint(hit))));
+        int g = 0, b = 0, rr = 0;
+        for (const Face& F : cm.faces)
+            if (F.alive) g += F.front.material == green, b += F.front.material == blue, rr += F.front.material == red;
+        d.check(hitRed && g == 5 && b == 1 && rr == 0, "Paint on a component replaces the clicked material all over it, other materials stay");
+        doc.undo();
+        int back = 0;
+        for (const Face& F : doc.state.defs[doc.state.instances[inst].def].mesh.faces) back += F.alive && F.front.material == red;
+        d.check(back == 5, "and undo brings the component's faces back");
+        vp->setTool(ToolId::Select);
+        doc.reset();
+        vp->camera() = cameraBefore;
+        vp->cameraChanged();
+    }
+
+    // --- Game Mode: Properties shows the player's settings; they are what the game starts with ----------------------
+    {
+        PlayerSettings::reset();
+        vp->setTool(ToolId::PlaceCharacter);
+        d.pump();
+        auto* panel = w.findChild<PlayerSettingsPanel*>();
+        auto* height = panel ? panel->findChild<QDoubleSpinBox*>(QStringLiteral("playerHeight")) : nullptr;
+        auto* eye = panel ? panel->findChild<QDoubleSpinBox*>(QStringLiteral("playerEyeHeight")) : nullptr;
+        d.check(panel && panel->isVisibleTo(&w) && height && eye && std::lround(height->value()) == 180 && std::lround(eye->value()) == 166,
+                "Game Mode tool: Properties shows the player, 180 cm tall, eyes at 166 cm");
+        if (height && eye) {
+            height->setValue(170);
+            const PlayerSettings p = PlayerSettings::load();
+            d.check(std::fabs(p.walker.height - 1.70) < 1e-9 && std::fabs(p.walker.eyeHeight - 1.56) < 1e-9 && std::lround(eye->value()) == 156,
+                    "player height 170 cm is kept, and the eyes come down with it (156 cm)");
+            GameWindow gw;
+            d.check(std::fabs(gw.walkerParams().height - 1.70) < 1e-9, "the game window walks with that player");
+        }
+        vp->setTool(ToolId::Select);
+        d.pump();
+        d.check(panel && !panel->isVisibleTo(&w), "and the player's settings go away with another tool");
+        PlayerSettings::reset();
+    }
 
     // --- Vertices: Shift with nothing selected shows them; picked, they move ------
     // (first: the steps after this one start from an empty model and the camera as it was)
@@ -4287,7 +4451,7 @@ int runSelfTest(MainWindow& w) {
             d.check(mini && mats->titleBarWidget()->findChild<QToolButton*>(QStringLiteral("DockFloat")) &&
                         mats->titleBarWidget()->findChild<QToolButton*>(QStringLiteral("DockClose")),
                     "a panel's title bar has minimize, detach and close");
-            for (const char* n : {"Hierarchy", "PropertiesPanel", "BonesPanel"})
+            for (const char* n : {"Hierarchy", "PropertiesPanel"})
                 d.check(dock(n) && dock(n)->titleBarWidget() && dock(n)->titleBarWidget()->findChild<QToolButton*>(QStringLiteral("DockMinimize")),
                         (std::string(n) + " can be minimized").c_str());
             if (mini) {
@@ -4344,6 +4508,79 @@ int runSelfTest(MainWindow& w) {
                     if (std::fabs(sp->value() - 7.5) < 1e-9) brightness = sp;
                 if (brightness) brightness->setValue(2.25);
                 d.check(std::fabs(doc.state.objects[lamp].intensity - 2.25) < 1e-9, "and changes them");
+            }
+            // The Bones settings: part of Properties, only with the bone tools or for selected bones.
+            auto* bonesPanel = props->findChild<BonesPanel*>();
+            d.check(bonesPanel && !w.findChild<QDockWidget*>(QStringLiteral("BonesPanel")), "Bones is in Properties, not a window of its own");
+            doc.selection.clear();
+            doc.notifySelection();
+            d.pump();
+            d.check(bonesPanel && !bonesPanel->isVisible(), "no bone tool and no bone selected: no Bones settings");
+            vp->setTool(ToolId::Bone);
+            d.pump();
+            d.check(bonesPanel && bonesPanel->isVisible() && props->showing() == QLatin1String("tool"), "the Bone tool shows them");
+            vp->setTool(ToolId::Select);
+            d.pump();
+            doc.beginOp("Bone");
+            Bone bone;
+            bone.name = "selftest";
+            const Id boneId = doc.state.activeSkeleton().add(bone);
+            doc.commitOp();
+            doc.selection.bones.insert(boneId);
+            doc.notifySelection();
+            d.pump();
+            d.check(bonesPanel && bonesPanel->isVisible() && props->showing() == QLatin1String("selection") && !props->findChild<EntityInfoPanel*>()->isVisible(),
+                    "a selected bone shows them (as the selection's properties)");
+            doc.selection.clear();
+            doc.notifySelection();
+            doc.undo();
+            d.pump();
+            d.check(bonesPanel && !bonesPanel->isVisible(), "and they go with the selection");
+        }
+
+        {   // The Styles toolbar: X-ray, Back Edges, Wireframe, Colors, Shadows, Textures, Shaders, each on its own.
+            QAction* shadows = w.findChild<QAction*>(QStringLiteral("shadows"));
+            QAction* textures = w.findChild<QAction*>(QStringLiteral("textures"));
+            QAction* shaders = w.findChild<QAction*>(QStringLiteral("shaders"));
+            QAction* wire = w.findChild<QAction*>(QStringLiteral("wireframe"));
+            QAction* colorsAct = w.findChild<QAction*>(QStringLiteral("colors"));
+            d.check(shadows && textures && shaders && wire && colorsAct && w.findChild<QAction*>(QStringLiteral("xray")) &&
+                        w.findChild<QAction*>(QStringLiteral("backedges")),
+                    "the seven style toggles are there");
+            if (shadows && textures && shaders && wire && colorsAct) {
+                const RenderStyle before = doc.style;
+                if (!shadows->isChecked()) shadows->trigger();
+                if (textures->isChecked()) textures->trigger();
+                d.check(doc.style.shadows && !doc.style.showTextures() && doc.style.showColors(), "shadows on, textures off");
+                textures->trigger();
+                if (shaders->isChecked()) shaders->trigger();
+                d.check(doc.style.shadows && doc.style.showTextures() && !doc.style.showShaders(), "shadows and textures without the shaders");
+                textures->trigger();
+                shaders->trigger();
+                d.check(doc.style.showShaders() && textures->isChecked(), "Shaders on brings Textures back");
+                wire->trigger();
+                d.check(doc.style.faceStyle == RenderStyle::Wireframe && wire->isChecked(), "Wireframe on");
+                if (colorsAct->isChecked()) colorsAct->trigger(); // off: still wireframe
+                colorsAct->trigger();                             // on: the faces come back
+                d.check(doc.style.faceStyle == RenderStyle::Shaded && !wire->isChecked() && doc.style.showColors(),
+                        "Colors on brings the faces back from wireframe");
+                colorsAct->trigger();
+                d.check(doc.style.faceStyle == RenderStyle::Shaded && !doc.style.showColors() && !colorsAct->isChecked(),
+                        "Colors off: the faces white");
+                RenderStyle old;
+                styleFromJson(QJsonObject{{"faceStyle", (int)RenderStyle::Shaded}}, old);
+                d.check(old.faceStyle == RenderStyle::Shaded && !old.textures && old.colors, "an older file's Shaded: without textures");
+                RenderStyle mono;
+                styleFromJson(QJsonObject{{"faceStyle", (int)RenderStyle::Monochrome}}, mono);
+                d.check(mono.faceStyle == RenderStyle::Shaded && !mono.colors && !mono.textures, "its Monochrome: no colours, no textures");
+                RenderStyle back;
+                styleFromJson(styleToJson(doc.style), back);
+                d.check(back.colors == doc.style.colors && back.textures == doc.style.textures && back.shaders == doc.style.shaders,
+                        "the toggles are saved with the view");
+                doc.style = before;
+                auto* stylesPanel = w.findChild<StylesPanel*>();
+                stylesPanel->refresh();
+                emit stylesPanel->styleChanged(); // (the toolbar follows)
             }
         }
 
@@ -4705,7 +4942,7 @@ int runSelfTest(MainWindow& w) {
 
     // --- Plugins: a browser with vendor and license, each one toggleable --------
     {
-        d.check(QApplication::applicationVersion() == QLatin1String("0.4.0"), "version 0.4.0");
+        d.check(QApplication::applicationVersion() == QLatin1String("0.5.0"), "version 0.5.0");
         QStringList names;
         bool details = true;
         for (const PluginInfo& p : Plugins::installed()) {

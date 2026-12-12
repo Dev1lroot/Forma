@@ -483,11 +483,12 @@ Id InferenceEngine::pickFace(double px, double py, double* tOut, const std::set<
     return best;
 }
 
-Id InferenceEngine::pickInstance(double px, double py, double* tOut, Vec3* normalOut) const {
+Id InferenceEngine::pickInstance(double px, double py, double* tOut, Vec3* normalOut, InstanceFaceHit* hitOut) const {
     const ModelState& st = doc_.state;
     Id best = kNone;
     double bestT = std::numeric_limits<double>::infinity();
     if (normalOut) *normalOut = Vec3();
+    if (hitOut) *hitOut = InstanceFaceHit();
     Ray r = cam_.ray(px, py);
     const bool wire = doc_.style.faceStyle == RenderStyle::Wireframe;
     const PlacedScope scope(*this);
@@ -516,6 +517,7 @@ Id InferenceEngine::pickInstance(double px, double py, double* tOut, Vec3* norma
                     bestT = t;
                     best = i;
                     if (normalOut) *normalOut = transformCovector(xf, m.faces[f].normal).normalized();
+                    if (hitOut) *hitOut = {placed.def, f, transformCovector(xf, m.faces[f].normal).dot(r.dir) < 0};
                 }
             });
         // Edges near the cursor (lines and wireframe have no faces to hit).
@@ -532,6 +534,7 @@ Id InferenceEngine::pickInstance(double px, double py, double* tOut, Vec3* norma
                 bestT = depth;
                 best = i;
                 if (normalOut) *normalOut = Vec3();
+                if (hitOut) *hitOut = InstanceFaceHit();
             }
         });
     }

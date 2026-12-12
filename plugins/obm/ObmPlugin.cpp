@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Forma plugin: Open Block Model (.obm), GNUBlocks' model format (ObmFormat.h).
+// Forma plugin: Open Block Model (.obm), Dev1lroot Software's open JSON model format, used by Strata (formerly GNUBlocks) (ObmFormat.h).
 #include "ObmFormat.h"
 #include "ObmUi.h"
 #include "plugin/FormatPlugin.h"
@@ -16,7 +16,7 @@ public:
     QString formatName() const override { return QStringLiteral("Open Block Model"); }
     QStringList extensions() const override { return {QStringLiteral("obm")}; }
     QString description() const override {
-        return QStringLiteral("GNUBlocks' model format: groups as components, cubes as textured boxes; pictures from the game's "
+        return QStringLiteral("Dev1lroot Software's open JSON model format, used by Strata (formerly GNUBlocks): groups as components, cubes as textured boxes; pictures from the game's "
                               "textures folder. Whatever Forma can't show (tags, props, animations) is written back as it came.");
     }
     bool canImport() const override { return true; }

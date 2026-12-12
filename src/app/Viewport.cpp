@@ -975,11 +975,10 @@ bool Viewport::dropImage(const QString& path, double x, double y, bool tile) {
 
     doc_->beginOp("Apply Texture");
     Id mid = doc_->addMaterial(mat);
+    // Every target on the side of the face it was dropped on (selected faces too, seen from here or not).
+    const bool droppedFront = m.faces[f].normal.dot(r.dir) < 0;
     for (Id g : targets) {
-        bool front;
-        if (g == f) front = m.faces[g].normal.dot(r.dir) < 0;
-        else front = camera_.perspective ? m.faces[g].normal.dot(camera_.eye - m.faceInteriorPoint(g)) > 0
-                                         : m.faces[g].normal.dot(camera_.forward()) < 0;
+        const bool front = droppedFront;
         FaceSide& s = front ? m.faces[g].front : m.faces[g].back;
         s.material = mid;
         if (tile) s.tex.valid = false;

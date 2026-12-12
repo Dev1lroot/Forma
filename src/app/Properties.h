@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Forma - the Properties panel: the settings of the equipped tool (the
-// terraform brushes, the light tools) or, for the other tools, what is
-// selected: a light or camera to edit, or the faces, edges and components.
+// terraform brushes, the light tools, the Bone and Weight Paint tools) or, for
+// the other tools, what is selected: a light or camera to edit, bones, or the
+// faces, edges and components.
 #pragma once
 
 #include "Tool.h"
@@ -19,6 +20,7 @@ class QSlider;
 
 namespace forma {
 
+class BonesPanel;
 class EntityInfoPanel;
 class PlacementSettings;
 class ScenePanel;
@@ -88,11 +90,25 @@ private:
     bool updating_ = false;
 };
 
+// The Game Mode tool's settings: the player (viewer) the game window walks around with.
+class PlayerSettingsPanel : public QWidget {
+    Q_OBJECT
+public:
+    explicit PlayerSettingsPanel(QWidget* parent = nullptr);
+    void refresh(); // from the saved settings
+
+private:
+    void store();
+    QDoubleSpinBox *height_, *eye_, *width_, *walk_, *run_, *jump_, *step_, *slope_, *fov_, *mouse_;
+    double lastHeight_ = 0;
+    bool updating_ = false;
+};
+
 class PropertiesPanel : public QWidget {
     Q_OBJECT
 public:
     PropertiesPanel(Document* doc, Viewport* vp, EntityInfoPanel* info, ScenePanel* scene, TerrainPanel* terrain,
-                    PlacementSettings* placement, QWidget* parent = nullptr);
+                    PlacementSettings* placement, BonesPanel* bones, QWidget* parent = nullptr);
     // The equipped tool and its name.
     void setTool(ToolId id, const QString& name);
     void refresh();
@@ -110,8 +126,10 @@ private:
     ScenePanel* scene_;
     TerrainPanel* terrain_;
     PlacementSettings* placement_;
+    BonesPanel* bones_;
     ScaleSettings* scale_;
     UnitsSettings* units_;
+    PlayerSettingsPanel* player_ = nullptr;
     EraserBrushSettings* eraser_;
     QLabel* title_;
     QLabel* hint_;

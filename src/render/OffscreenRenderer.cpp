@@ -391,7 +391,8 @@ QImage OffscreenRenderer::modelView(const ModelState& state, const Vec3& eye, co
     if (style) {
         doc.style = *style;
         doc.style.showAxes = doc.style.showGuides = doc.style.showObjects = false;
-        doc.style.faceStyle = RenderStyle::ShadedTextures;
+        doc.style.faceStyle = RenderStyle::Shaded;
+        doc.style.colors = doc.style.textures = doc.style.shaders = true;
     } else {
         cleanStyle(doc.style);
     }

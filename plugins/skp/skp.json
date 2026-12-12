@@ -1,0 +1,9 @@
+{
+  "name": "SketchUp (OpenSKP)",
+  "extensions": ["skp"],
+  "description": "Opens, imports and exports SketchUp .skp files through OpenSKP, a third-party MIT library whose authors reverse engineered the format (not Forma's work; not affiliated with Trimble)",
+  "vendor": "Dev1lroot Software (plugin); OpenSKP by Ahsan Mehmood and contributors (library)",
+  "license": "AGPL-3.0-or-later (plugin); MIT (OpenSKP)",
+  "version": "1.0 (OpenSKP cpp-v1.8.0)",
+  "url": "https://github.com/iamahsanmehmood/openskp"
+}

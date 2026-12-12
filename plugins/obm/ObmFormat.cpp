@@ -37,7 +37,7 @@ const int kWriteOrder[6] = {North, East, South, West, Up, Down}; // (as Blockben
 const double kFaceDir[6][3] = {{0, 0, -1}, {0, 0, 1}, {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}};
 // Each face's corners, bottom-left, bottom-right, top-right, top-left seen from
 // outside (1: the cube's `to` on that axis): as the game has them, blocks and
-// entities alike (GNUBlocks registry.cpp CORNER, playermodel.cpp emitBox).
+// entities alike (Strata's registry.cpp CORNER, playermodel.cpp emitBox).
 const int kCorner[6][4][3] = {
     {{1, 0, 0}, {0, 0, 0}, {0, 1, 0}, {1, 1, 0}}, // north
     {{0, 0, 1}, {1, 0, 1}, {1, 1, 1}, {0, 1, 1}}, // south
@@ -662,7 +662,7 @@ struct Writer {
     }
 };
 
-// Written as GNUBlocks' tools write it (Python's json.dump): its layout, and each number as Python prints it, the
+// Written as Strata's tools write it (Python's json.dump): its layout, and each number as Python prints it, the
 // shortest that reads back the same (nlohmann's own printing doesn't always find the shortest: 10.516540000000001).
 std::string pyFloat(double v) {
     if (!std::isfinite(v)) return v != v ? "NaN" : v > 0 ? "Infinity" : "-Infinity";
@@ -742,7 +742,7 @@ std::string readFile(const QString& path, QString* err) {
 
 QString texturesFolder(const QString& modelPath) {
     QDir d = QFileInfo(modelPath).absoluteDir();
-    for (int depth = 0; depth < 12; ++depth) { // (…/assets/gnublocks/models/block/x.obm: …/assets/gnublocks/textures)
+    for (int depth = 0; depth < 12; ++depth) { // (…/assets/<game>/models/block/x.obm: …/assets/<game>/textures)
         if (d.dirName() == "models" && QDir(d.absoluteFilePath("../textures")).exists()) return QDir::cleanPath(d.absoluteFilePath("../textures"));
         if (!d.cdUp()) break;
     }

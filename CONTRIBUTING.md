@@ -11,7 +11,13 @@ modelling. It must never contain anything taken from proprietary products:
 * no icons, images, textures, fonts or UI artwork copied from them (all icons
   are original SVGs in `src/app/Icons.cpp`);
 * no support for proprietary file formats that requires their SDKs or reverse
-  engineering. Interchange goes through open formats (OBJ, glTF, STL).
+  engineering *in Forma*. Interchange goes through open formats (OBJ, glTF, STL).
+  The one exception is the optional SketchUp plugin (`plugins/skp`): it only calls
+  the public API of OpenSKP, a separately maintained third-party library (MIT)
+  that its own authors made by reverse engineering. None of OpenSKP's code is in
+  this repository (the build fetches it from its own), nothing in Forma's core
+  depends on it, and patches to how `.skp` files are read or written belong in
+  OpenSKP, not here. Don't add reverse-engineered code to Forma itself.
 
 Public screenshots and documentation may be *looked at* for behaviour and
 layout, but don't commit them to the repository.

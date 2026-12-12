@@ -110,7 +110,12 @@ public:
     Id pickInstanceInFront(double px, double py) const;
     // Closest component instance at the level being edited under the cursor;
     // normalOut receives the world normal of the face hit (zero for an edge).
-    Id pickInstance(double px, double py, double* tOut = nullptr, Vec3* normalOut = nullptr) const;
+    // With hitOut: which face of which definition was hit (face kNone for an edge), and on which side.
+    struct InstanceFaceHit {
+        Id def = kNone, face = kNone;
+        bool front = true;
+    };
+    Id pickInstance(double px, double py, double* tOut = nullptr, Vec3* normalOut = nullptr, InstanceFaceHit* hitOut = nullptr) const;
     // Light or camera whose marker is under the cursor (none while a component is open).
     Id pickObject(double px, double py, double tolPx = 14.0) const;
     // Instances being moved by a tool: not picked, snapped to or occluding.

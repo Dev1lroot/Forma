@@ -9,6 +9,7 @@
 #include "core/Document.h"
 
 #include <QJsonObject>
+#include <QImage>
 #include <QMainWindow>
 
 #include <map>
@@ -159,6 +160,7 @@ private:
     void reverseFaces();
     void softenSelection(bool soft);
     void textureFitSelection(bool fit);
+    void shareTextureSelection(); // Texture > Shared UV Map: the selected faces mapped as one surface
     void deleteGuides();
     void modelInfo();
     void repairGeometry();
@@ -220,7 +222,6 @@ private:
     EntityProperties* entityProps_ = nullptr;
     HierarchyPanel* hierarchy_ = nullptr;
     class BonesPanel* bones_ = nullptr;
-    QDockWidget* bonesDock_ = nullptr;
     QDockWidget* hierarchyDock_ = nullptr;
     QAction* sceneAct_ = nullptr;      // Scene toolbar: shows the Properties panel
     PropertiesPanel* properties_ = nullptr;
@@ -247,11 +248,23 @@ private:
     QAction *xrayAct_ = nullptr, *backEdgesAct_ = nullptr, *axesAct_ = nullptr, *guidesAct_ = nullptr,
             *hiddenAct_ = nullptr, *edgesAct_ = nullptr, *profilesAct_ = nullptr, *shadowsAct_ = nullptr, *cinematicAct_ = nullptr, *aoAct_ = nullptr,
             *antialiasAct_ = nullptr, *sunAct_ = nullptr, *cullAct_ = nullptr, *objectsAct_ = nullptr, *solidsAct_ = nullptr;
-    std::map<int, QAction*> faceStyleActs_;
+    std::map<int, QAction*> faceStyleActs_; // the exclusive ones left: Hidden Line, Bone Weight Paint
+    QAction* styleToggleActs_[7] = {};      // StyleToggles: X-ray .. Shaders, each on its own
     std::map<QString, QAction*> acts_;
 
     // Pastes images from the clipboard (image data or image files) as planes.
     bool pasteImages(const QMimeData* md);
+
+    // The Render menu: captures, vector pictures and blueprints (RenderMenu.cpp)
+public:
+    // The 3D view (or, camera != kNone, what that camera of the model sees) as an image: saved to path
+    // (asked for when empty and out is null), or answered in out. False when it could not be made.
+    bool captureView(Id camera, const QString& path = {}, QImage* out = nullptr);
+    void vectorPicture(bool selectionOnly);
+    void createBlueprint(bool wholeModel);
+    QString drawingName() const; // a selected component's name, else the file's
+private:
+    void buildRenderMenu();
 
     // Collaborate menu, the command API and the Script Console (Collab.cpp)
 public:

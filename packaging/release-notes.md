@@ -13,6 +13,41 @@ See the [README](https://github.com/Dev1lroot/Forma#readme) and the
   desktop shortcut, opens .scena and .forma files); or unpack `Forma-*-windows-x64.zip`
   anywhere and run `bin\forma.exe`. Needs a graphics driver with OpenGL 3.3.
 
+### New in 0.5.0
+- **Render menu:** Capture View saves the 3D view as an image; Capture from Camera saves what a camera placed in
+  the model sees. Vector Picture draws the model's edges in parallel projection (hidden ones dashed, faces filled
+  if you like) as SVG, DXF, PDF or PNG: a 3D model turned into 2D plans.
+- **Blueprints:** select something, then Render > Selection > Create Blueprint (or Render > Blueprint of the
+  Model): a dimensioned technical drawing in the European ISO conventions: first angle projection with front,
+  top and left views and an isometric view, hidden edges dashed, dimension chains in millimetres, an A4 to A0
+  sheet with frame and title block at a standard scale. A preview shows it; Save writes PDF, DXF (for any CAD),
+  SVG or PNG.
+- **API:** `render.vector`, `render.blueprint`, `render.frame` and `view.orbit` (turn the camera about the
+  model, the selection or a point), so scripts and agents can open a model, turn around it and take pictures
+  and drawings. `view.standard` now shows the same side as the Camera menu (it showed the opposite one).
+- **Display styles as toggles:** X-ray, Back Edges, Wireframe, Colors, Shadows, Textures and Shaders are each
+  switched on and off by themselves (shadows without textures, textures without shaders, and so on), with
+  new dodecahedron icons.
+- **Bones in Properties:** the bone settings show in the Properties panel while the Bone or Weight Paint tool is
+  in hand or bones are selected, instead of a separate Bones panel.
+- The standard view icons are pictures of a small house seen from each side.
+- Snapping is much faster in big models: hovering looks only at what is under the cursor.
+- **Game Mode player settings:** with the Game Mode tool in hand, Properties shows the player's height (in cm),
+  eye height, width, walk and run speed, jump and step height, steepest slope, field of view and mouse
+  sensitivity; the game window walks with them.
+- **Shared UV Map:** select faces, right-click → Texture → Shared UV Map, and they show the texture as one
+  surface: unfolded across their edges, and around a hole or a ring in whole tiles, with no seam.
+- **Fixes in texturing and painting:**
+  - Textures no longer shift when faces are packed into a component, opened, closed or exploded.
+  - The Paint Bucket paints every selected face, not only those seen from where you are.
+  - Painting a component replaces the clicked material all over it; faces painted with other materials keep
+    theirs until clicked.
+- The Open Block Model plugin names its game by its new name: Strata (formerly GNUBlocks); `.obm` is Dev1lroot
+  Software's open JSON model format.
+- **SketchUp files** (an optional plugin): open, import and export `.skp` through OpenSKP, a third-party MIT
+  library its authors made by reverse engineering the format. It is not part of Forma: the build fetches it
+  from its own repository and links it into the plugin only.
+
 ### New in 0.4.0
 - **New file formats** (see [docs/FORMATS.md](https://github.com/Dev1lroot/Forma/blob/main/docs/FORMATS.md)): Forma
   now saves a **`.scena`**, a zip that is whole by itself: the scene, its body (`.forma`), its bones (`.spina`),

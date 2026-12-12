@@ -203,7 +203,10 @@ with `[` and `]`, or by typing a size. It only erases what you can see: edges, l
 components behind a face stay, so cleaning up a wall never reaches what is behind it
 (turn on X-ray or back edges to erase behind faces). The
 Paint Bucket fills faces with the current material (Ctrl: connected, Shift: all
-matching, Alt: pick up). The Tape Measure measures and drops guides, and can resize
+matching, Alt: pick up). Clicking a selected face paints every selected face, on the side you clicked, also
+the faces turned away from you. Clicking a component (closed) replaces the material of the face you clicked
+everywhere in it, the components inside it included; faces with another material keep it until you click
+them too. Its copies change with it: they share their faces. The Tape Measure measures and drops guides, and can resize
 the whole model to a typed length. Position Texture moves, scales, rotates and skews
 a face's image with handles.
 
@@ -413,6 +416,12 @@ Ctrl+G, click where to stand: a separate window opens in first person. WASD, mou
 Shift to run, Space to jump, E to use doors and buttons, F5 for cinematic lighting.
 Collisions, stairs and slopes, physics bodies and scripted entities work as in a game.
 
+While the Game Mode tool is in hand, **Properties** shows the player: height (180 cm by default; the eyes
+move with it), eye height, width, walk and run speed in km/h, jump height, the highest step walked up
+without jumping, the steepest walkable slope, the field of view and the mouse sensitivity. The green capsule
+under the cursor shows the player's size. The settings are kept for the next time and apply when the game
+window starts; Reset to Defaults brings back the standard player.
+
 ## Files and 3D printing
 
 - **`.scena`** (what Save writes): a zip, whole by itself: `scene.json` (lights, cameras, spawn points, entities,
@@ -440,7 +449,7 @@ Collisions, stairs and slopes, physics bodies and scripted entities work as in a
   they use. It stays where it is in the model (no move to the origin), so pieces
   exported one by one still fit together.
 - **Plugins** add formats; Help → Plugins shows each one's vendor, license and
-  version, and turns it on or off. Included: **Open Block Model** (GNUBlocks), and the
+  version, and turns it on or off. Included: **Open Block Model** (`.obm`, Dev1lroot Software's open JSON model format, used by Strata, formerly GNUBlocks), and the
   **Valve Source** exports: Hammer maps (.vmf: convex pieces as brushes, components
   named `info_player_start`, `light`, `npc_*`… as entities, lights and sun as light
   entities) and studio models (.smd with a .qc for studiomdl). FBX: export OBJ or glTF
@@ -828,7 +837,12 @@ face. It becomes a new material and the image is **fitted to that face**. Hold
 1 m wide; change it in Materials → Edit). If the face is part of the selection, every
 selected face receives the texture. Dropping onto the Materials panel just adds the
 material. Right-click → Texture → Fit to Face / Reset Position
-re-maps selected faces. The Materials panel also ships generated textures (brick,
+re-maps selected faces. **Shared UV Map (One Surface)** maps the selected faces as one surface: the texture
+is unfolded across the edges they share, so it runs on over a curved wall, a rounded box or the inside of a
+round hole without breaks. Where the faces close around (a hole, a ring, a band), the texture runs around and
+its tile is stretched slightly so a whole number of tiles fits: no seam where it meets itself. Painting a
+shared map with another material keeps it, at the new tile size. Packing faces into a component, opening it,
+closing it and exploding it leave the textures where they were. The Materials panel also ships generated textures (brick,
 wood, tiles, grass, concrete, gravel, water, stone) and a colour palette.
 
 ### PBR materials and custom shaders

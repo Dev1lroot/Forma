@@ -293,7 +293,7 @@ const char* kFaceFS = "#version 330 core\n" GS_SHADOW_GLSL GS_LIGHTS_GLSL R"(
 in vec3 vN; in vec3 vWorld; in vec2 vUvF; in vec2 vUvB; in vec4 vColF; in vec4 vColB;
 uniform bool uTexF; uniform bool uTexB;
 uniform sampler2D uSamF; uniform sampler2D uSamB;
-uniform int uMode;          // 0 shaded, 1 textured, 2 hidden line, 3 monochrome
+uniform int uMode;          // 0 material colours, 2 hidden line, 3 monochrome (images: uTexF/uTexB, either way)
 uniform vec4 uBg; uniform vec4 uMonoF; uniform vec4 uMonoB;
 uniform vec3 uLight; uniform float uAlpha; uniform float uFade;
 uniform bool uSunOn; uniform vec3 uSunColor; uniform vec3 uSkyAmbient; uniform vec3 uGroundAmbient;
@@ -313,11 +313,9 @@ void main() {
         ivec2 q = ivec2((p.x + ((p.y / 6) % 2) * 3) % 6, p.y % 6);
         if (q.x < 2 && q.y < 2) { fragColor = vec4(1.0, 1.0, 1.0, base.a * uAlpha); return; }
     }
-    if (uMode == 1) {
-        if (front && uTexF) base = vec4(texture(uSamF, vUvF).rgb, base.a);
-        if (!front && uTexB) base = vec4(texture(uSamB, vUvB).rgb, base.a);
-    }
     if (uMode == 3) base = front ? uMonoF : uMonoB;
+    if (front && uTexF) base = vec4(texture(uSamF, vUvF).rgb, base.a);
+    if (!front && uTexB) base = vec4(texture(uSamB, vUvB).rgb, base.a);
     float diff = max(dot(n, uLight), 0.0);
     vec3 extra = vec3(0.0);
     for (int i = 0; i < uLightCount; ++i) {
@@ -1212,7 +1210,8 @@ QOpenGLShaderProgram* Renderer::displaceDepthProgram(const Material& m) {
 }
 
 void Renderer::drawBatchDepth(const Batch& b, const Mat4& vp, const Mat4& xf) {
-    const Material* m = frameDoc_ && b.advFront ? frameDoc_->material(b.matFront) : nullptr;
+    // (a shader that moves the surface casts its shadow moved too, when shaders show)
+    const Material* m = frameDoc_ && frameDoc_->style.showShaders() && b.advFront ? frameDoc_->material(b.matFront) : nullptr;
     QOpenGLShaderProgram* p = m ? displaceDepthProgram(*m) : nullptr;
     if (!p) {
         depthProg_->bind();
@@ -1634,15 +1633,12 @@ void Renderer::drawBackground(const Document& doc, const Camera& cam) {
 void Renderer::drawMeshFaces(const MeshGpu& g, const Document& doc, const Camera& cam, const Mat4& model, float fade) {
     const RenderStyle& st = doc.style;
     if (st.faceStyle == RenderStyle::Wireframe || g.batches.empty()) return;
-    int mode = 0;
-    switch (st.faceStyle) {
-    case RenderStyle::Shaded: mode = 0; break;
-    case RenderStyle::ShadedTextures: mode = 1; break;
-    case RenderStyle::HiddenLine: mode = 2; break;
-    case RenderStyle::Monochrome: mode = 3; break;
-    case RenderStyle::BoneWeights: mode = 0; break;   // (the heat map's colours, shaded)
-    default: break;
-    }
+    // The materials' colours, images and surface shaders each show or not
+    // (Styles toolbar); hidden line and the bone weight heat map ignore them.
+    int mode = 0;   // (the heat map's colours, shaded)
+    if (st.faceStyle == RenderStyle::HiddenLine) mode = 2;
+    else if (st.materialFaces() && !st.showColors()) mode = 3;
+    const bool images = st.showTextures(), shaders = st.showShaders();
     faceProg_->bind();
     setMat(faceProg_.get(), "uMVP", cam.viewProjection() * model);
     setMat(faceProg_.get(), "uModel", model);
@@ -1681,7 +1677,7 @@ void Renderer::drawMeshFaces(const MeshGpu& g, const Document& doc, const Camera
     for (const Batch& b : g.batches) {
         // Paint layers only show in the shaded styles, the surfaces' layers only with textures.
         if (b.paint && (mode == 2 || mode == 3)) continue;
-        if (b.shell && mode != 1) continue;
+        if (b.shell && !images) continue;
         bool transparent = b.transparent || b.paint || xray || fade > 0;
         if (transparent) {
             glEnable(GL_BLEND);
@@ -1689,8 +1685,8 @@ void Renderer::drawMeshFaces(const MeshGpu& g, const Document& doc, const Camera
             glDepthMask(GL_FALSE);
         }
         const float alpha = (xray ? 0.5f : 1.0f) * (fade > 0 ? fade : 1.0f);
-        const Material* advF = mode == 1 && b.advFront ? doc.material(b.matFront) : nullptr;
-        const Material* advB = mode == 1 && b.advBack ? doc.material(b.matBack) : nullptr;
+        const Material* advF = shaders && b.advFront ? doc.material(b.matFront) : nullptr;
+        const Material* advB = shaders && b.advBack ? doc.material(b.matBack) : nullptr;
         if (advF || advB) {
             // Each side on its own: the PBR renderer works one material at a time.
             for (const bool front : {false, true}) { // far side first, for what is see-through
@@ -1704,8 +1700,8 @@ void Renderer::drawMeshFaces(const MeshGpu& g, const Document& doc, const Camera
                 }
                 faceProg_->bind();
                 faceProg_->setUniformValue(uloc(faceProg_.get(), "uAlpha"), alpha);
-                faceProg_->setUniformValue(uloc(faceProg_.get(), "uTexF"), front && b.texFront);
-                faceProg_->setUniformValue(uloc(faceProg_.get(), "uTexB"), !front && b.texBack);
+                faceProg_->setUniformValue(uloc(faceProg_.get(), "uTexF"), front && b.texFront && images);
+                faceProg_->setUniformValue(uloc(faceProg_.get(), "uTexB"), !front && b.texBack && images);
                 glActiveTexture(GL_TEXTURE0);
                 glBindTexture(GL_TEXTURE_2D, b.texFront ? textureFor(b.matFront) : 0);
                 glActiveTexture(GL_TEXTURE1);
@@ -1722,8 +1718,8 @@ void Renderer::drawMeshFaces(const MeshGpu& g, const Document& doc, const Camera
             continue;
         }
         faceProg_->setUniformValue(uloc(faceProg_.get(), "uAlpha"), alpha);
-        faceProg_->setUniformValue(uloc(faceProg_.get(), "uTexF"), b.texFront && mode == 1);
-        faceProg_->setUniformValue(uloc(faceProg_.get(), "uTexB"), b.texBack && mode == 1);
+        faceProg_->setUniformValue(uloc(faceProg_.get(), "uTexF"), b.texFront && images);
+        faceProg_->setUniformValue(uloc(faceProg_.get(), "uTexB"), b.texBack && images);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, b.texFront ? textureFor(b.matFront) : 0);
         glActiveTexture(GL_TEXTURE1);

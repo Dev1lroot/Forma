@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "Properties.h"
+#include "GameMode.h"
 
+#include "BonesPanel.h"
 #include "Panels.h"
 #include "ModifyTools.h"
 #include "SceneTools.h"
@@ -27,6 +29,8 @@ bool isTerraform(ToolId id) {
     return id == ToolId::Mountain || id == ToolId::Pit || id == ToolId::Flatten || id == ToolId::TextureBrush || id == ToolId::SurfacePainter ||
            id == ToolId::WaterBrush;
 }
+
+bool isBoneTool(ToolId id) { return id == ToolId::Bone || id == ToolId::WeightPaint; }
 
 bool isLightTool(ToolId id) {
     return id == ToolId::PlacePointLight || id == ToolId::PlaceSpotLight || id == ToolId::PlaceDirectionalLight;
@@ -263,9 +267,99 @@ void EraserBrushSettings::refresh() {
     updating_ = false;
 }
 
+PlayerSettingsPanel::PlayerSettingsPanel(QWidget* parent) : QWidget(parent) {
+    setObjectName(QStringLiteral("PlayerSettings"));
+    auto* form = new QFormLayout(this);
+    form->setContentsMargins(0, 0, 0, 0);
+    auto spin = [&](const char* name, double lo, double hi, int decimals, const QString& suffix, const QString& tip) {
+        auto* b = new QDoubleSpinBox(this);
+        b->setObjectName(QLatin1String(name));
+        b->setRange(lo, hi);
+        b->setDecimals(decimals);
+        b->setSuffix(suffix);
+        b->setToolTip(tip);
+        b->setKeyboardTracking(false);
+        connect(b, &QDoubleSpinBox::valueChanged, this, [this] { store(); });
+        return b;
+    };
+    const QString cm = QStringLiteral(" cm");
+    height_ = spin("playerHeight", 30, 400, 0, cm, QStringLiteral("How tall the player is, head to feet. The eyes go up and down with it."));
+    eye_ = spin("playerEyeHeight", 20, 398, 0, cm, QStringLiteral("How high above the feet the camera is."));
+    width_ = spin("playerWidth", 10, 200, 0, cm, QStringLiteral("How wide the player is: what it can squeeze through."));
+    walk_ = spin("playerWalkSpeed", 0.5, 150, 1, QStringLiteral(" km/h"), QStringLiteral("Walking speed (WASD)."));
+    run_ = spin("playerRunSpeed", 0.5, 300, 1, QStringLiteral(" km/h"), QStringLiteral("Running speed (with Shift)."));
+    jump_ = spin("playerJump", 0, 500, 0, cm, QStringLiteral("How high a jump (Space) lifts the feet."));
+    step_ = spin("playerStep", 0, 200, 0, cm, QStringLiteral("The highest step walked up without a jump: stairs, kerbs."));
+    slope_ = spin("playerSlope", 0, 89, 0, QStringLiteral("°"), QStringLiteral("The steepest slope that can be walked up; steeper ones slide down."));
+    fov_ = spin("playerFov", 20, 120, 0, QStringLiteral("°"), QStringLiteral("The camera's field of view, top to bottom."));
+    mouse_ = spin("playerMouse", 0.1, 5, 2, QStringLiteral(" ×"), QStringLiteral("How fast the view turns with the mouse (1 = normal)."));
+    form->addRow(QStringLiteral("Player height:"), height_);
+    form->addRow(QStringLiteral("Eye height:"), eye_);
+    form->addRow(QStringLiteral("Width:"), width_);
+    form->addRow(QStringLiteral("Walk speed:"), walk_);
+    form->addRow(QStringLiteral("Run speed:"), run_);
+    form->addRow(QStringLiteral("Jump height:"), jump_);
+    form->addRow(QStringLiteral("Step height:"), step_);
+    form->addRow(QStringLiteral("Steepest slope:"), slope_);
+    form->addRow(QStringLiteral("Field of view:"), fov_);
+    form->addRow(QStringLiteral("Mouse sensitivity:"), mouse_);
+    auto* reset = new QPushButton(QStringLiteral("Reset to Defaults"), this);
+    reset->setObjectName(QStringLiteral("playerReset"));
+    connect(reset, &QPushButton::clicked, this, [this] {
+        PlayerSettings::reset();
+        refresh();
+    });
+    form->addRow(reset);
+    auto* note = new QLabel(QStringLiteral("Click on the model to place the player and start walking. These apply from the next "
+                                           "start of the game window; the green capsule shows the player's size."),
+                            this);
+    note->setWordWrap(true);
+    note->setProperty("hint", true);
+    form->addRow(note);
+    refresh();
+}
+
+void PlayerSettingsPanel::refresh() {
+    const PlayerSettings p = PlayerSettings::load();
+    updating_ = true;
+    height_->setValue(p.walker.height * 100);
+    eye_->setValue(p.walker.eyeHeight * 100);
+    width_->setValue(p.walker.radius * 200);
+    walk_->setValue(p.walker.walkSpeed * 3.6);
+    run_->setValue(p.walker.runSpeed * 3.6);
+    jump_->setValue(p.jumpHeight() * 100);
+    step_->setValue(p.walker.stepHeight * 100);
+    slope_->setValue(p.walker.maxSlopeDegrees);
+    fov_->setValue(p.fovDegrees);
+    mouse_->setValue(p.mouseSensitivity);
+    lastHeight_ = height_->value();
+    updating_ = false;
+}
+
+void PlayerSettingsPanel::store() {
+    if (updating_) return;
+    PlayerSettings p = PlayerSettings::load();
+    // A new height takes the eyes with it.
+    const double dh = height_->value() - lastHeight_;
+    double eye = eye_->value() + (std::fabs(dh) > 1e-9 ? dh : 0);
+    p.walker.height = height_->value() / 100;
+    p.walker.eyeHeight = std::clamp(eye, 20.0, height_->value() - 2) / 100;
+    p.walker.radius = width_->value() / 200;
+    p.walker.walkSpeed = walk_->value() / 3.6;
+    p.walker.runSpeed = run_->value() / 3.6;
+    p.setJumpHeight(jump_->value() / 100);
+    p.walker.stepHeight = step_->value() / 100;
+    p.walker.maxSlopeDegrees = slope_->value();
+    p.fovDegrees = fov_->value();
+    p.mouseSensitivity = mouse_->value();
+    p.save();
+    refresh(); // (what was kept, after the limits)
+    if (auto* vp = window()->findChild<Viewport*>()) vp->update(); // the capsule shown
+}
+
 PropertiesPanel::PropertiesPanel(Document* doc, Viewport* vp, EntityInfoPanel* info, ScenePanel* scene, TerrainPanel* terrain,
-                                 PlacementSettings* placement, QWidget* parent)
-    : QWidget(parent), doc_(doc), vp_(vp), info_(info), scene_(scene), terrain_(terrain), placement_(placement) {
+                                 PlacementSettings* placement, BonesPanel* bones, QWidget* parent)
+    : QWidget(parent), doc_(doc), vp_(vp), info_(info), scene_(scene), terrain_(terrain), placement_(placement), bones_(bones) {
     auto* lay = new QVBoxLayout(this);
     lay->setContentsMargins(4, 4, 4, 4);
     lay->setSpacing(4);
@@ -277,13 +371,14 @@ PropertiesPanel::PropertiesPanel(Document* doc, Viewport* vp, EntityInfoPanel* i
     scale_ = new ScaleSettings(doc, vp, this);
     units_ = new UnitsSettings(doc, false, this);
     eraser_ = new EraserBrushSettings(vp, this);
+    player_ = new PlayerSettingsPanel(this);
     connect(units_, &UnitsSettings::changed, this, [this] { scale_->refresh(); info_->refresh(); });
     entityBtn_ = new QPushButton(QStringLiteral("Game Properties…"), this);
     entityBtn_->setToolTip(QStringLiteral("How the component behaves in Game Mode: door, button, script, physics"));
     connect(entityBtn_, &QPushButton::clicked, this, &PropertiesPanel::entityPropertiesRequested);
     scene_->setListVisible(false);
     for (QWidget* w : {static_cast<QWidget*>(title_), static_cast<QWidget*>(hint_), static_cast<QWidget*>(terrain_),
-                       static_cast<QWidget*>(placement_), static_cast<QWidget*>(eraser_), static_cast<QWidget*>(scale_), static_cast<QWidget*>(units_), static_cast<QWidget*>(scene_), static_cast<QWidget*>(info_),
+                       static_cast<QWidget*>(placement_), static_cast<QWidget*>(eraser_), static_cast<QWidget*>(player_), static_cast<QWidget*>(scale_), static_cast<QWidget*>(units_), static_cast<QWidget*>(scene_), static_cast<QWidget*>(bones_), static_cast<QWidget*>(info_),
                        static_cast<QWidget*>(entityBtn_)}) {
         w->setParent(this);
         lay->addWidget(w);
@@ -301,7 +396,9 @@ void PropertiesPanel::setTool(ToolId id, const QString& name) {
 void PropertiesPanel::refresh() {
     const Selection& s = doc_->selection;
     const bool terraform = isTerraform(tool_), light = isLightTool(tool_), scale = tool_ == ToolId::Scale,
-               eraser = tool_ == ToolId::Eraser;
+               eraser = tool_ == ToolId::Eraser, boneTool = isBoneTool(tool_), game = tool_ == ToolId::PlaceCharacter;
+    // The skeleton's settings: with the Bone and Weight Paint tools, or for selected bones.
+    bones_->setVisible(boneTool || !s.bones.empty());
     // The tools that draw lengths show the snapping and precision settings
     // (above what is selected).
     const bool lengths = tool_ == ToolId::Line || tool_ == ToolId::Rectangle || tool_ == ToolId::Circle || tool_ == ToolId::Polygon ||
@@ -313,9 +410,11 @@ void PropertiesPanel::refresh() {
     placement_->setVisible(light);
     eraser_->setVisible(eraser);
     if (eraser) eraser_->refresh();
+    player_->setVisible(game);
+    if (game) player_->refresh();
     scale_->setVisible(scale);
     if (scale) scale_->refresh();
-    if (terraform || light || scale || eraser) {
+    if (terraform || light || scale || eraser || boneTool || game) {
         // The equipped tool's settings.
         showing_ = QStringLiteral("tool");
         title_->setText(toolName_);
@@ -333,19 +432,23 @@ void PropertiesPanel::refresh() {
     }
     showing_ = QStringLiteral("selection");
     const bool oneObject = s.objects.size() == 1 && s.faces.empty() && s.edges.empty() && s.instances.empty();
+    const bool onlyBones = !s.bones.empty() && s.faces.empty() && s.edges.empty() && s.instances.empty() && s.objects.empty() && s.verts.empty();
     scene_->setVisible(oneObject);
-    info_->setVisible(!oneObject);
+    info_->setVisible(!oneObject && !onlyBones);
     entityBtn_->setVisible(s.instances.size() == 1 && s.faces.empty() && s.edges.empty());
     if (oneObject) {
         const SceneObject& o = doc_->state.objects[*s.objects.begin()];
         title_->setText(QString::fromLatin1(sceneObjectTypeName(o.kind)));
         scene_->refresh();
+    } else if (onlyBones) {
+        title_->setText(s.bones.size() == 1 ? QStringLiteral("Bone") : QStringLiteral("%1 Bones").arg(s.bones.size()));
     } else {
         title_->setText(s.empty() ? toolName_ : QStringLiteral("Selection"));
         info_->refresh();
     }
     hint_->setVisible(s.empty());
-    hint_->setText(QStringLiteral("Select something to see and change its properties. The terraform brushes, the Eraser and the light tools show their settings here."));
+    hint_->setText(QStringLiteral("Select something to see and change its properties. The terraform brushes, the Eraser, the light "
+                                  "tools, the Bone and Weight Paint tools and Game Mode show their settings here."));
 }
 
 } // namespace forma

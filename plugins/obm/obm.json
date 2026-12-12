@@ -1,7 +1,7 @@
 {
   "name": "Open Block Model",
   "extensions": ["obm"],
-  "description": "GNUBlocks' model format: boxes, groups, pictures from the game's textures folder",
+  "description": "Dev1lroot Software's open JSON model format, used by Strata (formerly GNUBlocks): boxes, groups, pictures from the game's textures folder",
   "vendor": "Dev1lroot Software",
   "license": "AGPL-3.0-or-later",
   "version": "1.0"

@@ -18,10 +18,26 @@
 #include <QOpenGLWidget>
 #include <QPoint>
 
+#include <algorithm>
+#include <cmath>
 #include <memory>
 #include <set>
 
 namespace forma {
+
+// The player's (viewer's) settings for Game Mode: kept in the app's settings ("game/player/..."), set in
+// Properties while the Game Mode tool is in hand, read by the game window when it starts.
+struct PlayerSettings {
+    WalkerParams walker;      // height, eye height, width, speeds, jump, step, slope
+    double fovDegrees = 60;   // field of view, vertical
+    double mouseSensitivity = 1; // x the default turn per pixel
+    // Jump height (m) <-> the walker's take-off speed.
+    double jumpHeight() const { return walker.jumpSpeed * walker.jumpSpeed / (2 * walker.gravity); }
+    void setJumpHeight(double h) { walker.jumpSpeed = std::sqrt(2 * walker.gravity * std::max(0.0, h)); }
+    static PlayerSettings load();
+    void save() const;
+    static void reset();
+};
 
 class PlaceCharacterTool : public Tool {
 public:
@@ -48,6 +64,7 @@ public:
     bool load(const QString& path, const Vec3& feet, double yaw, QString* error = nullptr);
     Walker& walker() { return walker_; }
     const CollisionWorld& world() const { return world_; }
+    const WalkerParams& walkerParams() const { return walker_.params(); }
     bool renderOk() const { return glOk_; }
     const Camera& camera() const { return camera_; } // as of the last frame
     const Renderer& renderer() const { return renderer_; }
@@ -78,6 +95,7 @@ private:
     Document doc_;
     CollisionWorld world_;
     std::unique_ptr<EntityWorld> entities_;
+    PlayerSettings player_; // (before walker_: it is made with these)
     Walker walker_;
     Vec3 spawn_;
     double spawnYaw_ = 0;

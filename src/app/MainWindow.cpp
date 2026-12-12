@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "MainWindow.h"
+#include "core/TextureMapping.h"
 #include "io/Api.h"
 #include "io/Session.h"
 #include "HistoryPanel.h"
@@ -22,6 +23,7 @@
 #include "Icons.h"
 #include "ModifyTools.h"
 #include "Panels.h"
+#include "StyleToggles.h"
 #include "TerrainTools.h"
 #include "Viewport.h"
 #include "core/Components.h"
@@ -390,6 +392,7 @@ void MainWindow::buildActions() {
     act("unsoften", "", QStringLiteral("U&nsoften Edges"), QKeySequence(), [this] { softenSelection(false); });
     act("texfit", "", QStringLiteral("Texture: &Fit to Face"), QKeySequence(), [this] { textureFitSelection(true); });
     act("texreset", "", QStringLiteral("Texture: &Reset Position"), QKeySequence(), [this] { textureFitSelection(false); });
+    act("texshare", "", QStringLiteral("Texture: &Shared UV Map (One Surface)"), QKeySequence(), [this] { shareTextureSelection(); });
     act("makecomponent", "", QStringLiteral("Make &Component…"), QKeySequence(), [this] { makeComponent(); })
         ->setStatusTip(QStringLiteral("Turn the selected geometry into a component; copies of it share their geometry."));
     act("recordstate", "", QStringLiteral("&Record Animation State"), QKeySequence(Qt::Key_F5), [this] { promptRecordState(); })
@@ -436,7 +439,7 @@ void MainWindow::buildActions() {
     act("view_right", "view_right", QStringLiteral("&Right"), QKeySequence(), [this] { viewport_->setStandardView(Vec3(-1, 0, 0)); });
     act("view_back", "view_back", QStringLiteral("&Back"), QKeySequence(), [this] { viewport_->setStandardView(Vec3(0, -1, 0)); });
     act("view_left", "view_left", QStringLiteral("&Left"), QKeySequence(), [this] { viewport_->setStandardView(Vec3(1, 0, 0)); });
-    act("view_bottom", "", QStringLiteral("B&ottom"), QKeySequence(), [this] { viewport_->setStandardView(Vec3(0, 0, 1)); });
+    act("view_bottom", "view_bottom", QStringLiteral("B&ottom"), QKeySequence(), [this] { viewport_->setStandardView(Vec3(0, 0, 1)); });
 
     auto* projGroup = new QActionGroup(this);
     perspectiveAct_ = act("perspective", "perspective", QStringLiteral("&Perspective"), QKeySequence(), [this] {
@@ -475,15 +478,31 @@ void MainWindow::buildActions() {
         });
         return a;
     };
-    xrayAct_ = styleToggle("xray", "style_xray", QStringLiteral("&X-ray"), &RenderStyle::xray);
-    backEdgesAct_ = styleToggle("backedges", "style_backedges", QStringLiteral("&Back Edges"), &RenderStyle::backEdges);
+    // The Styles toolbar: X-ray, Back Edges, Wireframe, Colors, Shadows, Textures, Shaders, each on its own.
+    for (int t = 0; t < StyleToggles::Count; ++t) {
+        const StyleToggles::Info& in = StyleToggles::all()[t];
+        QAction* a = act(QString::fromLatin1(in.key), QString::fromLatin1(in.icon), QString::fromUtf8(in.text), QKeySequence(), [] {});
+        a->setCheckable(true);
+        a->setToolTip(QString::fromUtf8(in.tip));
+        a->setStatusTip(QString::fromUtf8(in.tip));
+        connect(a, &QAction::toggled, this, [this, t](bool on) {
+            StyleToggles::set(doc_.style, t, on);
+            syncStyleActions(); // (one toggle can bring others along)
+            styles_->refresh();
+            sun_->refresh();
+            for (Viewport* v : views_) v->update();
+        });
+        styleToggleActs_[t] = a;
+    }
+    xrayAct_ = styleToggleActs_[StyleToggles::XRay];
+    backEdgesAct_ = styleToggleActs_[StyleToggles::BackEdges];
     edgesAct_ = styleToggle("edges", "", QStringLiteral("&Edges"), &RenderStyle::edges);
     profilesAct_ = styleToggle("profiles", "", QStringLiteral("&Profiles"), &RenderStyle::profiles);
     axesAct_ = styleToggle("axes", "", QStringLiteral("&Axes"), &RenderStyle::showAxes);
     guidesAct_ = styleToggle("guides", "", QStringLiteral("&Guides"), &RenderStyle::showGuides);
     objectsAct_ = styleToggle("objects", "", QStringLiteral("&Lights and Cameras"), &RenderStyle::showObjects);
     hiddenAct_ = styleToggle("hiddengeom", "", QStringLiteral("&Hidden Geometry"), &RenderStyle::showHidden);
-    shadowsAct_ = styleToggle("shadows", "", QStringLiteral("&Shadows"), &RenderStyle::shadows);
+    shadowsAct_ = styleToggleActs_[StyleToggles::Shadows];
     cinematicAct_ = styleToggle("cinematic", "", QStringLiteral("&Cinematic Lighting"), &RenderStyle::cinematic);
     cinematicAct_->setStatusTip(QStringLiteral("Ray traced soft shadows from the sun and every light, and light rays in the air (Window > Sun sets their strength). Needs a good graphics card."));
     aoAct_ = styleToggle("ambientocclusion", "", QStringLiteral("Ambient &Occlusion"), &RenderStyle::ambientOcclusion);
@@ -505,24 +524,23 @@ void MainWindow::buildActions() {
         a->setStatusTip(d.tip);
     }
 
-    auto* faceGroup = new QActionGroup(this);
+    // The face styles that replace the faces' materials: on, or back to the faces.
     struct FS { RenderStyle::FaceStyle s; const char* icon; const char* text; };
-    const FS fss[] = {{RenderStyle::Wireframe, "style_wireframe", "&Wireframe"},
-                      {RenderStyle::HiddenLine, "style_hiddenline", "&Hidden Line"},
-                      {RenderStyle::Shaded, "style_shaded", "&Shaded"},
-                      {RenderStyle::ShadedTextures, "style_textured", "Shaded with &Textures"},
-                      {RenderStyle::Monochrome, "style_mono", "&Monochrome"},
+    const FS fss[] = {{RenderStyle::HiddenLine, "style_hiddenline", "&Hidden Line"},
                       {RenderStyle::BoneWeights, "style_weights", "&Bone Weight Paint"}};
     for (const FS& f : fss) {
         auto* a = new QAction(Icons::get(f.icon), QString::fromUtf8(f.text), this);
         a->setCheckable(true);
         a->setToolTip(QString::fromUtf8(f.text).remove('&'));
-        faceGroup->addAction(a);
         RenderStyle::FaceStyle s = f.s;
-        connect(a, &QAction::triggered, this, [this, s] {
-            doc_.style.faceStyle = s;
+        connect(a, &QAction::triggered, this, [this, s](bool on) {
+            RenderStyle& st = doc_.style;
+            st.normalizeFaceStyle();
+            if (on) st.faceStyle = s;
+            else if (st.faceStyle == s) st.faceStyle = RenderStyle::Shaded;
+            syncStyleActions();
             styles_->refresh();
-            viewport_->update();
+            for (Viewport* v : views_) v->update();
         });
         faceStyleActs_[(int)f.s] = a;
     }
@@ -630,6 +648,7 @@ void MainWindow::buildMenus() {
     edit->addAction(acts_["unsoften"]);
     edit->addAction(acts_["texfit"]);
     edit->addAction(acts_["texreset"]);
+    edit->addAction(acts_["texshare"]);
     edit->addSeparator();
     edit->addAction(acts_["repairgeometry"]);
 
@@ -654,8 +673,12 @@ void MainWindow::buildMenus() {
     edgeStyle->addAction(solidsAct_);
     QMenu* faceStyle = view->addMenu(QStringLiteral("&Face Style"));
     faceStyle->addAction(xrayAct_);
+    faceStyle->addAction(styleToggleActs_[StyleToggles::Wireframe]);
+    faceStyle->addAction(faceStyleActs_[(int)RenderStyle::HiddenLine]);
     faceStyle->addSeparator();
-    for (auto& [k, a] : faceStyleActs_) faceStyle->addAction(a);
+    for (int t : {StyleToggles::Colors, StyleToggles::Textures, StyleToggles::Shaders}) faceStyle->addAction(styleToggleActs_[t]);
+    faceStyle->addSeparator();
+    faceStyle->addAction(faceStyleActs_[(int)RenderStyle::BoneWeights]);
     QMenu* render = view->addMenu(QStringLiteral("&Render"));
     render->addAction(sunAct_);
     render->addAction(shadowsAct_);
@@ -693,6 +716,8 @@ void MainWindow::buildMenus() {
                 placed->addAction(QString::fromStdString(objs[i].name), this, [this, i] { viewport_->lookThrough(i); });
         if (placed->isEmpty()) placed->addAction(QStringLiteral("No cameras in the model"))->setEnabled(false);
     });
+
+    buildRenderMenu();
 
     QMenu* draw = menuBar()->addMenu(QStringLiteral("&Draw"));
     QMenu* lines = draw->addMenu(QStringLiteral("&Lines"));
@@ -896,7 +921,7 @@ void MainWindow::buildMenus() {
         {"&Hierarchy", &MainWindow::hierarchyDock_, "panel_hierarchy"}, {"&Properties", &MainWindow::propertiesDock_, "panel_properties"},
         {"&Materials", &MainWindow::materialsDock_, "panel_materials"},  {"&Instructor", &MainWindow::instructorDock_, "panel_instructor"},
         {"&Environment", &MainWindow::environmentDock_, "panel_environment"}, {"&Animator", &MainWindow::animatorDock_, "panel_animator"},
-        {"&Bones", &MainWindow::bonesDock_, "panel_bones"}, {"Histor&y", &MainWindow::historyDock_, "panel_history"}};
+        {"Histor&y", &MainWindow::historyDock_, "panel_history"}};
     for (const PanelEntry& e : panels) {
         QAction* a = win->addAction(QString::fromUtf8(e.text));
         a->setObjectName(QString::fromLatin1(e.key));
@@ -949,9 +974,7 @@ void MainWindow::buildToolbars() {
     auto* styles = addToolBar(QStringLiteral("Styles"));
     styles->setObjectName("StylesToolbar");
     styles->setIconSize(QSize(24, 24));
-    styles->addAction(xrayAct_);
-    styles->addAction(backEdgesAct_);
-    for (auto& [k, a] : faceStyleActs_) styles->addAction(a);
+    for (QAction* a : styleToggleActs_) styles->addAction(a);
 
     auto* camera = addToolBar(QStringLiteral("Camera"));
     camera->setObjectName("CameraToolbar");
@@ -1116,7 +1139,10 @@ void MainWindow::buildTray() {
                                  toolActions_[ToolId::TextureBrush], toolActions_[ToolId::SurfacePainter], toolActions_[ToolId::WaterBrush]},
                                 this);
     placement_ = new PlacementSettings(this);
-    properties_ = new PropertiesPanel(&doc_, viewport_, entityInfo_, scene_, terrain_, placement_, this);
+    // The skeleton's settings live in Properties (with the bone tools, or for selected bones).
+    bones_ = new BonesPanel(&doc_, viewport_, this);
+    bones_->setObjectName(QStringLiteral("BonesPanel"));
+    properties_ = new PropertiesPanel(&doc_, viewport_, entityInfo_, scene_, terrain_, placement_, bones_, this);
     connect(properties_, &PropertiesPanel::entityPropertiesRequested, this, [this] { showEntityProperties(); });
 
     propertiesDock_ = makeDock(QStringLiteral("Properties"), "PropertiesPanel", properties_, true);
@@ -1139,18 +1165,14 @@ void MainWindow::buildTray() {
     environmentDock_ = makeDock(QStringLiteral("Environment"), "EnvironmentPanel", env, true);
     animator_ = new AnimatorPanel(&doc_, viewport_, this);
     animatorDock_ = makeDock(QStringLiteral("Animator"), "AnimatorPanel", animator_, false);
-    bones_ = new BonesPanel(&doc_, viewport_, this);
-    bonesDock_ = makeDock(QStringLiteral("Bones"), "BonesPanel", bones_, true);
-    for (QDockWidget* d : {propertiesDock_, materialsDock_, instructorDock_, environmentDock_, bonesDock_}) {
+    for (QDockWidget* d : {propertiesDock_, materialsDock_, instructorDock_, environmentDock_}) {
         d->setMinimumWidth(300);
         addDockWidget(Qt::RightDockWidgetArea, d);
     }
     addDockWidget(Qt::BottomDockWidgetArea, animatorDock_);
     tabifyDockWidget(propertiesDock_, environmentDock_);
-    tabifyDockWidget(propertiesDock_, bonesDock_);
     propertiesDock_->raise();
     environmentDock_->hide();
-    bonesDock_->hide();
     animatorDock_->hide();
 
     hierarchyDock_ = new QDockWidget(QStringLiteral("Hierarchy"), this);
@@ -1287,8 +1309,14 @@ void MainWindow::syncStyleActions() {
     cullAct_->setChecked(s.backfaceCulling);
     solidsAct_->setChecked(s.highlightSolids);
     for (QAction* a : {xrayAct_, backEdgesAct_, edgesAct_, profilesAct_, axesAct_, guidesAct_, hiddenAct_, shadowsAct_, cinematicAct_, aoAct_, antialiasAct_, sunAct_, cullAct_, objectsAct_, solidsAct_}) a->blockSignals(false);
-    auto it = faceStyleActs_.find((int)s.faceStyle);
-    if (it != faceStyleActs_.end()) it->second->setChecked(true);
+    for (int t = 0; t < StyleToggles::Count; ++t) {
+        QSignalBlocker block(styleToggleActs_[t]);
+        styleToggleActs_[t]->setChecked(StyleToggles::isOn(s, t));
+    }
+    for (auto& [k, a] : faceStyleActs_) {
+        QSignalBlocker block(a);
+        a->setChecked((int)s.faceStyle == k);
+    }
     perspectiveAct_->setChecked(viewport_->camera().perspective);
     parallelAct_->setChecked(!viewport_->camera().perspective);
 }
@@ -2354,6 +2382,20 @@ void MainWindow::textureFitSelection(bool fit) {
     }
     m.touch();
     doc_.commitOp();
+}
+
+void MainWindow::shareTextureSelection() {
+    if (doc_.selection.faces.empty()) {
+        statusBar()->showMessage(QStringLiteral("Shared UV Map: select the faces that are to show the texture as one surface"));
+        return;
+    }
+    doc_.beginOp("Shared UV Map");
+    const SharedUvResult r = shareTextureMap(doc_.mesh(), doc_.selection.faces, doc_.materials());
+    doc_.commitOp();
+    QString msg = QStringLiteral("Shared UV Map: %1 faces as %2").arg(r.faces).arg(r.surfaces == 1 ? QStringLiteral("one surface") : QStringLiteral("%1 surfaces").arg(r.surfaces));
+    if (r.tilesAround > 0) msg += QStringLiteral(", closing around in %1 whole tiles").arg(r.tilesAround);
+    if (r.tilesAround2 > 0) msg += QStringLiteral(" (and %1 the other way)").arg(r.tilesAround2);
+    statusBar()->showMessage(msg);
 }
 
 void MainWindow::deleteGuides() {
@@ -3486,6 +3528,7 @@ void MainWindow::contextMenu(const QPoint& globalPos, const PickResult& pick) {
             tex->addAction(toolActions_[ToolId::TexturePosition]);
             tex->addAction(acts_["texfit"]);
             tex->addAction(acts_["texreset"]);
+            tex->addAction(acts_["texshare"]);
         }
         menu.addAction(acts_["soften"]);
         menu.addAction(acts_["unsoften"]);

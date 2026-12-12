@@ -1,4 +1,4 @@
-# Open Block Model (.obm) plugin: GNUBlocks' model format.
+# Open Block Model (.obm) plugin: Dev1lroot Software's open JSON model format, used by Strata (formerly GNUBlocks).
 find_package(nlohmann_json 3 QUIET)
 if(NOT nlohmann_json_FOUND)
   include(FetchContent)

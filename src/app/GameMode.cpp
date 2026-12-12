@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "GameMode.h"
 
+#include <QSettings>
+
 #include "Viewport.h"
 #include "core/Components.h"
 #include "io/NativeFormat.h"
@@ -26,6 +28,48 @@ namespace forma {
 
 QString PlaceCharacterTool::status() const {
     return QStringLiteral("Click where the character should stand (it is 1.80 m tall). A game window opens: WASD + mouse to walk.");
+}
+
+PlayerSettings PlayerSettings::load() {
+    PlayerSettings p;
+    QSettings s;
+    s.beginGroup(QStringLiteral("game/player"));
+    WalkerParams& w = p.walker;
+    auto get = [&](const char* key, double& v, double lo, double hi) { v = std::clamp(s.value(QLatin1String(key), v).toDouble(), lo, hi); };
+    get("height", w.height, 0.3, 4.0);
+    get("eyeHeight", w.eyeHeight, 0.2, 4.0);
+    get("radius", w.radius, 0.05, 1.0);
+    get("walkSpeed", w.walkSpeed, 0.1, 50);
+    get("runSpeed", w.runSpeed, 0.1, 100);
+    get("jumpSpeed", w.jumpSpeed, 0, 30);
+    get("stepHeight", w.stepHeight, 0, 2);
+    get("maxSlope", w.maxSlopeDegrees, 0, 89);
+    get("fov", p.fovDegrees, 20, 120);
+    get("mouseSensitivity", p.mouseSensitivity, 0.1, 5);
+    // The eyes inside the body, the body at least as tall as it is wide.
+    w.height = std::max(w.height, 2 * w.radius + 0.05);
+    w.eyeHeight = std::min(w.eyeHeight, w.height - 0.02);
+    return p;
+}
+
+void PlayerSettings::save() const {
+    QSettings s;
+    s.beginGroup(QStringLiteral("game/player"));
+    s.setValue("height", walker.height);
+    s.setValue("eyeHeight", walker.eyeHeight);
+    s.setValue("radius", walker.radius);
+    s.setValue("walkSpeed", walker.walkSpeed);
+    s.setValue("runSpeed", walker.runSpeed);
+    s.setValue("jumpSpeed", walker.jumpSpeed);
+    s.setValue("stepHeight", walker.stepHeight);
+    s.setValue("maxSlope", walker.maxSlopeDegrees);
+    s.setValue("fov", fovDegrees);
+    s.setValue("mouseSensitivity", mouseSensitivity);
+}
+
+void PlayerSettings::reset() {
+    QSettings s;
+    s.remove(QStringLiteral("game/player"));
 }
 
 bool PlaceCharacterTool::spotUnder(const MouseEvent& e, Vec3& feet) {
@@ -64,8 +108,8 @@ void PlaceCharacterTool::mousePress(const MouseEvent& e) {
 
 void PlaceCharacterTool::buildPreview(Preview& pv) {
     if (!hasSpot_) return;
-    // The character's collision capsule.
-    const WalkerParams p;
+    // The character's collision capsule (as Properties sets it).
+    const WalkerParams p = PlayerSettings::load().walker;
     const Color c = Color::rgb8(20, 150, 60);
     constexpr int kSides = 20;
     auto ring = [&](double z, double radius) {
@@ -91,7 +135,8 @@ void PlaceCharacterTool::buildPreview(Preview& pv) {
 // The game window
 // ---------------------------------------------------------------------------
 
-GameWindow::GameWindow(QWidget* parent) : QOpenGLWidget(parent), walker_(world_) {
+GameWindow::GameWindow(QWidget* parent)
+    : QOpenGLWidget(parent), player_(PlayerSettings::load()), walker_(world_, player_.walker) {
     setWindowTitle(QStringLiteral("Forma - Game Mode"));
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
@@ -100,7 +145,7 @@ GameWindow::GameWindow(QWidget* parent) : QOpenGLWidget(parent), walker_(world_)
     fmt.setSamples(4);
     setFormat(fmt);
     canWarp_ = !QGuiApplication::platformName().startsWith(QLatin1String("wayland"));
-    camera_.fovY = 60;
+    camera_.fovY = player_.fovDegrees;
     camera_.perspective = true;
     // Keeps animating: each finished frame asks for the next.
     connect(this, &QOpenGLWidget::frameSwapped, this, qOverload<>(&QWidget::update));
@@ -123,7 +168,10 @@ bool GameWindow::load(const QString& path, const Vec3& feet, double yaw, QString
     s.showAxes = s.showGuides = s.showHidden = s.showObjects = false;
     s.xray = s.backEdges = false;
     s.edges = false;
-    if (s.faceStyle == RenderStyle::Wireframe || s.faceStyle == RenderStyle::HiddenLine) s.faceStyle = RenderStyle::ShadedTextures;
+    if (s.faceStyle == RenderStyle::Wireframe || s.faceStyle == RenderStyle::HiddenLine) {
+        s.faceStyle = RenderStyle::Shaded;
+        s.colors = s.textures = s.shaders = true;
+    }
     // Real sun shadows: always on here, sharp near the player with soft,
     // contact-hardening edges (Renderer::setSoftShadows).
     s.shadows = true;
@@ -357,7 +405,7 @@ void GameWindow::mouseMoveEvent(QMouseEvent* e) {
     const QPoint delta = now - (canWarp_ ? centre() : lastPos_);
     lastPos_ = now;
     if (delta.isNull()) return;
-    constexpr double kSensitivity = 0.0025; // radians per pixel
+    const double kSensitivity = 0.0025 * player_.mouseSensitivity; // radians per pixel
     walker_.look(-delta.x() * kSensitivity, -delta.y() * kSensitivity);
     if (canWarp_) QCursor::setPos(mapToGlobal(centre()));
 }

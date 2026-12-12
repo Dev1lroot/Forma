@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "ModifyTools.h"
+#include "core/TextureMapping.h"
 #include "BoneTool.h"
 
 #include "Viewport.h"
@@ -666,7 +667,57 @@ void PaintTool::mousePress(const MouseEvent& e) {
     Mesh& m = mesh();
     double t;
     Id f = engine().pickFace(e.x, e.y, &t);
-    if (f == kNone) return;
+    const Id mat = doc().currentMaterial;
+    auto material = [&](Id id) -> const Material* { return id >= 0 && id < (Id)doc().materials().size() ? &doc().materials()[id] : nullptr; };
+    // A side painted: a shared map follows the new tile size, any other mapping is dropped (the new material lies as it tiles).
+    auto paintSide = [&](FaceSide& s) {
+        if (s.material != mat) retileSide(s, material(s.material), material(mat));
+        s.material = mat;
+    };
+    if (f == kNone) {
+        // A component (closed): what the face clicked is painted with is replaced all over it (inside the
+        // components in it too, and in its other copies, which share its faces); faces painted with something
+        // else keep that until they are clicked themselves. A selected component: every selected one.
+        InferenceEngine::InstanceFaceHit hit;
+        const Id inst = engine().pickInstance(e.x, e.y, nullptr, nullptr, &hit);
+        if (inst == kNone || hit.face == kNone) return;
+        const Face& F = doc().state.defs[hit.def].mesh.faces[hit.face];
+        const Id old = hit.front ? F.front.material : F.back.material;
+        if (e.alt()) {
+            doc().currentMaterial = old;
+            vp_->materialSampled();
+            return;
+        }
+        std::set<Id> roots = {inst};
+        if (doc().selection.instances.count(inst)) roots = doc().selection.instances;
+        std::set<Id> defs;
+        std::vector<Id> stack;
+        for (Id r : roots)
+            if (r >= 0 && r < (Id)doc().state.instances.size() && doc().state.instances[r].alive) stack.push_back(doc().state.instances[r].def);
+        while (!stack.empty()) {
+            const Id d = stack.back();
+            stack.pop_back();
+            if (!defs.insert(d).second) continue;
+            for (Id c : childrenOf(doc().state, d)) stack.push_back(doc().state.instances[c].def);
+        }
+        doc().beginOp("Paint");
+        for (Id d : defs) {
+            Mesh& dm = doc().state.defs[d].mesh;
+            bool changed = false;
+            for (Face& G : dm.faces) {
+                if (!G.alive) continue;
+                for (FaceSide* sd : {&G.front, &G.back})
+                    if (sd->material == old) {
+                        paintSide(*sd);
+                        changed = true;
+                    }
+            }
+            if (changed) dm.touch();
+        }
+        doc().commitOp();
+        update();
+        return;
+    }
     Ray r = cam().ray(e.x, e.y);
     bool front = m.faces[f].normal.dot(r.dir) < 0;
     if (e.alt()) {
@@ -674,15 +725,13 @@ void PaintTool::mousePress(const MouseEvent& e) {
         vp_->materialSampled();
         return;
     }
-    const Id mat = doc().currentMaterial;
     const Id old = front ? m.faces[f].front.material : m.faces[f].back.material;
     std::vector<std::pair<Id, bool>> targets;
     if (doc().selection.faces.count(f)) {
-        for (Id g : doc().selection.faces) {
-            bool fr = m.faces[g].normal.dot(cam().eye - m.faceInteriorPoint(g)) > 0 || !cam().perspective;
-            if (!cam().perspective) fr = m.faces[g].normal.dot(cam().forward()) < 0;
-            targets.push_back({g, fr});
-        }
+        // Every selected face, on the side that was clicked (front faces' fronts, back faces' backs), whether
+        // it is seen from here or not.
+        for (Id g : doc().selection.faces)
+            if (g >= 0 && g < (Id)m.faces.size() && m.faces[g].alive) targets.push_back({g, front});
     } else if (e.shift()) {
         for (Id g = 0; g < (Id)m.faces.size(); ++g) {
             if (!m.faces[g].alive) continue;
@@ -710,11 +759,14 @@ void PaintTool::mousePress(const MouseEvent& e) {
         targets.push_back({f, front});
     }
     doc().beginOp("Paint");
+    std::set<Id> shared;
     for (auto [g, fr] : targets) {
         FaceSide& s = fr ? m.faces[g].front : m.faces[g].back;
-        if (s.material != mat) s.tex.valid = false;
-        s.material = mat;
+        if (s.tex.valid && s.tex.shared && s.material != mat) shared.insert(g);
+        paintSide(s);
     }
+    // Faces sharing a map, painted together: shared again, so it still closes around in whole tiles.
+    if (shared.size() > 1) shareTextureMap(m, shared, doc().materials());
     m.touch();
     doc().commitOp();
     update();

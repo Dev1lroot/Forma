@@ -4,6 +4,10 @@
 #include "io/Api.h"
 #include "io/Session.h"
 
+#include <QFileInfo>
+#include <QFile>
+#include <QRegularExpression>
+#include <cmath>
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QGuiApplication>
@@ -286,6 +290,72 @@ int main(int argc, char** argv) {
 
         host.leave();
         CHECK(waitFor([&] { return guest.mode() == Session::Off; }));
+    }
+
+    {   // render.vector and render.blueprint: pictures and drawings with no window
+        Document d;
+        Api api(d);
+        const int f = call(api, "mesh.polygon", square(2)).toObject()["faces"].toArray()[0].toInt();
+        call(api, "mesh.pushPull", {{"face", f}, {"distance", 1}});
+        QJsonObject r = call(api, "render.vector", {{"view", "front"}}).toObject();
+        CHECK(r["visible"].toInt() == 4 && r["hidden"].toInt() == 0);
+        CHECK(r["svg"].toString().startsWith("<?xml") && r["svg"].toString().contains("class=\"VISIBLE\""));
+        CHECK(r["segments"].toArray().size() == 4);
+        r = call(api, "render.vector", {{"dir", pt(1, 1, -1)}, {"format", "dxf"}}).toObject();
+        CHECK(r["visible"].toInt() == 9 && r["hidden"].toInt() == 3);
+        const QString dxf = r["dxf"].toString();
+        CHECK(dxf.contains("AC1009") && dxf.contains("\nHIDDEN\n") && dxf.contains("\nDASHED\n") && dxf.trimmed().endsWith("EOF"));
+        r = call(api, "render.vector", {{"view", "iso"}, {"hidden", false}, {"segmentsOnly", true}}).toObject();
+        CHECK(r["hidden"].toInt() == 0 && !r.contains("svg"));
+        // Written by extension.
+        for (const char* ext : {"svg", "dxf", "pdf", "png"}) {
+            const QString path = dir.filePath(QStringLiteral("view.%1").arg(QLatin1String(ext)));
+            call(api, "render.vector", {{"view", "top"}, {"faces", true}, {"path", path}});
+            CHECK(QFileInfo(path).size() > 200);
+        }
+        QString err;
+        CHECK(call(api, "render.vector", {{"view", "sideways"}}, &err).isNull() && !err.isEmpty());
+        CHECK(call(api, "render.vector", {{"path", dir.filePath("view.doc")}}, &err).isNull() && err.contains(".svg"));
+        // The blueprint: a sheet, a scale, the sizes; chosen sheet and scale kept.
+        r = call(api, "render.blueprint", {{"title", "Block"}}).toObject();
+        // (2 m: on A4 at 1:50 it reads too small, at 1:20 the plan meets the title block: A3 at 1:20)
+        CHECK(r["fits"].toBool() && r["sheet"].toString() == "A3" && r["scale"].toString() == "1:20");
+        CHECK(std::fabs(r["size"].toArray()[0].toDouble() - 2) < 1e-9 && std::fabs(r["size"].toArray()[2].toDouble() - 1) < 1e-9);
+        CHECK(r["svg"].toString().contains(">Block<") && r["svg"].toString().contains(">2000<"));
+        r = call(api, "render.blueprint", {{"sheet", "a3"}, {"scale", "1:20"}, {"format", "dxf"}}).toObject();
+        CHECK(r["sheet"].toString() == "A3" && r["scale"].toString() == "1:20" && r["fits"].toBool());
+        CHECK(r["dxf"].toString().contains("SOLID")); // the arrowheads
+        const QString pdf = dir.filePath("block.pdf");
+        call(api, "render.blueprint", {{"path", pdf}});
+        QFile pf(pdf);
+        CHECK(pf.open(QIODevice::ReadOnly) && pf.read(5) == "%PDF-");
+        CHECK(r["sheets"].toInt() == 1);
+        // Bigger than one sheet holds: a page per view in the PDF, a file per sheet in SVG, side by side in DXF.
+        const QString big = dir.filePath("big.pdf");
+        r = call(api, "render.blueprint", {{"sheet", "A3"}, {"scale", "1:10"}, {"path", big}}).toObject();
+        CHECK(r["fits"].toBool() && r["perView"].toBool() && r["sheets"].toInt() == 4 && r["paths"].toArray().size() == 1);
+        CHECK(r["names"].toArray().size() == 4 && r["names"].toArray()[0].toString() == "Front view");
+        QFile bf(big);
+        CHECK(bf.open(QIODevice::ReadOnly));
+        const QByteArray pdfBytes = bf.readAll();
+        CHECK(pdfBytes.count("/Type /Page\n") + pdfBytes.count("/Type /Page>") + pdfBytes.count("/Type /Page ") >= 4 ||
+              QRegularExpression("/Count 4\\b").match(QString::fromLatin1(pdfBytes)).hasMatch());
+        r = call(api, "render.blueprint", {{"sheet", "A3"}, {"scale", "1:10"}, {"path", dir.filePath("big.svg")}}).toObject();
+        CHECK(r["paths"].toArray().size() == 4 && QFile::exists(dir.filePath("big-4.svg")) && !QFile::exists(dir.filePath("big.svg")));
+        r = call(api, "render.blueprint", {{"sheet", "A3"}, {"scale", "1:10"}}).toObject();
+        CHECK(r["svgSheets"].toArray().size() == 4 && r["svg"].toString() == r["svgSheets"].toArray()[0].toString());
+        r = call(api, "render.blueprint", {{"layout", "perView"}}).toObject();
+        CHECK(r["perView"].toBool() && r["sheets"].toInt() == 4);
+        CHECK(call(api, "render.blueprint", {{"sheet", "A3"}, {"scale", "1:10"}, {"layout", "single"}}).toObject()["fits"].toBool() == false);
+        CHECK(call(api, "render.blueprint", {{"layout", "many"}}, &err).isNull() && err.contains("perView"));
+        CHECK(call(api, "render.blueprint", {{"sheet", "B5"}}, &err).isNull() && err.contains("A4"));
+        CHECK(call(api, "render.blueprint", {{"scale", "fifty"}}, &err).isNull() && err.contains("scale"));
+        // Only the selection: one face of the box seen from above.
+        for (Id fi = 0; fi < (Id)d.mesh().faces.size(); ++fi)
+            if (d.mesh().faces[fi].alive && d.mesh().faces[fi].normal.x > 0.99) d.selection.faces.insert(fi);
+        r = call(api, "render.vector", {{"view", "right"}, {"selection", true}, {"segmentsOnly", true}}).toObject();
+        CHECK(r["visible"].toInt() == 4);
+        CHECK(std::fabs(r["bounds"].toArray()[2].toDouble() - r["bounds"].toArray()[0].toDouble() - 2) < 1e-9);
     }
 
     std::printf("%d passed, %d failed\n", g_passed, g_failed);

@@ -53,10 +53,62 @@ Method groups:
 | `component.*`, `instance.*` | list, make, transform, clone, erase, set, open, close |
 | `material.*` | list, add, paint |
 | `selection.*` | get, set |
-| `view.*` | screenshot, camera, zoomExtents, standard, style (only in the app) |
+| `view.*` | screenshot, camera, zoomExtents, standard, orbit, style (only in the app) |
+| `render.*` | vector, blueprint (also headless); frame (only in the app) |
 | `session.*` | info, host, join, leave, chat |
 
 `forma-api help` lists every method with its parameters.
+
+### Pictures, vector drawings and blueprints
+
+The Render menu's pictures, as calls. Turn the camera, then take the picture:
+
+```sh
+forma-api call doc.open '{"path": "/home/me/SmallHouse.scena"}'
+forma-api call view.standard '{"view": "front"}'                       # front looks along +Y (as Camera > Standard Views)
+forma-api call view.orbit '{"degrees": 90, "axis": "z", "around": "model"}'   # now the right side
+forma-api call render.frame '{"path": "/tmp/right.png", "width": 1280}'
+forma-api call render.frame '{"camera": "Street", "path": "/tmp/street.png"}' # through a camera placed in the model
+```
+
+- `view.orbit {degrees, axis?, around?}` turns the camera about an axis (`x`, `y`, `z` or `[x,y,z]`, default `z`)
+  through the view's target, the `selection`'s centre, the `model`'s centre or a point `[x,y,z]`.
+- `render.frame {camera?, path?, width?, height?}` is the 3D view as an image, or what a camera of the model
+  (its id or name) sees; the view stays as it was.
+- `render.vector {view? | dir?, up?, hidden?, faces?, selection?, scale?, path?, format?}`: the edges in parallel
+  projection, exactly: each edge split where something in front starts and stops hiding it. Hidden pieces come
+  dashed (`hidden: false` leaves them out); `faces: true` fills the faces seen, lit by their normals and in their
+  materials' colours. `view` is `front`, `back`, `left`, `right`, `top`, `bottom` or `iso`; `dir` is any direction
+  looked along. `scale` (`"1:50"`) sets the drawing's size, else it is fitted to 200 mm. Saved by the path's
+  extension (`.svg`, `.dxf`, `.pdf`, `.png`), else answered as SVG text (`format: "dxf"` or `"png"` for those).
+  It also answers `segments`: `[x1, y1, x2, y2, hidden]` in metres on the picture.
+- `render.blueprint {selection?, title?, number?, owner?, author?, approver?, date?, revision?, sheet?, scale?,
+  layout?, hidden?, iso?, dimensions?, path?, format?}`: a technical drawing of the selection (or of the model when nothing
+  is selected, or `selection: false`). It follows the European ISO conventions: first angle projection (the top
+  view below the front view, the left view on its right, an isometric view where there is room), visible edges
+  0.5 mm and hidden ones dashed 0.25 mm (ISO 128), dimension chains and overall sizes in millimetres (ISO 129-1),
+  an A4–A0 sheet with its frame, centring marks and grid zones (ISO 5457), a standard scale (ISO 5455) and an
+  ISO 7200 title block. Without `sheet` and `scale` it takes the smallest sheet the drawing reads well on, at the
+  largest scale that fits. `layout`: `auto` (default) puts all views on one sheet when they fit there, else gives
+  each view a sheet of its own (front, top, left, isometric; each dimensioned, numbered "Sheet 1/4" ...): so a
+  large scale such as `{sheet: "A3", scale: "1:10"}` makes several pages. `single` or `perView` force one or the
+  other. It answers `{sheet, scale, fits, size, sheets, perView, names}` and the drawing as `path` or `format`
+  say: a `.pdf` has a page per sheet, a `.dxf` the sheets side by side, `.svg` and `.png` a file per sheet
+  (`name-1.svg`, `name-2.svg`..., listed in `paths`); answered inline, the first sheet is `svg`/`png` and all of
+  them `svgSheets`/`pngSheets`.
+  The DXF is AutoCAD R12 (any CAD opens it) with layers `VISIBLE`, `HIDDEN` (DASHED), `DIMENSIONS`, `CENTER`,
+  `FRAME`, `TITLEBLOCK` and `TEXT`, in millimetres.
+
+`render.vector` and `render.blueprint` need no window: they work in scripts (`script.eval`) as well.
+`tools/make-view-icons.py` uses these calls to draw the Camera > Standard Views icons from a model.
+
+### Texture mapping
+
+- `texture.share {faces?}`: a shared UV map over the faces (else the selected ones), as right-click → Texture →
+  Shared UV Map: they show the texture as one surface, unfolded across their shared edges. Closed around (the
+  inside of a hole, a ring), the texture runs around and fits a whole number of tiles, so there is no seam.
+  Answers `{faces, surfaces, tilesAround, tilesAround2}`.
+- `texture.uv {face, point, side?}`: the texture coordinates (in tiles) of a point on a face side.
 
 ## History
 
@@ -93,5 +145,6 @@ forma-api --host 192.168.1.20 --password ...
   - `doc.open`, `doc.save`, `doc.export`, `doc.import`
   - texture paths
   - `session.host`, `session.join`, `session.leave`
-  - `view.screenshot` writing to a path (remote peers get the image as base64 instead)
+  - `view.screenshot` and `render.frame` writing to a path (remote peers get the image as base64 instead)
+  - `render.vector` and `render.blueprint` writing to a path (remote peers get the drawing back instead)
 - **Traffic is not encrypted.** Use a session only on a network you trust, or over a VPN or SSH tunnel.

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "Panels.h"
+#include "StyleToggles.h"
 
 #include "Browsers.h"
 #include "Icons.h"
@@ -231,7 +232,23 @@ void EntityInfoPanel::applyEdgeFlags() {
 
 void EntityInfoPanel::refresh() {
     updating_ = true;
-    const Selection& s = doc_->selection;
+    // A selection naming what an undo just took away (it is pruned right after): shown as nothing, not read.
+    static const Selection kNothing;
+    const auto staleSelection = [&] {
+        const Selection& q = doc_->selection;
+        const ModelState& st = doc_->state;
+        const Mesh& qm = doc_->mesh();
+        for (Id i : q.instances)
+            if (i < 0 || i >= (Id)st.instances.size() || st.instances[i].def < 0 || st.instances[i].def >= (Id)st.defs.size()) return true;
+        for (Id o : q.objects)
+            if (o < 0 || o >= (Id)st.objects.size()) return true;
+        for (Id f : q.faces)
+            if (f < 0 || f >= (Id)qm.faces.size()) return true;
+        for (Id e : q.edges)
+            if (e < 0 || e >= (Id)qm.edges.size()) return true;
+        return false;
+    };
+    const Selection& s = staleSelection() ? kNothing : doc_->selection;
     const Mesh& m = doc_->mesh();
     faceBox_->setVisible(!s.faces.empty());
     edgeBox_->setVisible(!s.edges.empty() && s.faces.empty());
@@ -661,32 +678,38 @@ void MaterialsPanel::dropEvent(QDropEvent* e) {
 StylesPanel::StylesPanel(Document* doc, Viewport* vp, QWidget* parent) : QWidget(parent), doc_(doc), vp_(vp) {
     auto* lay = new QVBoxLayout(this);
     lay->setContentsMargins(6, 6, 6, 6);
+    // The same toggles as the Styles toolbar, each on its own.
     auto* faceRow = new QHBoxLayout();
-    faceGroup_ = new QButtonGroup(this);
-    struct F { const char* icon; const char* tip; RenderStyle::FaceStyle s; };
-    const F faces[] = {{"style_wireframe", "Wireframe", RenderStyle::Wireframe},
-                       {"style_hiddenline", "Hidden Line", RenderStyle::HiddenLine},
-                       {"style_shaded", "Shaded", RenderStyle::Shaded},
-                       {"style_textured", "Shaded With Textures", RenderStyle::ShadedTextures},
-                       {"style_mono", "Monochrome", RenderStyle::Monochrome},
-                       {"style_weights", "Bone Weight Paint: the picked bone's weights as a heat map", RenderStyle::BoneWeights}};
-    for (const F& f : faces) {
+    auto toggle = [&](const char* icon, const QString& tip) {
         auto* b = new QToolButton(this);
-        b->setIcon(Icons::get(f.icon));
+        b->setIcon(Icons::get(QString::fromLatin1(icon)));
         b->setIconSize(QSize(24, 24));
-        b->setToolTip(f.tip);
+        b->setToolTip(tip);
         b->setCheckable(true);
         b->setAutoRaise(true);
-        faceGroup_->addButton(b, (int)f.s);
         faceRow->addWidget(b);
+        return b;
+    };
+    for (int t = 0; t < StyleToggles::Count; ++t) {
+        const StyleToggles::Info& in = StyleToggles::all()[t];
+        toggles_[t] = toggle(in.icon, QString::fromUtf8(in.tip));
+        connect(toggles_[t], &QToolButton::clicked, this, [this, t](bool on) {
+            StyleToggles::set(doc_->style, t, on);
+            refresh(); // (one toggle can bring others along)
+            vp_->update();
+            emit styleChanged();
+        });
     }
-    xray_ = new QToolButton(this);
-    xray_->setIcon(Icons::get("style_xray"));
-    xray_->setIconSize(QSize(24, 24));
-    xray_->setToolTip(QStringLiteral("X-ray"));
-    xray_->setCheckable(true);
-    xray_->setAutoRaise(true);
-    faceRow->addWidget(xray_);
+    hiddenLine_ = toggle("style_hiddenline", QStringLiteral("Hidden Line: faces in the background colour, unlit"));
+    connect(hiddenLine_, &QToolButton::clicked, this, [this](bool on) {
+        RenderStyle& s = doc_->style;
+        s.normalizeFaceStyle();
+        if (on) s.faceStyle = RenderStyle::HiddenLine;
+        else if (s.faceStyle == RenderStyle::HiddenLine) s.faceStyle = RenderStyle::Shaded;
+        refresh();
+        vp_->update();
+        emit styleChanged();
+    });
     faceRow->addStretch(1);
     lay->addLayout(faceRow);
 
@@ -728,8 +751,6 @@ StylesPanel::StylesPanel(Document* doc, Viewport* vp, QWidget* parent) : QWidget
     grid->addWidget(backColor_, r++, 1);
     lay->addLayout(grid);
 
-    connect(faceGroup_, &QButtonGroup::idClicked, this, [this] { apply(); });
-    connect(xray_, &QToolButton::toggled, this, [this] { apply(); });
     for (QCheckBox* c : {edges_, backEdges_, profiles_, axes_, guides_, hiddenGeom_, sky_, ground_})
         connect(c, &QCheckBox::toggled, this, [this] { apply(); });
     connect(profileW_, &QDoubleSpinBox::valueChanged, this, [this] { apply(); });
@@ -755,8 +776,6 @@ StylesPanel::StylesPanel(Document* doc, Viewport* vp, QWidget* parent) : QWidget
 void StylesPanel::apply() {
     if (updating_) return;
     RenderStyle& s = doc_->style;
-    s.faceStyle = (RenderStyle::FaceStyle)faceGroup_->checkedId();
-    s.xray = xray_->isChecked();
     s.edges = edges_->isChecked();
     s.backEdges = backEdges_->isChecked();
     s.profiles = profiles_->isChecked();
@@ -773,8 +792,8 @@ void StylesPanel::apply() {
 void StylesPanel::refresh() {
     updating_ = true;
     const RenderStyle& s = doc_->style;
-    if (auto* b = faceGroup_->button((int)s.faceStyle)) b->setChecked(true);
-    xray_->setChecked(s.xray);
+    for (int t = 0; t < StyleToggles::Count; ++t) toggles_[t]->setChecked(StyleToggles::isOn(s, t));
+    hiddenLine_->setChecked(s.faceStyle == RenderStyle::HiddenLine);
     edges_->setChecked(s.edges);
     backEdges_->setChecked(s.backEdges);
     profiles_->setChecked(s.profiles);
@@ -1180,7 +1199,7 @@ void InstructorPanel::showTool(ToolId id) {
     case ToolId::PlaceCamera: i = {"Place Camera", "Puts a camera in the world to come back to.",
         "Click where it stands, then what it looks at. Double-click its marker, or use Window &gt; Scene, to look through it. Camera &gt; Add Camera From View saves the current view instead.",
         "Type a value: height above the surface &nbsp; Esc: cancel"}; break;
-    case ToolId::PlaceCharacter: i = {"Game Mode", "Puts a character on the model and walks it around in a separate game window. It is 1.80 m tall and 0.30 m across, and collides with every visible face.",
+    case ToolId::PlaceCharacter: i = {"Game Mode", "Puts a character on the model and walks it around in a separate game window. It is 1.80 m tall and 0.30 m across unless you change it: with the tool in hand, Properties shows the player's height, eye height, width, speeds, jump, field of view and mouse sensitivity. It collides with every visible face.",
         "Click the spot to stand on; the green capsule shows the character. In the game window click to capture the mouse, then walk. The game works on a copy of the model: to see later edits, close it and place the character again.",
         "WASD: walk &nbsp; Mouse or arrow keys: look &nbsp; Shift: run &nbsp; Space: jump &nbsp; R: back to the start &nbsp; Tab: edges &nbsp; F11: full screen &nbsp; Esc: free the mouse, then leave"}; break;
     case ToolId::Mountain: i = {"Mountain", "Raises the surface like a 3D brush. Faces under the brush turn into a smooth triangle mesh that keeps subdividing as it stretches.",

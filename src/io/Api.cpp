@@ -2,14 +2,19 @@
 // Forma - the command API (see Api.h and API.md).
 #include "Api.h"
 
+#include "core/Blueprint.h"
+#include "core/TextureMapping.h"
 #include "core/Components.h"
 #include "core/Primitives.h"
+#include "io/DrawingExport.h"
 #include "io/GltfExport.h"
 #include "io/ImageUtil.h"
 #include "io/NativeFormat.h"
 #include "io/ObjIO.h"
 #include "io/StlExport.h"
 
+#include <QBuffer>
+#include <QDate>
 #include <QFileInfo>
 #include <QJSEngine>
 #include <QJsonArray>
@@ -421,6 +426,131 @@ void Api::addBuiltins() {
            return QJsonValue(n);
        });
     for (const char* n : {"doc.open", "doc.save", "doc.export", "doc.import"}) files(n);
+    // -- render: vector pictures and blueprints (no window needed)
+    // The parts to draw: {selection: true} the selection (all when nothing is selected), else the whole model.
+    // A drawing's sheets: saved by the path's extension (PDF a page each, DXF side by side, SVG and PNG a file
+    // each), else answered: the first sheet in "svg" / "dxf" / "png", all of them in "svgSheets" / "pngSheets".
+    auto drawingOut = [this](const std::vector<Drawing>& sheets, const QJsonObject& p, QJsonObject out, QString* err) -> QJsonValue {
+        out["sheets"] = (int)sheets.size();
+        const QString path = p["path"].toString();
+        if (!path.isEmpty()) {
+            if (remote()) return *err = "path: not for remote callers (leave it out to get the drawing back)", QJsonValue();
+            QString e;
+            QStringList written;
+            if (!saveDrawings(sheets, path, &e, &written)) return *err = e, QJsonValue();
+            out["path"] = written.value(0);
+            out["paths"] = QJsonArray::fromStringList(written);
+            return out;
+        }
+        const QString fmt = p["format"].toString("svg").toLower();
+        if (fmt == "svg") {
+            QJsonArray all;
+            for (const Drawing& d : sheets) all.append(QString::fromUtf8(drawingToSvg(d)));
+            out["svg"] = all.first();
+            if (all.size() > 1) out["svgSheets"] = all;
+        } else if (fmt == "dxf") out["dxf"] = QString::fromLatin1(drawingToDxf(sideBySide(sheets)));
+        else if (fmt == "png") {
+            QJsonArray all;
+            for (const Drawing& d : sheets) {
+                QByteArray png;
+                QBuffer buf(&png);
+                buf.open(QIODevice::WriteOnly);
+                drawingToImage(d, p["dpi"].toDouble(150) / 25.4).save(&buf, "PNG");
+                all.append(QString::fromLatin1(png.toBase64()));
+            }
+            out["png"] = all.first();
+            if (all.size() > 1) out["pngSheets"] = all;
+        } else return *err = "format: svg, dxf or png (pdf: give a path)", QJsonValue();
+        return out;
+    };
+    auto ratioOf = [](const QJsonValue& v, double& r) {
+        if (v.isUndefined() || v.isNull()) return r = 0, true;
+        if (v.isDouble()) return r = v.toDouble(), r > 0;
+        const QStringList ab = v.toString().split(':');
+        if (ab.size() != 2) return false;
+        const double a = ab[0].trimmed().toDouble(), b = ab[1].trimmed().toDouble();
+        if (a <= 0 || b <= 0) return false;
+        return r = a / b, true;
+    };
+    ro("render.vector",
+       "{view?: front|back|left|right|top|bottom|iso, dir?, up?, hidden?=true, faces?=false, selection?=false, scale?: \"1:50\", "
+       "path?, format?: svg|dxf|png, dpi?, segmentsOnly?}",
+       "The model's edges in parallel projection, looking along dir (or a named view): visible and hidden (dashed) pieces, "
+       "faces filled if asked. Saved by the path's extension (.svg .dxf .pdf .png), else answered as SVG text (or DXF, or base64 PNG; segmentsOnly: neither). "
+       "Also answers the segments in metres on the picture (x right, y up).",
+       [&d, drawingOut, ratioOf](const QJsonObject& p, QString* err) -> QJsonValue {
+           ProjectionOptions po;
+           if (p.contains("view")) {
+               if (!namedView(p["view"].toString().toStdString(), po.dir, po.up))
+                   return *err = "view: front, back, left, right, top, bottom or iso", QJsonValue();
+           }
+           if (p.contains("dir") && !toVec(p["dir"], po.dir)) return *err = "dir: [x,y,z]", QJsonValue();
+           if (p.contains("up") && !toVec(p["up"], po.up)) return *err = "up: [x,y,z]", QJsonValue();
+           if (po.dir.length() < 1e-9) return *err = "dir: not zero", QJsonValue();
+           po.hidden = p["hidden"].toBool(true);
+           po.faces = p["faces"].toBool(false);
+           double ratio = 0;
+           if (!ratioOf(p["scale"], ratio)) return *err = "scale: \"1:50\" or a number (drawing / real)", QJsonValue();
+           const Projection pr = projectHiddenLines(d, projectionParts(d, !p["selection"].toBool(false)), po);
+           const Drawing dr = projectionDrawing(pr, ratio * 1000, p["margin"].toDouble(5), 200);
+           int vis = 0, hid = 0;
+           QJsonArray segs;
+           for (const auto& s : pr.segments) {
+               (s.hidden ? hid : vis)++;
+               if (pr.segments.size() <= 20000) segs.append(QJsonArray{s.a.x, s.a.y, s.b.x, s.b.y, s.hidden});
+           }
+           QJsonObject out{{"visible", vis}, {"hidden", hid}, {"width", dr.width}, {"height", dr.height},
+                           {"bounds", QJsonArray{pr.mn.x, pr.mn.y, pr.mx.x, pr.mx.y}}, {"segments", segs}};
+           if (!p["segmentsOnly"].toBool(false) || p.contains("path")) return drawingOut({dr}, p, out, err);
+           return out;
+       });
+    ro("render.blueprint",
+       "{selection?=true, title?, number?, owner?, author?, approver?, date?, revision?, sheet?: A4|A3|A2|A1|A0, scale?: \"1:50\", "
+       "layout?: auto|single|perView, hidden?=true, iso?=true, dimensions?=true, path?, format?: svg|dxf|png, dpi?}",
+       "A technical drawing of the selection (or the whole model): first angle projection (front, top below, left on the right, "
+       "isometric), hidden edges dashed, dimensions in mm, ISO 5457 sheet and frame, ISO 7200 title block. "
+       "layout: all views on one sheet when they fit (auto), else one sheet per view; single or perView force it. "
+       "Saved by the path's extension (.pdf a page per sheet, .dxf the sheets side by side, .svg .png a file per sheet), "
+       "else answered as SVG (or DXF, or base64 PNG).",
+       [&d, drawingOut, ratioOf](const QJsonObject& p, QString* err) -> QJsonValue {
+           BlueprintOptions o;
+           o.title = p["title"].toString().toStdString();
+           if (o.title.empty() && !d.filePath.empty()) o.title = QFileInfo(QString::fromStdString(d.filePath)).completeBaseName().toStdString();
+           o.number = p["number"].toString().toStdString();
+           o.owner = p["owner"].toString().toStdString();
+           o.author = p["author"].toString().toStdString();
+           o.approver = p["approver"].toString().toStdString();
+           o.date = p["date"].toString(QDate::currentDate().toString(Qt::ISODate)).toStdString();
+           o.revision = p["revision"].toString("A").toStdString();
+           o.hidden = p["hidden"].toBool(true);
+           o.iso = p["iso"].toBool(true);
+           o.dimensions = p["dimensions"].toBool(true);
+           if (p.contains("sheet")) {
+               o.sheet = -2;
+               for (int i = 0; i < 5; ++i)
+                   if (p["sheet"].toString().compare(QString::fromLatin1(sheetName(i)), Qt::CaseInsensitive) == 0) o.sheet = i;
+               if (o.sheet == -2) return *err = "sheet: A4, A3, A2, A1 or A0", QJsonValue();
+           }
+           if (!ratioOf(p["scale"], o.ratio)) return *err = "scale: \"1:50\" or a number (drawing / real)", QJsonValue();
+           const QString layout = p["layout"].toString("auto");
+           if (layout == "auto") o.layout = BlueprintOptions::Automatic;
+           else if (layout == "single") o.layout = BlueprintOptions::Single;
+           else if (layout == "perView") o.layout = BlueprintOptions::PerView;
+           else return *err = "layout: auto, single or perView", QJsonValue();
+           const Blueprint bp = makeBlueprint(d, projectionParts(d, !p["selection"].toBool(true)), o);
+           QJsonObject out{{"sheet", sheetName(bp.sheet)},
+                           {"scale", QString::fromStdString(scaleText(bp.ratio))},
+                           {"fits", bp.fits},
+                           {"size", fromVec(bp.size)},
+                           {"perView", bp.perView},
+                           {"names", QJsonArray::fromStringList([&] {
+                                QStringList l;
+                                for (const std::string& n : bp.names) l << QString::fromStdString(n);
+                                return l;
+                            }())}};
+           return drawingOut(bp.sheets, p, out, err);
+       });
+
     ro("doc.json", "{}", "The whole model as .forma JSON (version 1, textures inline).", [&d](const QJsonObject&, QString*) {
         return QJsonValue(QString::fromUtf8(modelToJson(d.state)));
     });
@@ -810,6 +940,31 @@ void Api::addBuiltins() {
            }
            m.touch();
            return QJsonValue((int)fs.size());
+       });
+
+    ed("texture.share", "{faces?}", "Shared UV map: the faces (else the selected ones) show the texture as one surface, unfolded "
+       "across their edges; closed around (a hole, a ring), in whole tiles. Answers {faces, surfaces, tilesAround, tilesAround2}.",
+       [&d](const QJsonObject& p, QString* err) {
+           std::set<Id> fs = d.selection.faces;
+           if (p.contains("faces") && !toIds(p["faces"], fs)) return *err = "faces: array of ids", QJsonValue();
+           for (Id f : fs)
+               if (!validFace(d.mesh(), f)) return *err = QString("no face %1").arg(f), QJsonValue();
+           if (fs.empty()) return *err = "no faces (give faces, or select some)", QJsonValue();
+           const SharedUvResult r = shareTextureMap(d.mesh(), fs, d.materials());
+           return QJsonValue(QJsonObject{{"faces", r.faces}, {"surfaces", r.surfaces}, {"tilesAround", r.tilesAround}, {"tilesAround2", r.tilesAround2}});
+       });
+    ro("texture.uv", "{face, point:[x,y,z], side?:\"front\"|\"back\"}", "Texture coordinates (in tiles) of a point on a face side.",
+       [&d](const QJsonObject& p, QString* err) {
+           const Id f = p["face"].toInt(-1);
+           if (!validFace(d.mesh(), f)) return *err = "no such face", QJsonValue();
+           const QJsonArray a = p["point"].toArray();
+           if (a.size() != 3) return *err = "point: [x, y, z]", QJsonValue();
+           const bool front = p["side"].toString("front") != "back";
+           const Face& F = d.mesh().faces[f];
+           const Id mi = front ? F.front.material : F.back.material;
+           const Material* m = mi >= 0 && mi < (Id)d.materials().size() ? &d.materials()[mi] : nullptr;
+           const Vec2 uv = faceTexCoord(F, front, Vec3(a[0].toDouble(), a[1].toDouble(), a[2].toDouble()), m);
+           return QJsonValue(QJsonArray{uv.x, uv.y});
        });
 
     // -- selection

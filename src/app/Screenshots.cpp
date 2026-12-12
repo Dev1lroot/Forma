@@ -25,6 +25,8 @@
 #include "io/NativeFormat.h"
 #include "io/ArchMaterials.h"
 #include <QTemporaryDir>
+#include <QDialog>
+#include <QTimer>
 
 #include <QApplication>
 #include <QDir>
@@ -527,7 +529,9 @@ int runScreenshots(MainWindow& w, const QString& dirPath) {
     // GS_SHOTS=bones: only the Bones panel's picture (Spatia's default avatar, its hand picked)
     if (qEnvironmentVariable("GS_SHOTS") == QLatin1String("bones")) {
         if (!w.openFile(QStringLiteral(FORMA_SOURCE_DIR "/samples/avatar_default.forma"))) return 1;
-        if (auto* dk = w.findChild<QDockWidget*>(QStringLiteral("BonesPanel"))) dk->show(), dk->raise();
+        // (the Bones settings are in Properties while the Bone tool is equipped)
+        vp->setTool(ToolId::Bone);
+        if (auto* dk = w.findChild<QDockWidget*>(QStringLiteral("PropertiesPanel"))) dk->show(), dk->raise();
         pump(100);
         if (auto* bones = w.findChild<BonesPanel*>())
             if (auto* tree = bones->findChild<QTreeWidget*>())
@@ -537,6 +541,28 @@ int runScreenshots(MainWindow& w, const QString& dirPath) {
         vp->zoomExtents();
         pump(400);
         save(w.grab().toImage(), dir.filePath(QStringLiteral("bones.png")));
+        doc.modified = false;
+        return 0;
+    }
+    // GS_SHOTS=blueprint: the window (the view icons, the Render menu's model), then Render > Selection > Create
+    // Blueprint of every component of GS_SHOTS_FILE (else the default avatar), its preview dialog open.
+    if (qEnvironmentVariable("GS_SHOTS") == QLatin1String("blueprint")) {
+        const QString file = qEnvironmentVariable("GS_SHOTS_FILE", QStringLiteral(FORMA_SOURCE_DIR "/samples/avatar_default.forma"));
+        if (!w.openFile(file)) return 1;
+        vp->setStandardView(Vec3(1, 1, -0.8).normalized());
+        vp->zoomExtents();
+        for (Id i = 0; i < (Id)doc.state.instances.size(); ++i)
+            if (doc.state.instances[i].alive) doc.selection.instances.insert(i);
+        vp->update();
+        pump(400);
+        save(w.grab().toImage(), dir.filePath(QStringLiteral("window.png")));
+        QTimer::singleShot(900, &w, [&] {
+            if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                save(dlg->grab().toImage(), dir.filePath(QStringLiteral("blueprint_dialog.png")));
+                dlg->reject();
+            }
+        });
+        w.createBlueprint(false);
         doc.modified = false;
         return 0;
     }

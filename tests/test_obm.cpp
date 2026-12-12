@@ -4,7 +4,7 @@
 // moved, moved in the file.
 //
 //   forma_obm_tests                 the built-in models
-//   forma_obm_tests <folder>...     and every .obm under these folders (GNUBlocks'
+//   forma_obm_tests <folder>...     and every .obm under these folders (Strata's, formerly GNUBlocks:
 //                                assets/, its build/obm/ from tools/obm_convert.py)
 #include "ObmFormat.h"
 

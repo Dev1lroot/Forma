@@ -56,6 +56,8 @@ cmake --build build -j
 
 Requirements: a C++20 compiler, CMake ≥ 3.21, Qt ≥ 6.4 (Core, Gui, Widgets, OpenGL,
 OpenGLWidgets, Svg) and an OpenGL 3.3 capable driver. Works on Wayland and X11.
+The SketchUp plugin also needs Git, a C compiler and network access the first time
+CMake configures (it fetches OpenSKP); `-DFORMA_SKP_PLUGIN=OFF` builds without it.
 
 Ubuntu 26.04 / Debian packages (the project is developed and released on Ubuntu 26.04.1):
 
@@ -118,7 +120,25 @@ inches. Options: skybox, material for unpainted faces, a sealing skybox box for 
 maps; the .qc's static prop and surface. The behaviour follows Valve's SketchUp Source
 Tools (MIT); the code is Forma's own.
 
-**Open Block Model** (`plugins/obm`, GNUBlocks' `.obm`): groups become components,
+**SketchUp** (`plugins/skp`, `.skp`): opens, imports and exports SketchUp files
+through [OpenSKP](https://github.com/iamahsanmehmood/openskp), a third-party library
+(MIT, by Ahsan Mehmood and contributors). Components and groups become components,
+nested placements keep their transformations, faces keep their holes and both sides'
+paint, edges stay soft, smooth or hidden, materials keep their colour, opacity and
+texture. Export writes the SketchUp 2017 format that OpenSKP writes; Forma's bones,
+animations, lights and shader materials have no place in a `.skp`, and a placement
+painted as a whole in SketchUp keeps only its faces' own paint.
+
+*Where it comes from:* OpenSKP's authors built it by reverse engineering SketchUp's
+format, as they say themselves. Forma doesn't: the plugin only calls OpenSKP's public
+API. OpenSKP's code is not in this repository. The build fetches the pinned release
+(`cpp-v1.8.0`) from OpenSKP's own repository, or uses an installed one
+(`-DOpenSkp_DIR=...`), and links it into the plugin alone. Build without it with
+`-DFORMA_SKP_PLUGIN=OFF`, and switch it off in Help → Plugins. Questions about how
+`.skp` files are read or written belong with [OpenSKP](https://github.com/iamahsanmehmood/openskp/issues).
+
+**Open Block Model** (`plugins/obm`, `.obm`): Dev1lroot Software's open, JSON-based model
+format, used by the game Strata (formerly GNUBlocks). Groups become components,
 cubes become textured boxes, pictures come from the game's `textures` folder (beside
 the model's `models` folder, or `FORMA_OBM_TEXTURES`). A picture that isn't
 found is asked about ("Missing texture", Fix it: pick the file); picked from inside
@@ -163,4 +183,8 @@ Under the AGPL, anyone who lets other people use a modified Forma over a network
 offer them its source code.
 
 SketchUp is a trademark of Trimble Inc. Forma is an independent project and is
-not affiliated with, endorsed by, or connected to Trimble.
+not affiliated with, endorsed by, or connected to Trimble. Forma contains no code
+derived from SketchUp and does no reverse engineering. The optional SketchUp
+plugin uses OpenSKP, a separate third-party project under the MIT license whose
+authors reverse engineered the format; OpenSKP is not part of Forma, and Forma's
+authors make no claim about it.

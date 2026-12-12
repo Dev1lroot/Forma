@@ -49,6 +49,7 @@ QJsonObject sideToJson(const FaceSide& s) {
         uv["origin"] = vec(s.tex.origin);
         uv["u"] = vec(s.tex.u);
         uv["v"] = vec(s.tex.v);
+        if (s.tex.shared) uv["shared"] = true;
         o["uv"] = uv;
     }
     if (s.axis.length2() > 0.5) o["axis"] = vec(s.axis);
@@ -64,6 +65,7 @@ FaceSide sideFromJson(const QJsonObject& o) {
         s.tex.origin = vec(uv["origin"]);
         s.tex.u = vec(uv["u"]);
         s.tex.v = vec(uv["v"]);
+        s.tex.shared = uv.value("shared").toBool(false);
     }
     if (o.contains("axis")) s.axis = vec(o["axis"]).normalized();
     return s;
@@ -1504,7 +1506,13 @@ Color colorFrom(const QJsonValue& j, const Color& def) {
 
 QJsonObject styleToJson(const RenderStyle& s) {
     QJsonObject st;
-    st["faceStyle"] = (int)s.faceStyle;
+    // An older Forma knows only the exclusive styles: the nearest one, then the toggles.
+    RenderStyle::FaceStyle legacy = s.faceStyle;
+    if (s.materialFaces()) legacy = !s.colors ? RenderStyle::Monochrome : s.textures ? RenderStyle::ShadedTextures : RenderStyle::Shaded;
+    st["faceStyle"] = (int)legacy;
+    st["colors"] = s.colors;
+    st["textures"] = s.textures;
+    st["shaders"] = s.shaders;
     st["xray"] = s.xray;
     st["edges"] = s.edges;
     st["backEdges"] = s.backEdges;
@@ -1536,6 +1544,16 @@ QJsonObject styleToJson(const RenderStyle& s) {
 
 void styleFromJson(const QJsonObject& st, RenderStyle& s) {
     s.faceStyle = (RenderStyle::FaceStyle)std::clamp(st["faceStyle"].toInt((int)s.faceStyle), 0, 4);
+    if (st.contains("textures")) { // the toggles
+        if (s.materialFaces()) s.faceStyle = RenderStyle::Shaded;
+        s.colors = st["colors"].toBool(true);
+        s.textures = st["textures"].toBool(true);
+        s.shaders = st["shaders"].toBool(true);
+    } else if (s.faceStyle == RenderStyle::Shaded) {
+        s.textures = false; // (Shaded was without the images)
+    } else {
+        s.normalizeFaceStyle();
+    }
     s.xray = st["xray"].toBool(s.xray);
     s.edges = st["edges"].toBool(s.edges);
     s.backEdges = st["backEdges"].toBool(s.backEdges);
