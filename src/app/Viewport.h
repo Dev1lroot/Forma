@@ -6,10 +6,10 @@
 #include "Tool.h"
 #include "core/Document.h"
 #include "render/Camera.h"
+#include "GpuWidget.h"
 #include "render/Renderer.h"
 
 #include <QColor>
-#include <QOpenGLWidget>
 #include <QPointF>
 #include <cstdio>
 
@@ -19,7 +19,7 @@ class QTimer;
 
 namespace forma {
 
-class Viewport : public QOpenGLWidget {
+class Viewport : public GpuWidget {
     Q_OBJECT
 public:
     explicit Viewport(Document* doc, QWidget* parent = nullptr);
@@ -48,7 +48,6 @@ public:
     void setOrbitPivot(OrbitPivot p) { orbitPivot_ = p; }
     Vec3 orbitPivotAt(double x, double y);
     void cancelTool();
-    bool renderOk() const { return glOk_; }
     // Bones (Skeleton.h) drawn over the model, the one picked in the Bones panel highlighted.
     void setShowBones(bool on) { showBones_ = on; update(); }
     bool showBones() const { return showBones_; }
@@ -64,7 +63,7 @@ public:
     void setFixedView(const QString& name, const Vec3& dir);
     QString viewName() const { return viewName_; }
     Id activeBone() const { return activeBone_; }
-    QString glError() const { return glError_; }
+    QString glError() const { return renderError(); }
     // Applies an image file as texture to the face under (x, y). Returns true if applied.
     bool dropImage(const QString& path, double x, double y, bool tile);
     // Places an image file as a textured rectangle (1 px = 1 mm) on the axis
@@ -111,9 +110,9 @@ signals:
     void characterPlaced(const forma::Vec3& feet, double yaw);
 
 protected:
-    void initializeGL() override;
-    void paintGL() override;
-    void resizeGL(int w, int h) override;
+    void renderReady() override;
+    void drawFrame() override;
+    void resizeEvent(QResizeEvent* e) override;
     void mousePressEvent(QMouseEvent* e) override;
     void mouseMoveEvent(QMouseEvent* e) override;
     void mouseReleaseEvent(QMouseEvent* e) override;
@@ -137,15 +136,12 @@ private:
 
     Document* doc_;
     Camera camera_;
-    Renderer renderer_;
     std::unique_ptr<InferenceEngine> inference_;
     std::unique_ptr<Tool> tool_;
     bool showBones_ = true;
     QString viewName_;
     bool lockOrbit_ = false;
     Id activeBone_ = kNone;
-    bool glOk_ = false;
-    QString glError_;
 
     // Temporary navigation with the middle mouse button.
     enum class Nav { None, Orbit, Pan };

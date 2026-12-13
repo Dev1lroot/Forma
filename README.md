@@ -6,7 +6,7 @@
 ![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20Windows-informational)
 ![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus)
 ![Qt 6](https://img.shields.io/badge/Qt-6-41CD52?logo=qt)
-![OpenGL 3.3](https://img.shields.io/badge/OpenGL-3.3-5586A4?logo=opengl)
+![Vulkan 1.3](https://img.shields.io/badge/Vulkan-1.3-AC162C?logo=vulkan) ![OpenGL 3.3](https://img.shields.io/badge/OpenGL-3.3-5586A4?logo=opengl)
 ![Status: beta](https://img.shields.io/badge/status-beta-yellow)
 
 **Forma** was formerly known as GNUSketch. Models saved as `.gsketch` (and library
@@ -22,7 +22,7 @@ physically based materials, components with animations and scripts, a first-pers
 blueprints straight from the model, and 3D printing files (3MF, AMF, STL, PLY, OFF) in
 and out in real units.
 
-Written from scratch in C++20 with Qt 6 and OpenGL 3.3, clean-room (no proprietary
+Written from scratch in C++20 with Qt 6 and Vulkan (OpenGL 3.3 where there is none), clean-room (no proprietary
 code, formats or artwork); models are stored as open, documented JSON.
 
 ![A house, bent stairs, a terraformed lawn, a Follow Me pipe, a voxelated sphere, a rounded box and primitives in soft ray traced shadows](docs/media/hero.png)
@@ -92,7 +92,9 @@ Spatia: put its sources beside Forma's (`../Animus`), or let CMake fetch them (G
 time). Animus fetches Jolt Physics the first time it is built.
 
 Requirements: a C++20 compiler, CMake ≥ 3.21, Qt ≥ 6.4 (Core, Gui, Widgets, OpenGL,
-OpenGLWidgets, Svg) and an OpenGL 3.3 capable driver. Works on Wayland and X11.
+OpenGLWidgets, Svg) and a Vulkan 1.3 or OpenGL 3.3 capable driver. Forma draws with
+[Animus](https://github.com/Dev1lroot/Animus)' renderer on Vulkan, and on OpenGL where there is no
+Vulkan (`FORMA_RENDERER=opengl` chooses it; `FORMA_RENDERER=llvmpipe`, Vulkan on the CPU). Works on Wayland and X11.
 The SketchUp plugin also needs Git, a C compiler and network access the first time
 CMake configures (it fetches OpenSKP); `-DFORMA_SKP_PLUGIN=OFF` builds without it.
 
@@ -227,6 +229,11 @@ offer them its source code.
 
 Game Mode's physics is Animus' physics engine, on [Jolt Physics](https://github.com/jrouwe/JoltPhysics) by Jorrit
 Rouwe and its contributors (MIT licence; its notice is installed as `share/licenses/forma/JoltPhysics-LICENSE.txt`).
+
+The standard materials in the Materials library (`assets/materials`) are made from
+[ambientCG](https://ambientcg.com)'s material packs, released under
+[CC0 1.0](https://docs.ambientcg.com/license/) (public domain): no attribution is required, but they are credited
+here with thanks. See [assets/materials/README.md](assets/materials/README.md).
 
 SketchUp is a trademark of Trimble Inc. Forma is an independent project and is
 not affiliated with, endorsed by, or connected to Trimble. Forma contains no code

@@ -65,9 +65,7 @@ target_compile_options(forma_io PRIVATE -Wall -Wextra)
 add_executable(forma
   packaging/forma.qrc
   src/main.cpp
-  src/render/Camera.h src/render/Camera.cpp
   src/render/Renderer.h src/render/Renderer.cpp
-  src/render/RayScene.h src/render/RayScene.cpp
   src/render/OffscreenRenderer.h src/render/OffscreenRenderer.cpp
   src/render/MaterialBake.h src/render/MaterialBake.cpp
   src/render/FileThumbnail.h src/render/FileThumbnail.cpp
@@ -84,6 +82,7 @@ add_executable(forma
   src/app/SurfaceEditor.h src/app/SurfaceEditor.cpp
   src/app/SolidTools.h src/app/SolidTools.cpp
   src/app/GameMode.h src/app/GameMode.cpp
+  src/app/GpuWidget.h src/app/GpuWidget.cpp
   src/app/BendTool.h src/app/BendTool.cpp
   src/app/TextureTool.h src/app/TextureTool.cpp
   src/app/EffectsUi.h src/app/EffectsUi.cpp
@@ -159,6 +158,11 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/plugins/packing/CMakeLists.txt)
 endif()
 # Jolt Physics, under Animus: its MIT licence goes with every copy
 install(FILES "${ANIMUS_LICENSES}" DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/forma RENAME JoltPhysics-LICENSE.txt)
+# The standard materials (ambientCG's, CC0: assets/materials, made by tools/make-materials.sh): in the Materials
+# library, from share/Forma/materials beside the program (AssetLibrary's assetDirs), installed and in the build folder
+file(GLOB FORMA_MATERIALS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/assets/materials/*.materia")
+install(FILES ${FORMA_MATERIALS} assets/materials/README.md DESTINATION share/Forma/materials)
+file(COPY ${FORMA_MATERIALS} DESTINATION "${CMAKE_BINARY_DIR}/share/Forma/materials")
 install(FILES packaging/forma.desktop DESTINATION share/applications)
 install(FILES packaging/forma.png DESTINATION share/icons/hicolor/512x512/apps)
 # refresh the desktop's caches so the app and its icon show up right away (skipped when packaging with DESTDIR)

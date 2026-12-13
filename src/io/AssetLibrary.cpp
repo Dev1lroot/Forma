@@ -7,6 +7,7 @@
 
 #include <QBuffer>
 #include <QCollator>
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -60,6 +61,13 @@ QStringList assetDirs(const QString& kind) {
     if (qEnvironmentVariableIsSet("FORMA_DATA_DIR")) return dirs;
     for (const QString& d : QStandardPaths::standardLocations(QStandardPaths::GenericDataLocation)) {
         const QString p = QDir(d).filePath(QStringLiteral("Forma/") + kind);
+        if (!dirs.contains(p) && QDir(p).exists()) dirs << p;
+    }
+    // what Forma ships with (the standard materials): installed beside the program (bin/../share/Forma, as on Windows
+    // and in a portable copy), or in the build folder it runs from (share/Forma)
+    const QString app = QCoreApplication::applicationDirPath();
+    for (const QString& d : {QDir(app).filePath(QStringLiteral("../share/Forma/") + kind), QDir(app).filePath(QStringLiteral("share/Forma/") + kind)}) {
+        const QString p = QDir::cleanPath(d);
         if (!dirs.contains(p) && QDir(p).exists()) dirs << p;
     }
     return dirs;

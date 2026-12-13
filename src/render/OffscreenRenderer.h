@@ -4,6 +4,7 @@
 
 #include "core/Document.h"
 #include "render/Camera.h"
+#include "render/Gpu.h"
 
 #include <QImage>
 #include <QObject>
@@ -35,7 +36,7 @@ public:
     static OffscreenRenderer& instance();
     ~OffscreenRenderer() override;
 
-    // A ball with the material on it (null image if OpenGL is unavailable).
+    // A ball with the material on it (null image if no GPU is available).
     QImage materialBall(const Material& m, int size);
     // The model seen from a three-quarter view.
     QImage modelThumbnail(const ModelState& state, int size);
@@ -46,8 +47,8 @@ public:
     // The last render drew a shader that uses _Time: render again to see it move.
     bool animated() const { return animated_; }
     bool compileShader(const std::string& source, QString* log);
-    // Its renderer, its context made current (null if OpenGL is unavailable): for work done on the GPU without a
-    // window (Bake Materials).
+    // Its renderer (null if no GPU is available), its OpenGL context made current when it is OpenGL's: for work done
+    // on the GPU without a window (Bake Materials).
     Renderer* glRenderer() { return ensure() ? renderer_.get() : nullptr; }
 
 private:
@@ -56,9 +57,14 @@ private:
     QImage renderDocument(Document& doc, const Camera& cam, int size);
     void shutdown();
 
-    std::unique_ptr<QOffscreenSurface> surface_;
+    void release();   // (an OpenGL context made current no longer)
+
+    std::unique_ptr<QOffscreenSurface> surface_;   // OpenGL (no Vulkan): its context
     std::unique_ptr<QOpenGLContext> context_;
+    std::unique_ptr<gpu::Device> device_;
     std::unique_ptr<Renderer> renderer_;
+    gpu::Texture color_, depth_;   // what a picture is drawn into (twice its size: smoothed down)
+    int targetSize_ = 0;
     bool failed_ = false;
     bool animated_ = false;
 };

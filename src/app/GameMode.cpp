@@ -136,28 +136,19 @@ void PlaceCharacterTool::buildPreview(Preview& pv) {
 // ---------------------------------------------------------------------------
 
 GameWindow::GameWindow(QWidget* parent)
-    : QOpenGLWidget(parent), player_(PlayerSettings::load()), walker_(world_, player_.walker) {
+    : GpuWidget(parent), player_(PlayerSettings::load()), walker_(world_, player_.walker) {
     setWindowTitle(QStringLiteral("Forma - Game Mode"));
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
     resize(1280, 720);
-    QSurfaceFormat fmt = format();
-    fmt.setSamples(4);
-    setFormat(fmt);
     canWarp_ = !QGuiApplication::platformName().startsWith(QLatin1String("wayland"));
     camera_.fovY = player_.fovDegrees;
     camera_.perspective = true;
     // Keeps animating: each finished frame asks for the next.
-    connect(this, &QOpenGLWidget::frameSwapped, this, qOverload<>(&QWidget::update));
+    connect(this, &GpuWidget::frameSwapped, this, [this] { update(); });
 }
 
-GameWindow::~GameWindow() {
-    if (context()) {
-        makeCurrent();
-        renderer_.cleanup();
-        doneCurrent();
-    }
-}
+GameWindow::~GameWindow() { releaseGpu(); }
 
 bool GameWindow::load(const QString& path, const Vec3& feet, double yaw, QString* error) {
     QJsonObject view;
@@ -168,6 +159,10 @@ bool GameWindow::load(const QString& path, const Vec3& feet, double yaw, QString
     s.showAxes = s.showGuides = s.showHidden = s.showObjects = false;
     s.xray = s.backEdges = false;
     s.edges = false;
+    // faces' fronts only, as Spatia draws a world: their backs (the red-dotted ones) and the not-a-solid marks are for
+    // modelling
+    s.backfaceCulling = true;
+    s.highlightSolids = false;
     if (s.faceStyle == RenderStyle::Wireframe || s.faceStyle == RenderStyle::HiddenLine) {
         s.faceStyle = RenderStyle::Shaded;
         s.colors = s.textures = s.shaders = true;
@@ -193,13 +188,14 @@ bool GameWindow::load(const QString& path, const Vec3& feet, double yaw, QString
     // The sharp shadow area: the whole of a small model, 40 m around the
     // player in a large one (the rest uses the coarser whole-model map).
     shadowRadius_ = any ? std::clamp((mx - mn).length() * 0.6, 6.0, 40.0) : 40.0;
-    renderer_.setSoftShadows(true, shadowRadius_);
+    renderer().setSoftShadows(true, shadowRadius_);
+    renderer().setDetailReach(true);
     return true;
 }
 
-void GameWindow::initializeGL() {
-    glOk_ = renderer_.initialize(&glError_);
-    renderer_.setSoftShadows(true, shadowRadius_);
+void GameWindow::renderReady() {
+    renderer().setSoftShadows(true, shadowRadius_);
+    renderer().setDetailReach(true);
     clock_.start();
 }
 
@@ -247,7 +243,7 @@ void GameWindow::useAimed() {
     if (e >= 0) entities_->use(e);
 }
 
-void GameWindow::paintGL() {
+void GameWindow::drawFrame() {
     // A stall (a window drag, a slow frame) is not simulated as one long step of falling.
     simulate(std::min(clock_.isValid() ? clock_.restart() / 1000.0 : 0.0, 0.25));
 
@@ -258,17 +254,11 @@ void GameWindow::paintGL() {
     // the capsule's radius, with good depth precision for the distance.
     camera_.target = camera_.eye + walker_.lookDirection() * 25.0;
     camera_.up = Vec3(0, 0, 1);
-    if (glOk_) renderer_.render(doc_, camera_, Preview(), devicePixelRatioF());
+    renderer().render(doc_, camera_, Preview(), devicePixelRatioF());
 
-    hud.begin(this);
+    QImage overlay = overlayImage();   // (the HUD: painted by Qt, drawn over the frame)
+    hud.begin(&overlay);
     hud.setRenderHint(QPainter::Antialiasing, true);
-    if (!glOk_) {
-        hud.fillRect(rect(), QColor(40, 40, 40));
-        hud.setPen(Qt::white);
-        hud.drawText(rect().adjusted(20, 20, -20, -20), Qt::AlignCenter | Qt::TextWordWrap,
-                     QStringLiteral("OpenGL 3.3 core profile is required but could not be initialised.\n\n") + glError_);
-        return;
-    }
     const QPoint c = rect().center();
     hud.setPen(QPen(QColor(255, 255, 255, 200), 1.5));
     hud.drawEllipse(c, 2, 2);
@@ -302,6 +292,8 @@ void GameWindow::paintGL() {
             y = eb.bottom() + 3;
         }
     }
+    hud.end();
+    renderer().drawOverlay(overlay);
 }
 
 int GameWindow::actionOf(const QKeyEvent* e) {
@@ -413,7 +405,7 @@ void GameWindow::mouseMoveEvent(QMouseEvent* e) {
 void GameWindow::focusOutEvent(QFocusEvent* e) {
     held_.clear();
     setCaptured(false);
-    QOpenGLWidget::focusOutEvent(e);
+    GpuWidget::focusOutEvent(e);
 }
 
 int runGameWindow(const QString& path, const Vec3& feet, double yaw) {

@@ -8,6 +8,7 @@
 #include "SurfaceEditor.h"
 #include "SurfacePlanting.h"
 #include "TerrainTools.h"
+#include "io/AssetLibrary.h"
 #include "io/SurfaceLibrary.h"
 #include "Viewport.h"
 #include "core/Components.h"
@@ -15,6 +16,7 @@
 #include "io/ArchMaterials.h"
 #include "io/ImageUtil.h"
 
+#include <algorithm>
 #include <QApplication>
 #include <QButtonGroup>
 #include <QCheckBox>
@@ -24,6 +26,7 @@
 #include <QDragEnterEvent>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QSet>
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -396,7 +399,7 @@ MaterialsPanel::MaterialsPanel(Document* doc, Viewport* vp, QWidget* parent) : Q
     auto* sl = new QVBoxLayout(sel);
     sl->setContentsMargins(0, 0, 0, 0);
     library_ = new QComboBox(sel);
-    library_->addItems({QStringLiteral("In Model"), QStringLiteral("Architectural"), QStringLiteral("Nature"), QStringLiteral("Colors"), QStringLiteral("Textures")});
+    library_->addItems({QStringLiteral("In Model"), QStringLiteral("Architectural"), QStringLiteral("Nature"), QStringLiteral("Standard"), QStringLiteral("Colors"), QStringLiteral("Textures")});
     auto* libRow = new QHBoxLayout();
     libRow->addWidget(library_, 1);
     auto* browserBtn = new QPushButton(QStringLiteral("Browser…"), sel);
@@ -488,7 +491,8 @@ MaterialsPanel::MaterialsPanel(Document* doc, Viewport* vp, QWidget* parent) : Q
         doc_->commitOp();
         refresh();
     });
-    library_->setCurrentIndex(Architectural); // what there is to use from the start
+    // what there is to use from the start: the standard materials Forma ships, if they are there
+    library_->setCurrentIndex(libraryMaterialFiles().isEmpty() ? Architectural : Standard);
     showTab(0);
     refresh();
 }
@@ -544,13 +548,18 @@ void MaterialsPanel::rebuildList() {
             auto* it = add(swatch(&m, 58), QString::fromStdString(m.name), i);
             if (i == doc_->currentMaterial) it->setSelected(true);
         }
-    } else if (lib == Architectural || lib == Nature) {
+    } else if (lib == Architectural || lib == Nature || lib == Standard) {
         // Their maps take a moment: the globes come in as they get ready.
         QPixmap blank(58, 58);
         blank.fill(QColor(236, 236, 236));
-        const bool nature = lib == Nature;
-        const int n = nature ? natureMaterialCount() : architecturalMaterialCount();
-        for (int i = 0; i < n; ++i) add(blank, QString::fromStdString(nature ? natureMaterialName(i) : architecturalMaterialName(i)), i);
+        if (lib == Standard) {
+            loadStandard();
+            for (int i = 0; i < (int)standardLib_.size(); ++i) add(blank, QString::fromStdString(standardLib_[size_t(i)].name), i);
+        } else {
+            const bool nature = lib == Nature;
+            const int n = nature ? natureMaterialCount() : architecturalMaterialCount();
+            for (int i = 0; i < n; ++i) add(blank, QString::fromStdString(nature ? natureMaterialName(i) : architecturalMaterialName(i)), i);
+        }
         globeTimer_->start();
     } else {
         const auto& src = lib == Colors ? colorLib_ : textureLib_;
@@ -569,7 +578,7 @@ void MaterialsPanel::rebuildList() {
 
 void MaterialsPanel::fillGlobes() {
     const int lib = library_->currentIndex();
-    if (lib != Architectural && lib != Nature) {
+    if (lib != Architectural && lib != Nature && lib != Standard) {
         globeTimer_->stop();
         return;
     }
@@ -578,11 +587,32 @@ void MaterialsPanel::fillGlobes() {
         QListWidgetItem* it = list_->item(r);
         if (it->data(Qt::UserRole + 2).toBool()) continue;
         const int i = it->data(Qt::UserRole).toInt();
-        it->setIcon(QIcon(swatch(lib == Nature ? &natureMaterial(i) : &architecturalMaterial(i), 58)));
+        const Material* m = lib == Standard ? (i >= 0 && i < (int)standardLib_.size() ? &standardLib_[size_t(i)] : nullptr)
+                            : lib == Nature ? &natureMaterial(i) : &architecturalMaterial(i);
+        if (m) it->setIcon(QIcon(swatch(m, 58)));
         it->setData(Qt::UserRole + 2, true);
         return;
     }
     globeTimer_->stop();
+}
+
+void MaterialsPanel::loadStandard() {
+    // the materials folders' (AssetLibrary's assetDirs: the user's own first, then what Forma ships); one of a name
+    const QStringList files = libraryMaterialFiles();
+    if (files == standardFiles_) return;
+    standardFiles_ = files;
+    standardLib_.clear();
+    QSet<QString> seen;
+    for (const QString& path : files) {
+        const QString key = QFileInfo(path).fileName();
+        if (seen.contains(key)) continue;
+        Material m;
+        if (!loadLibraryMaterial(path, m)) continue;
+        if (m.name.empty()) m.name = QFileInfo(path).completeBaseName().toStdString();
+        seen.insert(key);
+        standardLib_.push_back(std::move(m));
+    }
+    std::sort(standardLib_.begin(), standardLib_.end(), [](const Material& a, const Material& b) { return a.name < b.name; });
 }
 
 Id MaterialsPanel::ensureInModel(const Material& m) {
@@ -604,6 +634,10 @@ void MaterialsPanel::chooseItem(QListWidgetItem* item) {
     case InModel: doc_->currentMaterial = idx; break;
     case Architectural: doc_->currentMaterial = ensureInModel(architecturalMaterial(idx)); break;
     case Nature: doc_->currentMaterial = ensureInModel(natureMaterial(idx)); break;
+    case Standard:
+        if (idx < 0 || idx >= (int)standardLib_.size()) return;
+        doc_->currentMaterial = ensureInModel(standardLib_[size_t(idx)]);
+        break;
     case Colors: doc_->currentMaterial = ensureInModel(colorLib_[idx]); break;
     default: doc_->currentMaterial = ensureInModel(textureLib_[idx]); break;
     }

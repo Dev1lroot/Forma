@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Forma - entry point.
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include "io/NativeFormat.h"
+#include "io/AssetLibrary.h"
 #include "core/Bake.h"
 #include "render/FileThumbnail.h"
 #include "render/MaterialBake.h"
@@ -75,7 +77,7 @@ int main(int argc, char** argv) {
     // a file preview (the system's thumbnailer) needs no window, nor a log of its own each time
     bool thumbnailRun = false;
     for (int i = 1; i < argc; ++i)
-        if (std::strcmp(argv[i], "--thumbnail") == 0 || std::strcmp(argv[i], "-thumbnail") == 0 || std::strcmp(argv[i], "--surface-samples") == 0 || std::strcmp(argv[i], "--generate") == 0 || std::strcmp(argv[i], "--plant-surfaces") == 0) thumbnailRun = true;
+        if (std::strcmp(argv[i], "--thumbnail") == 0 || std::strcmp(argv[i], "-thumbnail") == 0 || std::strcmp(argv[i], "--surface-samples") == 0 || std::strcmp(argv[i], "--generate") == 0 || std::strcmp(argv[i], "--plant-surfaces") == 0 || std::strcmp(argv[i], "--materia-from-images") == 0) thumbnailRun = true;
     if (thumbnailRun && qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM")) qputenv("QT_QPA_PLATFORM", "offscreen");
     QSurfaceFormat fmt;
     // Desktop OpenGL must be requested explicitly: on Wayland/EGL Qt otherwise
@@ -146,6 +148,12 @@ int main(int argc, char** argv) {
     parser.addOption(samples);
     QCommandLineOption thumbSize("size", "--thumbnail: pixels across (default 256).", "px", "256");
     parser.addOption(thumbSize);
+    QCommandLineOption fromImages("materia-from-images", "Make a material (.materia, the file given after it) from the pictures given as files (its base colour, normal, roughness, metalness, ambient occlusion, height, opacity: each known by its name) and exit.", "file");
+    parser.addOption(fromImages);
+    QCommandLineOption materiaName("name", "--materia-from-images: the material's name.", "name");
+    parser.addOption(materiaName);
+    QCommandLineOption materiaTile("tile", "--materia-from-images: metres one tile of its pictures covers (default 1).", "metres", "1");
+    parser.addOption(materiaTile);
     parser.addPositionalArgument("file", "Model to open (.scena, .forma or .obj); with --thumbnail, the picture to write");
     parser.process(app);
     // (the self-test changes settings and the asset library: never the user's own; Qt's test locations, ~/.qttest)
@@ -164,6 +172,18 @@ int main(int argc, char** argv) {
         const int n = forma::writeSurfaceSamples(parser.value(samples));
         std::printf("surface samples: %d written to %s\n", n, qPrintable(parser.value(samples)));
         return n > 0 ? 0 : 1;
+    }
+    if (parser.isSet(fromImages)) {   // (headless: the materials Forma ships are made this way, tools/make_materials.sh)
+        forma::Material m;
+        QString err;
+        if (!forma::materialFromImages(parser.positionalArguments(), m, &err)) return std::fprintf(stderr, "materia: %s\n", qPrintable(err)), 1;
+        if (parser.isSet(materiaName)) m.name = parser.value(materiaName).toStdString();
+        const double tile = std::clamp(parser.value(materiaTile).toDouble(), 0.01, 1000.0);
+        m.setTileSize(tile, tile);
+        QFile f(parser.value(fromImages));
+        if (!f.open(QIODevice::WriteOnly) || f.write(forma::materialToMateria(m)) <= 0) return std::fprintf(stderr, "materia: can't write %s\n", qPrintable(f.fileName())), 1;
+        std::printf("materia: %s (%s)\n", qPrintable(f.fileName()), m.name.c_str());
+        return 0;
     }
     if (parser.isSet(thumbOpt)) {
         const QStringList pos = parser.positionalArguments();

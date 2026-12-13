@@ -6,3 +6,6 @@ compile_commands.json
 
 # Third-party screenshots used only as private visual reference (copyrighted, not ours to redistribute)
 references/
+
+# ambientCG's packs as downloaded: tools/make-materials.sh makes assets/materials/*.materia of them (those are kept)
+assets/materials/*.zip

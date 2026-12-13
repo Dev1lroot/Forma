@@ -66,7 +66,8 @@ public:
     void chooseRow(int row);
     void showLibrary(int index);
     // The categories of the Select page.
-    enum Library { InModel, Architectural, Nature, Colors, Textures };
+    // (Standard: the materials in the materials folders, the ones Forma ships and those saved there: AssetLibrary)
+    enum Library { InModel, Architectural, Nature, Standard, Colors, Textures };
 
     const std::vector<Material>& colorLibrary() const { return colorLib_; }
     const std::vector<Material>& textureLibrary() const { return textureLib_; }
@@ -100,6 +101,9 @@ private:
     MaterialEditor* editor_;
     QTimer* globeTimer_;
     std::vector<Material> colorLib_, textureLib_;
+    std::vector<Material> standardLib_;   // (read when first shown, again when its files change)
+    QStringList standardFiles_;
+    void loadStandard();
     uint64_t listRevision_ = 0;
     bool updating_ = false;
 };

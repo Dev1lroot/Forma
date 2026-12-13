@@ -2447,6 +2447,7 @@ int runSelfTest(MainWindow& w) {
             d.pump();
             const QImage toSun = vp->grabFramebuffer();
             const QRgb mid = toSun.pixel(toSun.width() / 2, toSun.height() / 2);
+            std::printf("    towards the sun: %d,%d,%d\n", qRed(mid), qGreen(mid), qBlue(mid));
             d.check(qRed(mid) > 240 && qGreen(mid) > 235 && qBlue(mid) > 200, "the sun's disc is in the sky, in its direction");
             doc.style = RenderStyle();
 
@@ -5989,35 +5990,68 @@ int runSelfTest(MainWindow& w) {
     return d.failures ? 1 : 0;
 }
 
+// A GPU without a window for the probe and the bench: Vulkan's (FORMA_RENDERER=opengl: OpenGL's, on an offscreen
+// surface), and what they draw into.
+struct ProbeGpu {
+    std::unique_ptr<QOpenGLContext> ctx;
+    std::unique_ptr<QOffscreenSurface> surface;
+    std::unique_ptr<gpu::Device> dev;
+    gpu::Texture color, depth;
+    bool make(int w, int h, std::string& err) {
+        if (qgetenv("FORMA_RENDERER").toLower() != "opengl" && gpu::vulkanBuilt()) {
+            gpu::VulkanSetup vs;
+            vs.software = qgetenv("FORMA_RENDERER").toLower() == "llvmpipe";
+            vs.size = [](int& a, int& b) { a = b = 1; };
+            dev = gpu::createVulkan(vs, err);
+        }
+        if (!dev) {
+            ctx = std::make_unique<QOpenGLContext>();
+            ctx->setFormat(QSurfaceFormat::defaultFormat());
+            if (!ctx->create()) return err = "no OpenGL 3.3 core context", false;
+            surface = std::make_unique<QOffscreenSurface>();
+            surface->setFormat(ctx->format());
+            surface->create();
+            if (!ctx->makeCurrent(surface.get())) return err = "the OpenGL context cannot be made current", false;
+            QOpenGLContext* c = ctx.get();
+            gpu::GLSetup gs;
+            gs.getProc = [c](const char* name) { return reinterpret_cast<void*>(c->getProcAddress(name)); };
+            gs.size = [](int& a, int& b) { a = b = 1; };
+            dev = gpu::createOpenGL(gs, err);
+            if (!dev) return false;
+        }
+        gpu::TextureDesc d;
+        d.width = w, d.height = h, d.target = true;
+        color = dev->createTexture(d);
+        d.format = gpu::Format::Depth32F;
+        depth = dev->createTexture(d);
+        return color && depth;
+    }
+    SceneRenderer::Target target() const { return {color, depth}; }
+    ~ProbeGpu() {
+        if (dev) {
+            if (color) dev->destroy(color);
+            if (depth) dev->destroy(depth);
+            dev->finish();
+        }
+        dev.reset();
+    }
+};
+
 int runGlProbe() {
     std::printf("gl-probe: platform %s\n", qPrintable(QGuiApplication::platformName()));
-    QOpenGLContext ctx;
-    ctx.setFormat(QSurfaceFormat::defaultFormat());
-    if (!ctx.create()) {
-        std::printf("gl-probe: FAILED to create an OpenGL 3.3 core context\n");
+    ProbeGpu g;
+    std::string gerr;
+    if (!g.make(800, 600, gerr)) {
+        std::printf("gl-probe: FAILED to make a GPU device: %s\n", gerr.c_str());
         return 1;
     }
-    QOffscreenSurface surface;
-    surface.setFormat(ctx.format());
-    surface.create();
-    if (!ctx.makeCurrent(&surface)) {
-        std::printf("gl-probe: FAILED to make the context current\n");
-        return 1;
-    }
-    auto* f = ctx.functions();
-    std::printf("gl-probe: %s | %s | %s\n", (const char*)f->glGetString(GL_VENDOR), (const char*)f->glGetString(GL_RENDERER),
-                (const char*)f->glGetString(GL_VERSION));
-    QOpenGLFramebufferObjectFormat ff;
-    ff.setAttachment(QOpenGLFramebufferObject::CombinedDepthStencil);
-    ff.setSamples(4);
-    QOpenGLFramebufferObject fbo(800, 600, ff);
+    std::printf("gl-probe: %s\n", g.dev->description().c_str());
     Renderer r;
     QString log;
-    if (!r.initialize(&log)) {
+    if (!r.initialize(*g.dev, &log)) {
         std::printf("gl-probe: renderer FAILED:\n%s\n", qPrintable(log));
         return 1;
     }
-    fbo.bind(); // after initialize(), which leaves framebuffer 0 bound
     Document doc;
     doc.mesh().drawPolyline({{0, 0, 0}, {2, 0, 0}, {2, 1, 0}, {0, 1, 0}}, true);
     for (Id i = 0; i < (Id)doc.mesh().faces.size(); ++i)
@@ -6027,13 +6061,13 @@ int runGlProbe() {
     Preview pv;
     for (int s = 0; s <= 4; ++s) {
         doc.style.faceStyle = (RenderStyle::FaceStyle)s;
-        r.render(doc, cam, pv, 1.0);
+        r.render(doc, cam, pv, 1.0, g.target());
     }
     // Sun shadows, then the Game Mode's soft ones (near map, PCSS).
     doc.style.shadows = true;
-    r.render(doc, cam, pv, 1.0);
+    r.render(doc, cam, pv, 1.0, g.target());
     r.setSoftShadows(true, 10.0);
-    r.render(doc, cam, pv, 1.0);
+    r.render(doc, cam, pv, 1.0, g.target());
     // Cinematic: ray traced shadows from the sun and a lamp, light rays.
     SceneObject lamp;
     lamp.pos = Vec3(3, -1, 1.5);
@@ -6044,33 +6078,33 @@ int runGlProbe() {
     doc.style.lightRays = 1.0;
     QElapsedTimer cineClock;
     cineClock.start();
-    for (int k = 0; k < 3; ++k) r.render(doc, cam, pv, 1.0);
-    f->glFinish();
+    for (int k = 0; k < 3; ++k) r.render(doc, cam, pv, 1.0, g.target());
+    g.dev->finish();
     std::printf("gl-probe: cinematic frame %.1f ms\n", cineClock.nsecsElapsed() / 3e6);
-    GLenum err = f->glGetError();
-    QImage img = fbo.toImage();
-    QSet<QRgb> colors;
-    for (int y = 0; y < img.height(); y += 5)
-        for (int x = 0; x < img.width(); x += 5) colors.insert(img.pixel(x, y));
+    std::vector<uint8_t> rgba;
+    int w = 0, h = 0;
+    const bool read = g.dev->readPixels(g.color, rgba, w, h);
+    QSet<uint32_t> colors;
+    for (int y = 0; read && y < h; y += 5)
+        for (int x = 0; x < w; x += 5) {
+            uint32_t c;
+            std::memcpy(&c, rgba.data() + (size_t(y) * w + x) * 4, 4);
+            colors.insert(c);
+        }
     r.cleanup();
-    fbo.release();
-    std::printf("gl-probe: glError=0x%x, %d distinct colours -> %s\n", err, int(colors.size()),
-                err == GL_NO_ERROR && colors.size() > 10 ? "OK" : "FAILED");
-    return err == GL_NO_ERROR && colors.size() > 10 ? 0 : 1;
+    const bool ok = read && colors.size() > 10;
+    std::printf("gl-probe: %d distinct colours -> %s\n", int(colors.size()), ok ? "OK" : "FAILED");
+    return ok ? 0 : 1;
 }
 
 // Renders a saved model off-screen while orbiting around it and reports the
 // time per frame with each render setting (for finding what is slow).
 int runRenderBench(const QString& path, int frames) {
-    QOpenGLContext ctx;
-    ctx.setFormat(QSurfaceFormat::defaultFormat());
-    QOffscreenSurface surface;
-    if (!ctx.create()) return std::printf("render-bench: no OpenGL 3.3 context\n"), 1;
-    surface.setFormat(ctx.format());
-    surface.create();
-    if (!ctx.makeCurrent(&surface)) return std::printf("render-bench: cannot make the context current\n"), 1;
-    auto* f = ctx.functions();
-    std::printf("render-bench: %s\n", (const char*)f->glGetString(GL_RENDERER));
+    const int W = 1920, H = 1080;
+    ProbeGpu g;
+    std::string gerr;
+    if (!g.make(W, H, gerr)) return std::printf("render-bench: no GPU device: %s\n", gerr.c_str()), 1;
+    std::printf("render-bench: %s\n", g.dev->description().c_str());
     Document doc;
     QString err;
     if (!loadNative(doc, path, nullptr, &err)) return std::printf("render-bench: %s\n", qPrintable(err)), 1;
@@ -6105,15 +6139,9 @@ int runRenderBench(const QString& path, int frames) {
     faces += doc.mesh().aliveFaceCount();
     std::printf("render-bench: %zu instances, %zu definitions; drawn: %d faces (~%d triangles), %d edges\n", doc.state.instances.size(),
                 doc.state.defs.size(), faces, tris, edges);
-    const int W = 1920, H = 1080;
-    QOpenGLFramebufferObjectFormat ff;
-    ff.setAttachment(QOpenGLFramebufferObject::CombinedDepthStencil);
-    ff.setSamples(4);
-    QOpenGLFramebufferObject fbo(W, H, ff);
     Renderer r;
     QString log;
-    if (!r.initialize(&log)) return std::printf("render-bench: renderer failed: %s\n", qPrintable(log)), 1;
-    fbo.bind();
+    if (!r.initialize(*g.dev, &log)) return std::printf("render-bench: renderer failed: %s\n", qPrintable(log)), 1;
     Camera cam;
     cam.setViewport(W, H);
     Vec3 mn, mx;
@@ -6140,8 +6168,8 @@ int runRenderBench(const QString& path, int frames) {
     for (const Config& c : configs) {
         doc.style = saved;
         c.set(doc.style);
-        r.render(doc, cam, pv, 1.0); // warm up (uploads)
-        f->glFinish();
+        r.render(doc, cam, pv, 1.0, g.target()); // warm up (uploads)
+        g.dev->finish();
         QElapsedTimer t;
         double cpu = 0, worst = 0;
         t.start();
@@ -6149,9 +6177,9 @@ int runRenderBench(const QString& path, int frames) {
             cam.orbit(4, 0);
             QElapsedTimer ft;
             ft.start();
-            r.render(doc, cam, pv, 1.0);
+            r.render(doc, cam, pv, 1.0, g.target());
             cpu += ft.nsecsElapsed() / 1e6;
-            f->glFinish();
+            g.dev->finish();
             worst = std::max(worst, ft.nsecsElapsed() / 1e6);
         }
         const double total = t.nsecsElapsed() / 1e6 / frames;
@@ -6164,20 +6192,19 @@ int runRenderBench(const QString& path, int frames) {
         doc.style.shadows = doc.style.cinematic = doc.style.ambientOcclusion = false;
         Camera close = cam;
         close.eye = close.target + (cam.eye - cam.target) * 0.12;
-        r.render(doc, close, pv, 1.0);
-        f->glFinish();
+        r.render(doc, close, pv, 1.0, g.target());
+        g.dev->finish();
         QElapsedTimer t;
         t.start();
         for (int i = 0; i < frames; ++i) {
             close.orbit(4, 0);
-            r.render(doc, close, pv, 1.0);
-            f->glFinish();
+            r.render(doc, close, pv, 1.0, g.target());
+            g.dev->finish();
         }
         const double total = t.nsecsElapsed() / 1e6 / frames;
         std::printf("render-bench: %-22s %7.2f ms/frame (%5.0f fps)\n", "close-up, edges", total, 1000 / total);
     }
     r.cleanup();
-    fbo.release();
     return 0;
 }
 

@@ -694,6 +694,21 @@ void MainWindow::buildMenus() {
     render->addAction(aoAct_);
     render->addAction(antialiasAct_);
     render->addAction(cullAct_);
+    {   // (a viewing preference, not the model's style: kept in the settings, for every view)
+        QAction* fade = render->addAction(QStringLiteral("&Fade Far Detail"));
+        fade->setCheckable(true);
+        fade->setChecked(QSettings().value(QStringLiteral("view/fadeFarDetail"), true).toBool());
+        fade->setStatusTip(QStringLiteral("Leave far trees, rocks, grass and tufts out (func_detail and surfaces), as Game Mode and "
+                                          "Spatia do: big worlds draw much faster."));
+        connect(fade, &QAction::toggled, this, [this](bool on) {
+            QSettings().setValue(QStringLiteral("view/fadeFarDetail"), on);
+            for (const auto* list : {&views_, &fourViews_})
+                for (Viewport* v : *list) {
+                    v->renderer().setDetailReach(on);
+                    v->update();
+                }
+        });
+    }
     view->addSeparator();
     view->addAction(acts_["instructor"]);
 
@@ -3501,14 +3516,7 @@ void MainWindow::traceImage() {
 
 void MainWindow::about() {
     // What the program runs on: OpenGL of the viewport, Qt, system, compiler.
-    QString gl = QStringLiteral("unknown");
-    if (viewport_->context()) {
-        viewport_->makeCurrent();
-        if (auto* f = viewport_->context()->functions())
-            gl = QStringLiteral("%1 (%2)").arg(QString::fromLatin1(reinterpret_cast<const char*>(f->glGetString(GL_RENDERER))),
-                                              QString::fromLatin1(reinterpret_cast<const char*>(f->glGetString(GL_VERSION))));
-        viewport_->doneCurrent();
-    }
+    const QString gl = viewport_->backendName();   // (the GPU the viewport draws on: Vulkan's, or OpenGL's)
 #if defined(__clang__)
     const QString compiler = QStringLiteral("Clang %1.%2").arg(__clang_major__).arg(__clang_minor__);
 #elif defined(__GNUC__)

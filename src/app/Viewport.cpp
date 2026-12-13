@@ -3,8 +3,6 @@
 #include "BoneTool.h"
 #include "Icons.h"
 
-#include <QOpenGLContext>
-#include <QOpenGLFunctions>
 #include "WeightTool.h"
 
 #include "BendTool.h"
@@ -21,6 +19,7 @@
 #include "io/ImageUtil.h"
 #include "io/NativeFormat.h"
 
+#include <QSettings>
 #include <QApplication>
 #include <QDragEnterEvent>
 #include <QJsonDocument>
@@ -40,29 +39,25 @@
 
 namespace forma {
 
-Viewport::Viewport(Document* doc, QWidget* parent) : QOpenGLWidget(parent), doc_(doc) {
+Viewport::Viewport(Document* doc, QWidget* parent) : GpuWidget(parent), doc_(doc) {
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
     setAcceptDrops(true);
     setMinimumSize(200, 150);
-    QSurfaceFormat fmt = format();
-    fmt.setSamples(4); // multisampled FBO; does not require an MSAA window visual
-    setFormat(fmt);
+    // far detail (func_detail's trees and rocks, a surface's grass and tufts) fades out, as in Game Mode and Spatia
+    // (View > Render > Fade Far Detail)
+    renderer().setDetailReach(QSettings().value(QStringLiteral("view/fadeFarDetail"), true).toBool());
     inference_ = std::make_unique<InferenceEngine>(*doc_, camera_);
     setTool(ToolId::Select);
     animTimer_ = new QTimer(this);
     animTimer_->setInterval(33);
     connect(animTimer_, &QTimer::timeout, this, [this] {
-        if (renderer_.animated()) update();
+        if (renderer().animated()) update();
     });
     animTimer_->start();
 }
 
-Viewport::~Viewport() {
-    makeCurrent();
-    renderer_.cleanup();
-    doneCurrent();
-}
+Viewport::~Viewport() { releaseGpu(); }
 
 void Viewport::setTool(ToolId id) {
     qInfo("tool: %s", qPrintable(Icons::toolIconName(id)));
@@ -195,22 +190,16 @@ void Viewport::setPerspective(bool on) {
 // GL
 // ---------------------------------------------------------------------------
 
-void Viewport::initializeGL() {
-    QString log;
-    glOk_ = renderer_.initialize(&log);
-    if (auto* f = context() ? context()->functions() : nullptr)
-        qInfo("OpenGL: %s | %s | %s", reinterpret_cast<const char*>(f->glGetString(GL_VENDOR)),
-              reinterpret_cast<const char*>(f->glGetString(GL_RENDERER)), reinterpret_cast<const char*>(f->glGetString(GL_VERSION)));
-    if (!glOk_) {
-        qCritical("OpenGL could not be initialised: %s", qPrintable(log));
-        glError_ = log;
-        QTimer::singleShot(0, this, [this, log] { emit glFailed(log); });
-    }
+void Viewport::renderReady() {
+    if (!renderOk()) emit glFailed(renderError());
 }
 
-void Viewport::resizeGL(int, int) { camera_.setViewport(width(), height()); }
+void Viewport::resizeEvent(QResizeEvent* e) {
+    GpuWidget::resizeEvent(e);
+    camera_.setViewport(width(), height());
+}
 
-void Viewport::paintGL() {
+void Viewport::drawFrame() {
     camera_.setViewport(width(), height());
     doc_->mesh().viewHint = camera_.eye;
     doc_->mesh().groundFacesDown = false;
@@ -277,18 +266,13 @@ void Viewport::paintGL() {
             for (const auto& ed : E) pv.line(k[ed[0]], k[ed[1]], Color::rgb8(0, 110, 230), 1.5f);
         }
     }
-    renderer_.setHeatBone(activeBone_);
-    if (glOk_) renderer_.render(*doc_, camera_, pv, devicePixelRatioF());
+    renderer().setHeatBone(activeBone_);
+    renderer().render(*doc_, camera_, pv, devicePixelRatioF());
 
-    QPainter p(this);
+    // what Qt paints over the model: into a picture, drawn over the frame
+    QImage overlay = overlayImage();
+    QPainter p(&overlay);
     p.setRenderHint(QPainter::Antialiasing, true);
-    if (!glOk_) {
-        p.fillRect(rect(), QColor(230, 230, 230));
-        p.setPen(Qt::black);
-        p.drawText(rect().adjusted(20, 20, -20, -20), Qt::AlignCenter | Qt::TextWordWrap,
-                   QStringLiteral("OpenGL 3.3 core profile is required but could not be initialised.\n\n") + glError_);
-        return;
-    }
     paintOverlay(p, pv);
     if (tool_) tool_->paintOverlay(p);
     if (doc_->posing()) {   // (Pose Mode: said in the view, so the model bent isn't taken for the model)
@@ -322,11 +306,13 @@ void Viewport::paintGL() {
             p.drawRect(rect().adjusted(1, 1, -1, -1));
         }
     }
+    p.end();
+    renderer().drawOverlay(overlay);
     emit painted();
 }
 
 void Viewport::focusInEvent(QFocusEvent* e) {
-    QOpenGLWidget::focusInEvent(e);
+    GpuWidget::focusInEvent(e);
     emit activated();
     update();
 }
@@ -580,7 +566,7 @@ bool Viewport::event(QEvent* e) {
             return true;
         }
     }
-    return QOpenGLWidget::event(e);
+    return GpuWidget::event(e);
 }
 
 void Viewport::keyPressEvent(QKeyEvent* e) {
@@ -629,7 +615,7 @@ void Viewport::keyPressEvent(QKeyEvent* e) {
         update();
         return;
     }
-    QOpenGLWidget::keyPressEvent(e);
+    GpuWidget::keyPressEvent(e);
 }
 
 int Viewport::axisArrowForKey(int key) {
@@ -667,13 +653,13 @@ void Viewport::keyReleaseEvent(QKeyEvent* e) {
         update();
         return;
     }
-    QOpenGLWidget::keyReleaseEvent(e);
+    GpuWidget::keyReleaseEvent(e);
 }
 
 void Viewport::leaveEvent(QEvent* e) {
     mouseInside_ = false;
     update();
-    QOpenGLWidget::leaveEvent(e);
+    GpuWidget::leaveEvent(e);
 }
 
 // ---------------------------------------------------------------------------
@@ -730,7 +716,7 @@ void Viewport::dragLeaveEvent(QDragLeaveEvent* e) {
     dragPrefab_.reset();
     dragPrefabHit_ = false;
     update();
-    QOpenGLWidget::dragLeaveEvent(e);
+    GpuWidget::dragLeaveEvent(e);
 }
 
 void Viewport::dropEvent(QDropEvent* e) {

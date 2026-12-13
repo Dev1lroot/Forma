@@ -8,10 +8,10 @@
 #include <QCoreApplication>
 #include <QOffscreenSurface>
 #include <QOpenGLContext>
-#include <QOpenGLFramebufferObject>
 #include <QSurfaceFormat>
 
 #include <cmath>
+#include <cstring>
 #include <map>
 #include <tuple>
 
@@ -226,7 +226,23 @@ OffscreenRenderer::~OffscreenRenderer() = default;
 
 bool OffscreenRenderer::ensure() {
     if (failed_) return false;
-    if (renderer_) return context_->makeCurrent(surface_.get());
+    if (renderer_) return !context_ || context_->makeCurrent(surface_.get());
+    QString log;
+    // Vulkan without a window first (FORMA_RENDERER=opengl: OpenGL), then OpenGL on an offscreen surface
+    if (qgetenv("FORMA_RENDERER").toLower() != "opengl" && gpu::vulkanBuilt()) {
+        gpu::VulkanSetup s;
+        s.software = qgetenv("FORMA_RENDERER").toLower() == "llvmpipe";
+        s.size = [](int& w, int& h) { w = h = 1; };
+        std::string err;
+        device_ = gpu::createVulkan(s, err);
+        if (device_) {
+            renderer_ = std::make_unique<Renderer>();
+            if (renderer_->initialize(*device_, &log)) return true;
+            qWarning("Offscreen renderer (Vulkan): %s", qPrintable(log));
+            renderer_.reset();
+            device_.reset();
+        }
+    }
     context_ = std::make_unique<QOpenGLContext>();
     context_->setFormat(QSurfaceFormat::defaultFormat());
     surface_ = std::make_unique<QOffscreenSurface>();
@@ -240,23 +256,40 @@ bool OffscreenRenderer::ensure() {
         failed_ = true;
         return false;
     }
+    QOpenGLContext* ctx = context_.get();
+    gpu::GLSetup gs;
+    gs.getProc = [ctx](const char* name) { return reinterpret_cast<void*>(ctx->getProcAddress(name)); };
+    gs.size = [](int& w, int& h) { w = h = 1; };
+    std::string err;
+    device_ = gpu::createOpenGL(gs, err);
     renderer_ = std::make_unique<Renderer>();
-    QString log;
-    if (!renderer_->initialize(&log)) {
-        qWarning("Offscreen renderer: %s", qPrintable(log));
+    if (!device_ || !renderer_->initialize(*device_, &log)) {
+        qWarning("Offscreen renderer: %s", device_ ? qPrintable(log) : err.c_str());
         renderer_.reset();
+        device_.reset();
         failed_ = true;
         return false;
     }
     return true;
 }
 
+void OffscreenRenderer::release() {
+    if (context_) context_->doneCurrent();
+}
+
 void OffscreenRenderer::shutdown() {
-    if (renderer_ && context_->makeCurrent(surface_.get())) {
+    if (renderer_ && (!context_ || context_->makeCurrent(surface_.get()))) {
+        if (device_) {
+            if (color_) device_->destroy(color_);
+            if (depth_) device_->destroy(depth_);
+        }
         renderer_->cleanup();
-        context_->doneCurrent();
+        renderer_.reset();
+        device_.reset();
+        release();
     }
     renderer_.reset();
+    device_.reset();
     context_.reset();
     surface_.reset();
     failed_ = true;
@@ -265,20 +298,34 @@ void OffscreenRenderer::shutdown() {
 QImage OffscreenRenderer::renderDocument(Document& doc, const Camera& cam, int size) {
     if (!ensure()) return {};
     QImage out;
-    {
-        QOpenGLFramebufferObjectFormat ff;
-        ff.setAttachment(QOpenGLFramebufferObject::CombinedDepthStencil);
-        ff.setSamples(4);
-        QOpenGLFramebufferObject fbo(size, size, ff);
-        if (fbo.isValid() && fbo.bind()) {
-            renderer_->invalidate();
-            renderer_->render(doc, cam, Preview(), 1.0);
-            animated_ = renderer_->animated();
-            out = fbo.toImage();
-            fbo.release();
+    const int px = std::max(1, size) * 2;   // (drawn twice the size, smoothed down: edges without steps)
+    if (targetSize_ != px) {
+        if (color_) device_->destroy(color_);
+        if (depth_) device_->destroy(depth_);
+        gpu::TextureDesc d;
+        d.width = d.height = px;
+        d.target = true;
+        color_ = device_->createTexture(d);
+        d.format = gpu::Format::Depth32F;
+        depth_ = device_->createTexture(d);
+        targetSize_ = px;
+    }
+    if (color_ && depth_) {
+        Camera c = cam;
+        c.setViewport(size, size);
+        renderer_->invalidate();
+        renderer_->render(doc, c, Preview(), 2.0, {color_, depth_});
+        animated_ = renderer_->animated();
+        device_->finish();
+        std::vector<uint8_t> rgba;
+        int w = 0, h = 0;
+        if (device_->readPixels(color_, rgba, w, h) && w == px && h == px) {
+            QImage img(w, h, QImage::Format_RGBA8888);
+            for (int y = 0; y < h; ++y) std::memcpy(img.scanLine(h - 1 - y), rgba.data() + size_t(y) * w * 4, size_t(w) * 4);
+            out = img.scaled(size, size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_ARGB32_Premultiplied);
         }
     }
-    context_->doneCurrent();
+    release();
     return out;
 }
 
@@ -409,11 +456,11 @@ QImage OffscreenRenderer::modelView(const ModelState& state, const Vec3& eye, co
 
 bool OffscreenRenderer::compileShader(const std::string& source, QString* log) {
     if (!ensure()) {
-        if (log) *log = QStringLiteral("OpenGL is unavailable.");
+        if (log) *log = QStringLiteral("No GPU is available (Vulkan or OpenGL 3.3).");
         return false;
     }
     const bool ok = renderer_->compileSurfaceShader(source, log);
-    context_->doneCurrent();
+    release();
     return ok;
 }
 

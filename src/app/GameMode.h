@@ -15,7 +15,7 @@
 #include "render/Renderer.h"
 
 #include <QElapsedTimer>
-#include <QOpenGLWidget>
+#include "GpuWidget.h"
 #include <QPoint>
 
 #include <algorithm>
@@ -54,7 +54,7 @@ private:
     Vec3 spot_;
 };
 
-class GameWindow : public QOpenGLWidget {
+class GameWindow : public GpuWidget {
     Q_OBJECT
 public:
     explicit GameWindow(QWidget* parent = nullptr);
@@ -65,9 +65,7 @@ public:
     Walker& walker() { return walker_; }
     const CollisionWorld& world() const { return world_; }
     const WalkerParams& walkerParams() const { return walker_.params(); }
-    bool renderOk() const { return glOk_; }
     const Camera& camera() const { return camera_; } // as of the last frame
-    const Renderer& renderer() const { return renderer_; }
     bool mouseCaptured() const { return captured_; }
     // Runs the simulation with the keys currently held.
     void simulate(double seconds);
@@ -78,8 +76,8 @@ public:
     void useAimed();
 
 protected:
-    void initializeGL() override;
-    void paintGL() override;
+    void renderReady() override;
+    void drawFrame() override;
     void keyPressEvent(QKeyEvent* e) override;
     void keyReleaseEvent(QKeyEvent* e) override;
     void mousePressEvent(QMouseEvent* e) override;
@@ -100,10 +98,7 @@ private:
     Vec3 spawn_;
     double spawnYaw_ = 0;
     Camera camera_;
-    Renderer renderer_;
     double shadowRadius_ = 40.0;
-    bool glOk_ = false;
-    QString glError_;
     std::set<int> held_;
     QElapsedTimer clock_;
     bool captured_ = false;

@@ -250,7 +250,7 @@ bool bakeMaterials(ModelState& st, const RenderStyle& style, const MaterialBakeS
     };
     if (st.editing != kNone) return fail("close the component being edited first");
     Renderer* R = OffscreenRenderer::instance().glRenderer();
-    if (!R) return fail("OpenGL is not available");
+    if (!R) return fail("no GPU is available (Vulkan or OpenGL 3.3)");
     MaterialBakeReport rep;
     Document doc;
     doc.state.materials = st.materials;
