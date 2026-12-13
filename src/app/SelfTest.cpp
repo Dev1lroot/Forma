@@ -1261,6 +1261,41 @@ int runSelfTest(MainWindow& w) {
         doc.undo();
         vp->setTool(ToolId::Select);
 
+        // Loose geometry moved live (Move, Rotate, Scale): the engine keeps its caches while what moves is left
+        // out of snapping; a still corner snaps, and nothing snaps to where the moving square was.
+        {
+            doc.beginOp("Squares");
+            Mesh& m = d.mesh();
+            m.drawPolyline({{90, 0, 0}, {91, 0, 0}, {91, 1, 0}, {90, 1, 0}}, true);
+            const std::vector<Id> mv = m.drawPolyline({{93, 0, 0}, {94, 0, 0}, {94, 1, 0}, {93, 1, 0}}, true);
+            doc.commitOp();
+            std::set<Id> moving;
+            for (Id e : mv)
+                if (e >= 0 && e < (Id)m.edges.size()) moving.insert({m.edges[e].v[0], m.edges[e].v[1]});
+            vp->setStandardView(Vec3(0, 0, -1));
+            vp->camera().zoomExtents(Vec3(89, -1, 0), Vec3(97, 2, 0));
+            d.pump();
+            eng.resetMemory();
+            InferenceEngine::Options away;
+            away.excludeVerts = &moving;
+            QPointF still = d.screen(Vec3(91, 1, 0)) + QPointF(1, 1);
+            eng.infer(still.x(), still.y(), away);   // (the caches made before the move)
+            doc.beginOp("Move live");
+            eng.holdStill(&m);
+            for (Id v : moving) m.vertices[v].p = m.vertices[v].p + Vec3(2, 0, 0);
+            m.markGeometryMoved();
+            InferenceResult r = eng.infer(still.x(), still.y(), away);
+            d.check(!moving.empty() && r.type == InferenceResult::Endpoint && r.p.nearlyEquals(Vec3(91, 1, 0), 1e-9),
+                    "a still corner snaps while geometry moves live (caches held)");
+            QPointF was = d.screen(Vec3(93, 1, 0)) + QPointF(1, 1);
+            r = eng.infer(was.x(), was.y(), away);
+            d.check(r.type != InferenceResult::Endpoint && r.type != InferenceResult::Midpoint,
+                    "nothing snaps to where the moving geometry was");
+            eng.holdStill(nullptr);
+            doc.cancelOp();
+            doc.undo();
+        }
+
         // Rotated component: parallel / perpendicular to its edge, from a free point on the ground.
         const double ang = 0.5;
         doc.beginOp("Rotate");
@@ -2411,17 +2446,21 @@ int runSelfTest(MainWindow& w) {
         Camera& cam = vp->camera();
         cam.eye = Vec3(2, -6, 8);
         cam.target = Vec3(2, 2, 0.5);
-        d.pump();
+        // (frames compared pixel for pixel: without light probes, taken a face a frame)
+        const int probes = vp->renderer().reflections();
+        vp->renderer().setReflections(0);
+        auto settle = [&] { d.pump(); };
+        settle();
         const QImage top = vp->grabFramebuffer();
         QAction* sun = w.findChild<QAction*>(QStringLiteral("sun"));
         QAction* cull = w.findChild<QAction*>(QStringLiteral("backfaceculling"));
         d.check(sun && cull && sun->isChecked() && !cull->isChecked(), "View > Render has Sun (on) and Backface Culling (off)");
         if (sun && cull) {
             sun->trigger();
-            d.pump();
+            settle();
             d.check(diffCount(top, vp->grabFramebuffer(), nullptr) > 500, "switching the sun off changes the lighting");
             sun->trigger();
-            d.pump();
+            settle();
             d.check(diffCount(top, vp->grabFramebuffer(), nullptr) == 0, "switching it back restores the frame");
 
             // Evening: the same scene gets darker and warmer.
@@ -2492,6 +2531,7 @@ int runSelfTest(MainWindow& w) {
             d.check(diffCount(mirroredFront, vp->grabFramebuffer(), nullptr) == 0, "a mirrored component is still drawn from its front");
         }
         doc.style = RenderStyle();
+        vp->renderer().setReflections(probes);
     }
 
     // The style survives saving, which is also how the game window gets it.
@@ -3045,6 +3085,9 @@ int runSelfTest(MainWindow& w) {
         white.color = Color(1, 1, 1);
         setMat(white);
         doc.style.sunAltitude = -30; // night: only the lamps
+        // (the lamps' own light alone: light probes would carry it on, bounced, beyond their range)
+        const int probes = vp->renderer().reflections();
+        vp->renderer().setReflections(0);
         QImage dark = frame();
         // A point on the plane well outside the lamp's range that is on screen
         // (the viewport's size depends on the window layout).
@@ -3107,6 +3150,7 @@ int runSelfTest(MainWindow& w) {
         QImage dirLit = frame();
         d.check(qGray(pixel(dirLit, far_).rgb()) > qGray(pixel(dark, far_).rgb()) + 20, "a directional light reaches everywhere");
         doc.state.objects[dirId].alive = false;
+        vp->renderer().setReflections(probes);
         // More lamps than the shader takes must not break anything.
         for (int i = 0; i < 30; ++i) {
             SceneObject many;
@@ -4591,6 +4635,8 @@ int runSelfTest(MainWindow& w) {
             return qGray(im.pixel(int(q.x() * dpr), int(q.y() * dpr)));
         };
         const Vec3 behind(1.4, 0, 0), front(-2.0, -1.5, 0);
+        const int probes = vp->renderer().reflections();   // (direct light and rays alone, as their checks expect)
+        vp->renderer().setReflections(0);
         const QImage plain = frame();
         doc.style.cinematic = true;
         doc.style.lightRays = 0;
@@ -4610,6 +4656,7 @@ int runSelfTest(MainWindow& w) {
         std::printf("    light rays: mean brightness %.1f -> %.1f\n", 16.0 * sumNo / (traced.width() * traced.height()),
                     16.0 * sumRays / (traced.width() * traced.height()));
         d.check(sumRays > sumNo * 1.02, "light rays make the air around the lamp glow");
+        vp->renderer().setReflections(probes);
         // Daytime: the sun's shadow is ray traced too.
         doc.style.sunAltitude = 40;
         doc.style.sunAzimuth = 270; // from the -x side: the wall shades +x

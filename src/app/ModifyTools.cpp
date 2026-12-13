@@ -991,7 +991,8 @@ void PushPullTool::mouseMove(const MouseEvent& e) {
             double sx0, sy0;
             const bool onScreen = cam().project(start_ + normal_ * dist_, sx0, sy0);
             double bestPx = 10.0;
-            for (Id g = 0; g < (Id)m.faces.size() && onScreen; ++g) {
+            // (only the faces the push line crosses: by the engine's tree, not every face of a big mesh)
+            for (Id g : onScreen ? engine().facesAlong(start_, normal_) : std::vector<Id>{}) {
                 const Face& G = m.faces[g];
                 if (!G.alive || G.hidden || faces_.count(g) || g == face_) continue;
                 if (std::fabs(G.normal.dot(normal_)) < 1 - 1e-6) continue;
@@ -1304,6 +1305,7 @@ void TransformTool::applyPose(const Mat4& mt) {
 
 void TransformTool::applyLive(const Mat4& mt) {
     if (posingBones_) return applyPose(mt);
+    engine().holdStill(&mesh());   // (what moves is excluded from snapping: the rest's caches stay)
     for (const auto& [b, k, at] : boneOrig_) (k ? doc().state.activeSkeleton().bones[b].tail : doc().state.activeSkeleton().bones[b].head) = mt.transformPoint(at);
     Mesh& m = mesh();
     for (auto& [v, p] : orig_) m.vertices[v].p = mt.transformPoint(p);
@@ -1317,6 +1319,7 @@ void TransformTool::applyLive(const Mat4& mt) {
 }
 
 void TransformTool::finish(const Mat4& mt) {
+    engine().holdStill(nullptr);
     if (posingBones_) {
         applyPose(mt);
         posingBones_ = false;
@@ -1356,6 +1359,7 @@ void TransformTool::finish(const Mat4& mt) {
 }
 
 void TransformTool::cancelLive() {
+    engine().holdStill(nullptr);
     if (posingBones_) {
         doc().setPoseTurns(poseOrig_);
         posingBones_ = false;

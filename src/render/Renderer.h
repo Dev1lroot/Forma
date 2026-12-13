@@ -38,6 +38,10 @@ public:
     bool softShadows() const { return soft_; }
     // a world walked in (Game Mode): far detail left out, as Spatia does (animus::SceneRenderer::setDetailReach)
     void setDetailReach(bool on) { reach_ = on; if (scene_) scene_->setDetailReach(on); }
+    // reflections and the light around from light probes (animus::SceneRenderer::setReflections): their size, 0 none
+    void setReflections(int size) { reflections_ = size; if (scene_) scene_->setReflections(size); }
+    bool probesSettled() const { return !scene_ || scene_->probesSettled(); }
+    int reflections() const { return reflections_; }
 
     using BakeBatch = SceneRenderer::BakeBatch;
     static constexpr int kBakeStride = SceneRenderer::kBakeStride;
@@ -54,6 +58,7 @@ private:
     gpu::Device* device_ = nullptr;
     std::unique_ptr<SceneRenderer> scene_;
     bool soft_ = false, reach_ = false;
+    int reflections_ = 0;
     double softRadius_ = 40.0;
 };
 

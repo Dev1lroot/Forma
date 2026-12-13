@@ -45,7 +45,7 @@ double InferenceEngine::pixelDistance(const Vec3& p, double px, double py) const
 const InferenceEngine::MeshBoxes& InferenceEngine::boxesOf(const Mesh& m) const {
     if (boxes_.size() > 4096) boxes_.clear(); // meshes come and go (undo, deleted components)
     MeshBoxes& b = boxes_[&m];
-    if (b.revision == m.revision && b.faces.size() == m.faces.size()) return b;
+    if (fresh(m, b.revision) && b.faces.size() == m.faces.size()) return b;
     b.revision = m.revision;
     b.any = false;
     b.faces.assign(m.faces.size(), Box());
@@ -168,7 +168,7 @@ void InferenceEngine::buildBvhNode(Bvh& b, const std::vector<Box>& boxes, const 
 const InferenceEngine::MeshBvh& InferenceEngine::bvhOf(const Mesh& m) const {
     if (bvh_.size() > 4096) bvh_.clear(); // meshes come and go (undo, deleted components)
     MeshBvh& t = bvh_[&m];
-    if (t.built && t.revision == m.revision && t.nv == m.vertices.size() && t.ne == m.edges.size() && t.nf == m.faces.size())
+    if (t.built && fresh(m, t.revision) && t.nv == m.vertices.size() && t.ne == m.edges.size() && t.nf == m.faces.size())
         return t;
     t.built = true;
     t.revision = m.revision;
@@ -266,7 +266,7 @@ const InferenceEngine::ScreenIndex& InferenceEngine::screenIndex() const {
     const Mesh& m = doc_.mesh();
     ScreenIndex& s = screen_;
     const Mat4& vp = cam_.viewProjection();
-    if (s.built && s.mesh == &m && s.revision == m.revision && s.nv == m.vertices.size() && s.ne == m.edges.size() &&
+    if (s.built && s.mesh == &m && fresh(m, s.revision) && s.nv == m.vertices.size() && s.ne == m.edges.size() &&
         s.nf == m.faces.size() && s.width == cam_.width && s.height == cam_.height && s.perspective == cam_.perspective &&
         std::equal(std::begin(vp.m), std::end(vp.m), std::begin(s.vp.m)))
         return s;
@@ -436,6 +436,14 @@ bool InferenceEngine::rayHitsBox(const Box& b, const Ray& r) {
         if (t0 > t1) return false;
     }
     return true; // a parallel camera's ray runs both ways: t < 0 counts too
+}
+
+std::vector<Id> InferenceEngine::facesAlong(const Vec3& p, const Vec3& dir) const {
+    std::vector<Id> out;
+    const Mesh& m = doc_.mesh();
+    const Ray line{p, dir};
+    queryBvh(bvhOf(m).faces, [&](const Box& x) { return rayHitsBox(x, line); }, [&](Id f) { out.push_back(f); });
+    return out;
 }
 
 bool InferenceEngine::boxContains(const Box& b, const Mat4& xf, const Vec3& p, double tol) const {

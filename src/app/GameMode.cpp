@@ -190,12 +190,14 @@ bool GameWindow::load(const QString& path, const Vec3& feet, double yaw, QString
     shadowRadius_ = any ? std::clamp((mx - mn).length() * 0.6, 6.0, 40.0) : 40.0;
     renderer().setSoftShadows(true, shadowRadius_);
     renderer().setDetailReach(true);
+    renderer().setReflections(QSettings().value(QStringLiteral("view/reflections"), true).toBool() ? 128 : 0);
     return true;
 }
 
 void GameWindow::renderReady() {
     renderer().setSoftShadows(true, shadowRadius_);
     renderer().setDetailReach(true);
+    renderer().setReflections(QSettings().value(QStringLiteral("view/reflections"), true).toBool() ? 128 : 0);
     clock_.start();
 }
 

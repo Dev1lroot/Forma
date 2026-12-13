@@ -78,6 +78,12 @@ public:
     static Color squareColor() { return Color::rgb8(0, 190, 210); }
 
     InferenceResult infer(double px, double py, const Options& opt);
+    // A tool moving geometry live (Move, Rotate, Scale) changes the mesh on every mouse move, but what moves is
+    // excluded from snapping: the mesh's caches (boxes, trees, screen index) stay as they are until it lets go
+    // (nullptr), rather than being built again over the whole mesh at each move.
+    void holdStill(const Mesh* m) { held_ = m; }
+    // Faces of the mesh being edited that the line through p along dir crosses (by their boxes; any order).
+    std::vector<Id> facesAlong(const Vec3& p, const Vec3& dir) const;
     PickResult pick(double px, double py, double edgeTolPx = 6.0, const std::set<Id>* excludeVerts = nullptr) const;
     Id pickFace(double px, double py, double* tOut = nullptr, const std::set<Id>* excludeVerts = nullptr) const;
     // World normal of the front-most face under the cursor, loose or of a
@@ -163,6 +169,9 @@ private:
         std::vector<Box> faces;
     };
     const MeshBoxes& boxesOf(const Mesh& m) const;
+    const Mesh* held_ = nullptr;
+    // A cache made at revision rev still serves m: unchanged, or held still while what moves is excluded.
+    bool fresh(const Mesh& m, uint64_t rev) const { return rev == m.revision || (held_ == &m && rev != 0); }
     // The box, placed by xf, projects within tolPx of the cursor (true when
     // it reaches behind the camera: not worth working out).
     bool boxNearCursor(const Box& b, const Mat4& xf, double px, double py, double tolPx) const;

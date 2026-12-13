@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "OffscreenRenderer.h"
+#include <QSettings>
 
 #include "Renderer.h"
 #include "core/Components.h"
@@ -314,7 +315,10 @@ QImage OffscreenRenderer::renderDocument(Document& doc, const Camera& cam, int s
         Camera c = cam;
         c.setViewport(size, size);
         renderer_->invalidate();
+        renderer_->setReflections(QSettings().value(QStringLiteral("view/reflections"), true).toBool() ? 128 : 0);
         renderer_->render(doc, c, Preview(), 2.0, {color_, depth_});
+        // (drawn once: again till the light probes are all taken, a face of one a frame)
+        for (int i = 0; i < 200 && !renderer_->probesSettled(); ++i) renderer_->render(doc, c, Preview(), 2.0, {color_, depth_});
         animated_ = renderer_->animated();
         device_->finish();
         std::vector<uint8_t> rgba;

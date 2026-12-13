@@ -47,6 +47,7 @@ Viewport::Viewport(Document* doc, QWidget* parent) : GpuWidget(parent), doc_(doc
     // far detail (func_detail's trees and rocks, a surface's grass and tufts) fades out, as in Game Mode and Spatia
     // (View > Render > Fade Far Detail)
     renderer().setDetailReach(QSettings().value(QStringLiteral("view/fadeFarDetail"), true).toBool());
+    renderer().setReflections(QSettings().value(QStringLiteral("view/reflections"), true).toBool() ? 128 : 0);
     inference_ = std::make_unique<InferenceEngine>(*doc_, camera_);
     setTool(ToolId::Select);
     animTimer_ = new QTimer(this);

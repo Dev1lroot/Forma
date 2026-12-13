@@ -708,6 +708,19 @@ void MainWindow::buildMenus() {
                     v->update();
                 }
         });
+        QAction* refl = render->addAction(QStringLiteral("&Reflections"));
+        refl->setCheckable(true);
+        refl->setChecked(QSettings().value(QStringLiteral("view/reflections"), true).toBool());
+        refl->setStatusTip(QStringLiteral("Reflections and the light around taken from the scene itself (light probes, a square "
+                                          "50 m wide each), in the views and in Game Mode."));
+        connect(refl, &QAction::toggled, this, [this](bool on) {
+            QSettings().setValue(QStringLiteral("view/reflections"), on);
+            for (const auto* list : {&views_, &fourViews_})
+                for (Viewport* v : *list) {
+                    v->renderer().setReflections(on ? 128 : 0);
+                    v->update();
+                }
+        });
     }
     view->addSeparator();
     view->addAction(acts_["instructor"]);
