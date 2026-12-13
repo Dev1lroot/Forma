@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "Renderer.h"
+#include "render/MeshDraw.h"
 #include <cstring>
 
 #include "core/Components.h"
@@ -1406,61 +1407,61 @@ void Renderer::buildMesh(MeshGpu& g, const Mesh& m, const Document& doc, Id def,
         g.faceTris.resize(m.faces.size());
     }
 
-    // ---- shared by the chunks built
+    // ---- each chunk built: Animus' render/MeshDraw makes its triangles, they are put in its buffers here
     const bool makesSurface = !heat && materialsMakeSurface(doc.state.materials);
-    bool relief = false;   // (relief is cut across a chunk's border: it is given its neighbours too)
-    if (makesSurface)
-        for (const Material& mm : doc.state.materials) relief = relief || mm.surface.hasRelief() || shaderDisplaceDetail(mm) > 0;
     size_t totalFaces = 0;
     for (const MeshChunk& c : g.chunks) totalFaces += c.faces.size();
-    using PaintList = std::vector<std::pair<int, float>>;
-    std::vector<PaintList> paintOf(m.vertices.size());
-    std::vector<std::vector<std::array<Id, 3>>> faceTriIds(m.faces.size());
-    auto key = vertexFaceKey;
-
-    struct Entry {
-        std::vector<float> data;
-        Batch b;
-    };
-    auto colorOf = [&](Id mat, bool front) {
-        const Material* mm = doc.material(mat);
-        if (!mm) return front ? st.frontColor : st.backColor;
-        Color c = mm->color;
-        c.a = mm->opacity;
-        return c;
-    };
-    auto put = [](std::vector<float>& d, const Vec3& p, const Vec3& n, const Vec2& uf, const Vec2& ub, const Color& cf, const Color& cb,
-                  float layer, float part, float seed, float height) {
-        const float vals[kFaceStride] = {(float)p.x, (float)p.y, (float)p.z, (float)n.x, (float)n.y, (float)n.z,
-                                         (float)uf.x, (float)uf.y, (float)ub.x, (float)ub.y,
-                                         cf.r, cf.g, cf.b, cf.a, cb.r, cb.g, cb.b, cb.a, layer, part, seed, height};
-        d.insert(d.end(), vals, vals + kFaceStride);
-    };
-    // Layers are composited over each other in material id order, so a vertex's normalised weights turn into
-    // "over" opacities.
-    auto alphaAt = [](const PaintList& P, Id L) {
-        double rest = 1;
-        for (const auto& [mat, w] : P) rest -= w;
-        double cum = std::max(rest, 0.0);
-        for (Id mat = -1;;) {
-            Id next = std::numeric_limits<Id>::max();   // next material id above `mat` present at this vertex
-            float wn = 0;
-            for (const auto& [pm, w] : P)
-                if (pm > mat && pm < next) next = pm, wn = w;
-            if (next == std::numeric_limits<Id>::max()) return 0.0f;
-            cum += wn;
-            if (next == L) return cum > 1e-9 ? (float)(wn / cum) : 0.0f;
-            mat = next;
-        }
-    };
-
-    struct Corner {
-        Vec3 p, rest, n;   // drawn here; its texture taken at rest (on the face, before its relief moved it)
-        const PaintList* paint;
-        Id vid;            // (kNone: made by the relief)
-        float height;
-        float pinned = 0;  // (a cut vertex a shader's displace() must leave: aSurf's seed)
-    };
+    MeshDrawSource src;
+    src.mesh = &m;
+    src.materials = &doc.state.materials;
+    src.frontColor = st.frontColor, src.backColor = st.backColor;
+    src.surfaces = makesSurface;
+    src.heightOf = [&](Id mat) { return heightImage(doc, mat); };
+    if (heat)
+        src.heat = [&](Id, Id vid, Color& c) {
+            if (vid == kNone) return c = heatColor(defHeat >= 0 ? defHeat : 0), true;
+            if (defHeat >= 0) return false;
+            auto hw = heatOf.find(vid);   // (each vertex its own weight)
+            c = heatColor(hw != heatOf.end() ? hw->second : 0.0f);
+            return true;
+        };
+    else
+        // a face's mask tiles: each on its cell of a page (sent when it changed), and on each page a run of the
+        // index for the box of them there
+        src.placeMask = [&](Id f, const FaceMask& mk) {
+            struct OnPage {
+                int x0 = INT_MAX, y0 = INT_MAX, x1 = INT_MIN, y1 = INT_MIN;
+                bool has[kMaskSlots] = {}, colour = false;
+                std::vector<std::pair<MaskTileKey, int>> cells;
+            };
+            std::map<int, OnPage> pages;
+            for (const auto& [key, tile] : mk.tiles) {
+                const int cell = maskSlot(g, f, mk, key);
+                OnPage& op = pages[cell / (kMaskPageCells * kMaskPageCells)];
+                op.x0 = std::min(op.x0, key.first), op.x1 = std::max(op.x1, key.first);
+                op.y0 = std::min(op.y0, key.second), op.y1 = std::max(op.y1, key.second);
+                op.cells.push_back({key, cell % (kMaskPageCells * kMaskPageCells)});
+                for (size_t i = 0; i < tile->cover.size(); i += 4) {
+                    for (int k = 0; k < kMaskSlots; ++k) op.has[k] = op.has[k] || tile->cover[i + k];
+                    op.colour = op.colour || tile->color[i + 3];
+                }
+            }
+            std::vector<MaskAtlas::Region> regions;
+            for (auto& [page, op] : pages) {
+                const int w = op.x1 - op.x0 + 1, h = op.y1 - op.y0 + 1;
+                const MeshGpu::MaskRegion r = maskRegion(g, f, w * h);
+                for (const auto& [key, at] : op.cells) {
+                    uint8_t* e = g.maskIndexData.data() + size_t(r.base + (key.second - op.y0) * w + (key.first - op.x0)) * 4;
+                    e[0] = (uint8_t)(at % kMaskPageCells), e[1] = (uint8_t)(at / kMaskPageCells), e[3] = 255;
+                }
+                MaskAtlas::Region q;
+                q.page = page, q.base = r.base, q.w = w, q.h = h, q.x0 = op.x0, q.y0 = op.y0;
+                std::copy(op.has, op.has + kMaskSlots, q.has);
+                q.colour = op.colour;
+                regions.push_back(q);
+            }
+            return regions;
+        };
     auto growBox = [](Vec3& mn, Vec3& mx, const Vec3& p) {
         mn = Vec3(std::min(mn.x, p.x), std::min(mn.y, p.y), std::min(mn.z, p.z));
         mx = Vec3(std::max(mx.x, p.x), std::max(mx.y, p.y), std::max(mx.z, p.z));
@@ -1484,8 +1485,6 @@ void Renderer::buildMesh(MeshGpu& g, const Mesh& m, const Document& doc, Id def,
                 for (Id v : h) growBox(ch.fmin, ch.fmax, m.pos(v));
         }
     }
-    std::vector<char> corner(m.vertices.size(), 0);
-    std::vector<Corner> cs;
     for (int ci = 0; ci < (int)g.chunks.size(); ++ci) {
         if (!dirty[ci]) continue;
         MeshChunk& ch = g.chunks[ci];
@@ -1494,265 +1493,55 @@ void Renderer::buildMesh(MeshGpu& g, const Mesh& m, const Document& doc, Id def,
             ch.bany = false;
             continue;
         }
-        for (Id f : ch.faces) faceTriIds[f] = faceTriangles(m, f);
         // the faces that may share a corner with it: those of the chunks whose boxes meet its own
         std::vector<Id> around;
         for (const MeshChunk& o : g.chunks)
             if (o.fany && o.fmin.x <= ch.fmax.x && o.fmin.y <= ch.fmax.y && o.fmin.z <= ch.fmax.z && o.fmax.x >= ch.fmin.x &&
                 o.fmax.y >= ch.fmin.y && o.fmax.z >= ch.fmin.z)
                 around.insert(around.end(), o.faces.begin(), o.faces.end());
-        const std::unordered_map<uint64_t, Vec3> smoothN = smoothVertexNormals(m, ch.faces, around);
-        for (Id f : ch.faces)
-            for (const auto& t : faceTriIds[f])
-                for (Id vid : t) {
-                    paintOf[vid].clear();
-                    for (const PaintWeight& w : m.vertices[vid].paint) paintOf[vid].push_back({w.material, w.weight});
-                }
-        SurfaceOut surf;
-        if (makesSurface) {
-            std::vector<Id> faces = ch.faces;
-            if (relief && g.chunks.size() > 1) {   // (and the faces across its border: those sharing a corner with it)
-                for (Id f : ch.faces)
-                    for (Id v : m.faces[f].outer) corner[v] = 1;
-                for (Id h : around) {
-                    if (g.faceChunk[h] == ci || !m.faces[h].alive) continue;
-                    for (Id v : m.faces[h].outer)
-                        if (corner[v]) {
-                            faces.push_back(h);
-                            faceTriIds[h] = faceTriangles(m, h);
-                            break;
-                        }
-                }
-                for (Id f : ch.faces)
-                    for (Id v : m.faces[f].outer) corner[v] = 0;
-            }
-            // (the limits shared out by the faces: a chunk with more of them may make more)
-            SurfaceLimits lim;
-            if (g.chunks.size() > 1 && totalFaces > 0) {
-                const double share = std::clamp(4.0 * double(ch.faces.size()) / double(totalFaces), 1.0 / 32, 1.0);
-                lim.maxReliefTris = size_t(lim.maxReliefTris * share);
-                lim.maxThings = size_t(lim.maxThings * share);
-                lim.maxPieceTris = size_t(lim.maxPieceTris * share);
-                lim.maxCards = size_t(lim.maxCards * share);
-            }
-            generateMeshSurface(m, doc.state.materials, faces, faceTriIds, smoothN, [&](Id mat) { return heightImage(doc, mat); }, surf, lim);
-            for (size_t i = ch.faces.size(); i < faces.size(); ++i) faceTriIds[faces[i]].clear();
+        // (the limits shared out by the chunks: one with more faces may make more)
+        src.limits = SurfaceLimits();
+        if (g.chunks.size() > 1 && totalFaces > 0) {
+            const double share = std::clamp(4.0 * double(ch.faces.size()) / double(totalFaces), 1.0 / 32, 1.0);
+            src.limits.maxReliefTris = size_t(src.limits.maxReliefTris * share);
+            src.limits.maxThings = size_t(src.limits.maxThings * share);
+            src.limits.maxPieceTris = size_t(src.limits.maxPieceTris * share);
+            src.limits.maxCards = size_t(src.limits.maxCards * share);
         }
-
-        std::map<std::tuple<int, int, int>, Entry> groups;
-        std::map<Id, Entry> paintGroups;   // per painted material, drawn in id order
-        std::map<Id, Entry> shellGroups, thingGroups, cardGroups;   // the surfaces' layers, things and grass cards, per material
-        for (Id f : ch.faces) {
-            const Face& F = m.faces[f];
-            if (!F.alive || F.hidden || faceTriIds[f].empty()) continue;
-
-            const Material* mf = heat ? nullptr : doc.material(F.front.material);
-            const Material* mb = heat ? nullptr : doc.material(F.back.material);
-            bool texF = mf && mf->hasTexture();
-            bool texB = mb && mb->hasTexture();
-            const bool advF = mf && mf->advanced(), advB = mb && mb->advanced();
-            Color cf = colorOf(F.front.material, true), cb = colorOf(F.back.material, false);
-            if (heat) cf = cb = heatColor(defHeat >= 0 ? defHeat : 0);
-            bool transparent = !heat && (cf.a < 0.999f || cb.a < 0.999f || (mf && mf->blended()) || (mb && mb->blended()));
-            // Nothing painted on the back: the face shader dots it (negative alpha flags it).
-            if (!mb) cb.a = -1.0f;
-            const bool keyF = texF || advF, keyB = texB || advB;
-            auto gk = std::make_tuple(keyF ? F.front.material : -1, keyB ? F.back.material : -1, transparent ? 1 : 0);
-            Entry& en = groups[gk];
-            en.b.matFront = keyF ? F.front.material : kNone;
-            en.b.matBack = keyB ? F.back.material : kNone;
-            en.b.texFront = texF;
-            en.b.texBack = texB;
-            en.b.advFront = advF;
-            en.b.advBack = advB;
-            en.b.transparent = transparent;
-            en.b.cutout = (mf && mf->cutout) || (mb && mb->cutout);
-
-            cs.clear();
-            if (auto rit = surf.faceTris.find(f); rit != surf.faceTris.end()) {
-                for (const auto& t : rit->second)
-                    for (uint32_t k : t) {
-                        const SurfaceVertex& sv = surf.verts[k];
-                        cs.push_back({sv.p, sv.rest, sv.n, &surf.paint[k], kNone, sv.height, sv.seed});
-                    }
-            } else {
-                for (const auto& t : faceTriIds[f])
-                    for (Id vid : t) {
-                        Vec3 n = F.normal;
-                        if (auto it = smoothN.find(key(vid, f)); it != smoothN.end()) n = it->second;
-                        cs.push_back({m.pos(vid), m.pos(vid), n, &paintOf[vid], vid, 0.5f});
-                    }
-            }
-            auto& ft = g.faceTris[f];
-            ft.clear();
-            for (const Corner& c : cs) {
-                const Vec2 uf = faceTexCoord(F, true, c.rest, mf), ub = faceTexCoord(F, false, c.rest, mb);
-                if (heat && defHeat < 0) {   // (each vertex its own weight)
-                    auto hw = heatOf.find(c.vid);
-                    cf = cb = heatColor(hw != heatOf.end() ? hw->second : 0.0f);
-                }
-                put(en.data, c.p, c.n, uf, ub, cf, cb, 0, 0, c.pinned, c.height);
-                ft.push_back((float)c.p.x);
-                ft.push_back((float)c.p.y);
-                ft.push_back((float)c.p.z);
-            }
-
-            // Painted textures: one blended layer per material over this face.
-            std::vector<Id> layers;
-            for (const Corner& c : cs)
-                for (const auto& [pm, w] : *c.paint)
-                    if (std::find(layers.begin(), layers.end(), pm) == layers.end() && !(doc.material(pm) && doc.material(pm)->surfaceOnly))
-                        layers.push_back(pm);   // (a surface-only material: what its surface makes, never a colour over the face)
-            for (Id L : layers) {
-                const Material* ml = doc.material(L);
-                const bool tex = ml && ml->hasTexture();
-                Color c = colorOf(L, true);
-                Entry& pe = paintGroups[L];
-                const bool adv = ml && ml->advanced();
-                pe.b.matFront = pe.b.matBack = (tex || adv) ? L : kNone;
-                pe.b.texFront = pe.b.texBack = tex;
-                pe.b.advFront = pe.b.advBack = adv;
-                pe.b.paint = true;
-                for (size_t t = 0; t + 2 < cs.size(); t += 3) {
-                    float a[3];
-                    for (int i = 0; i < 3; ++i) a[i] = alphaAt(*cs[t + i].paint, L);
-                    if (a[0] <= 0 && a[1] <= 0 && a[2] <= 0) continue;
-                    for (int i = 0; i < 3; ++i) {
-                        const Corner& k = cs[t + i];
-                        const Vec2 uf = projectedTexCoord(F, true, k.rest, ml), ub = projectedTexCoord(F, false, k.rest, ml);
-                        Color ca = c;
-                        ca.a = c.a * a[i];
-                        put(pe.data, k.p, k.n, uf, ub, ca, ca, 0, 0, 0, k.height);
-                    }
-                }
-            }
-        }
-
-        // the surfaces' layers (alpha tested, over the ground) and things (solid)
-        for (const SurfacePiece& pc : surf.pieces) {
-            if (g.faceChunk[pc.face] != ci) continue;   // (a neighbour's, given for its relief)
-            const Face& F = m.faces[pc.face];
-            const Material* mat = doc.material(pc.material);
-            const Color c = colorOf(pc.material, true);
-            const bool layer = pc.kind == SurfacePiece::Layers;
-            Entry& e = (layer ? shellGroups : pc.cards ? cardGroups : thingGroups)[pc.material];
-            e.b.matFront = e.b.matBack = pc.material;
-            e.b.texFront = e.b.texBack = mat && mat->hasTexture();
-            e.b.advFront = e.b.advBack = mat && mat->advanced();
-            e.b.shell = layer || pc.cards;
-            e.b.oneSided = true;
-            e.b.bothSides = pc.cards;
-            const Color tint(pc.tint.r, pc.tint.g, pc.tint.b);
-            for (const SurfaceVertex& v : pc.tris) {
-                const Vec2 uv = pc.painted ? projectedTexCoord(F, pc.front, v.rest, mat) : faceTexCoord(F, pc.front, v.rest, mat);
-                Color ca = c;
-                ca.a = c.a * v.cover;
-                Color shown = layer ? ca : Color(c.r * tint.r, c.g * tint.g, c.b * tint.b, c.a);
-                put(e.data, v.p, v.n, uv, uv, shown, layer ? ca : tint, v.layer, v.part, v.seed, v.height);
-            }
-        }
-
-        // ---- the Texture Brush's paint over the faces' masks (core/PaintMask.h): a layer for each material on a
-        // mask, then the colour painted over them, drawn over the pieces of the face on its painted tiles
-        std::map<std::pair<Id, int>, Entry> maskGroups;   // (material, page): drawn in material id order
-        std::map<int, Entry> colourGroups;                // by page
         for (Id f : ch.faces) freeMaskRegions(g, f);   // (made again, as it is now)
-        if (!heat)
-            for (Id f : ch.faces) {
-                const Face& F = m.faces[f];
-                if (!F.mask || F.mask->tiles.empty() || F.hidden || faceTriIds[f].empty()) continue;
-                const FaceMask& mk = *F.mask;
-                // its tiles' cells, and on each page they are on the box of them there: its index, its region
-                struct OnPage {
-                    int x0 = INT_MAX, y0 = INT_MAX, x1 = INT_MIN, y1 = INT_MIN;
-                    bool has[kMaskSlots] = {}, colour = false;
-                    std::vector<std::pair<MaskTileKey, int>> cells;
-                };
-                std::map<int, OnPage> pages;
-                for (const auto& [key, tile] : mk.tiles) {
-                    const int cell = maskSlot(g, f, mk, key);
-                    OnPage& op = pages[cell / (kMaskPageCells * kMaskPageCells)];
-                    op.x0 = std::min(op.x0, key.first), op.x1 = std::max(op.x1, key.first);
-                    op.y0 = std::min(op.y0, key.second), op.y1 = std::max(op.y1, key.second);
-                    op.cells.push_back({key, cell % (kMaskPageCells * kMaskPageCells)});
-                    for (size_t i = 0; i < tile->cover.size(); i += 4) {
-                        for (int k = 0; k < kMaskSlots; ++k) op.has[k] = op.has[k] || tile->cover[i + k];
-                        op.colour = op.colour || tile->color[i + 3];
-                    }
-                }
-                auto normalAt = [&](Id vid) {   // (smooth across soft edges, as the face itself is drawn)
-                    auto it = smoothN.find(key(vid, f));
-                    return it != smoothN.end() ? it->second : F.normal;
-                };
-                for (auto& [page, op] : pages) {
-                    const int w = op.x1 - op.x0 + 1, h = op.y1 - op.y0 + 1;
-                    const MeshGpu::MaskRegion r = maskRegion(g, f, w * h);
-                    for (const auto& [key, at] : op.cells) {
-                        uint8_t* e = g.maskIndexData.data() + size_t(r.base + (key.second - op.y0) * w + (key.first - op.x0)) * 4;
-                        e[0] = (uint8_t)(at % kMaskPageCells), e[1] = (uint8_t)(at / kMaskPageCells), e[3] = 255;
-                    }
-                    const float region[4] = {(float)r.base, (float)w, (float)h, 0};
-                    // the face's own triangles: its texels from the corner of its tiles' box here
-                    auto putLayer = [&](std::vector<float>& d, const Material* ml, const Color& c, const float* sel, const float* below) {
-                        for (const auto& T : faceTriIds[f])
-                            for (int i = 0; i < 3; ++i) {
-                                const Vec3 p = m.pos(T[i]);
-                                put(d, p, normalAt(T[i]), projectedTexCoord(F, true, p, ml), projectedTexCoord(F, false, p, ml), c, c, 0, 0, 0, 0.5f);
-                                const Vec2 t = mk.texel(p);
-                                const float extra[14] = {float(t.x - double(op.x0) * kMaskTile), float(t.y - double(op.y0) * kMaskTile),
-                                                         sel[0], sel[1], sel[2], sel[3], below[0], below[1], below[2], below[3],
-                                                         region[0], region[1], region[2], region[3]};
-                                d.insert(d.end(), extra, extra + 14);
-                            }
-                    };
-                    for (int k = 0; k < kMaskSlots; ++k) {
-                        const Id L = mk.mats[k];
-                        if (L < 0 || !op.has[k]) continue;
-                        const Material* ml = doc.material(L);
-                        Entry& e = maskGroups[{L, page}];
-                        const bool tex = ml && ml->hasTexture(), adv = ml && ml->advanced();
-                        e.b.matFront = e.b.matBack = (tex || adv) ? L : kNone;
-                        e.b.texFront = e.b.texBack = tex;
-                        e.b.advFront = e.b.advBack = adv;
-                        e.b.paint = e.b.mask = true;
-                        e.b.maskPage = page;
-                        float sel[4] = {0, 0, 0, 0}, below[4] = {0, 0, 0, 0};
-                        sel[k] = 1;
-                        for (int j = 0; j < kMaskSlots; ++j) below[j] = mk.mats[j] >= 0 && mk.mats[j] <= L ? 1.0f : 0.0f;
-                        putLayer(e.data, ml, colorOf(L, true), sel, below);
-                    }
-                    if (op.colour) {
-                        Entry& e = colourGroups[page];
-                        e.b.paint = e.b.mask = e.b.maskColour = true;
-                        e.b.maskPage = page;
-                        const float sel[4] = {0, 0, 0, 0}, below[4] = {-1, 0, 0, 0};
-                        putLayer(e.data, nullptr, Color(1, 1, 1, 1), sel, below);
-                    }
+        MeshDraw drawn = buildMeshDraw(src, ch.faces, g.chunks.size() > 1 ? around : std::vector<Id>());
+        for (auto& [f, t] : drawn.faceTris) g.faceTris[f] = std::move(t);
+
+        std::vector<float> all, maskAll;
+        ch.batches.clear();
+        for (const DrawBatch& db : drawn.batches) {
+            Batch b;
+            b.matFront = db.matFront, b.matBack = db.matBack;
+            b.texFront = db.texFront, b.texBack = db.texBack;
+            b.advFront = db.advFront, b.advBack = db.advBack;
+            b.transparent = db.transparent, b.paint = db.paint, b.shell = db.shell;
+            b.oneSided = db.oneSided, b.bothSides = db.bothSides, b.cutout = db.cutout;
+            b.mask = db.mask, b.maskColour = db.maskColour, b.maskPage = db.maskPage;
+            b.phase = db.phase;
+            std::vector<float>& d = db.mask ? maskAll : all;
+            const int stride = db.mask ? kMaskStride : kFaceStride;
+            b.first = (int)(d.size() / stride);
+            b.count = (int)db.verts.size();
+            for (const DrawVertex& v : db.verts) {
+                const float vals[kFaceStride] = {(float)v.p.x, (float)v.p.y, (float)v.p.z, (float)v.n.x, (float)v.n.y, (float)v.n.z,
+                                                 (float)v.uvF.x, (float)v.uvF.y, (float)v.uvB.x, (float)v.uvB.y,
+                                                 v.colF.r, v.colF.g, v.colF.b, v.colF.a, v.colB.r, v.colB.g, v.colB.b, v.colB.a,
+                                                 v.surf[0], v.surf[1], v.surf[2], v.surf[3]};
+                d.insert(d.end(), vals, vals + kFaceStride);
+                if (db.mask) {
+                    const float extra[14] = {v.maskUv[0], v.maskUv[1], v.maskSel[0], v.maskSel[1], v.maskSel[2], v.maskSel[3],
+                                             v.maskBelow[0], v.maskBelow[1], v.maskBelow[2], v.maskBelow[3],
+                                             v.maskRegion[0], v.maskRegion[1], v.maskRegion[2], v.maskRegion[3]};
+                    d.insert(d.end(), extra, extra + 14);
                 }
             }
-
-        std::vector<float> all;
-        ch.batches.clear();
-        auto pushBatch = [&](Entry& en, int phase) {
-            en.b.first = (int)(all.size() / kFaceStride);
-            en.b.count = (int)(en.data.size() / kFaceStride);
-            en.b.phase = phase;
-            all.insert(all.end(), en.data.begin(), en.data.end());
-            ch.batches.push_back(en.b);
-        };
-        // Opaque first (with the things on the surfaces), the surfaces' layers, painted layers over them, transparent last.
-        for (auto& [k, en] : groups)
-            if (!en.b.transparent && !en.data.empty()) pushBatch(en, 0);
-        for (auto& [mat, en] : thingGroups)
-            if (!en.data.empty()) pushBatch(en, 1);
-        for (auto& [mat, en] : cardGroups)
-            if (!en.data.empty()) pushBatch(en, 2);
-        for (auto& [mat, en] : shellGroups)
-            if (!en.data.empty()) pushBatch(en, 3);
-        for (auto& [mat, en] : paintGroups)
-            if (!en.data.empty()) pushBatch(en, 4);
-        for (auto& [k, en] : groups)
-            if (en.b.transparent && !en.data.empty()) pushBatch(en, 5);
+            ch.batches.push_back(b);
+        }
 
         // the box of all it draws (for the view)
         ch.bmin = Vec3(big, big, big);
@@ -1781,16 +1570,6 @@ void Renderer::buildMesh(MeshGpu& g, const Mesh& m, const Document& doc, Id def,
         glBindBuffer(GL_ARRAY_BUFFER, 0);
 
         // the masks' layers: their own vertices (kMaskStride), over the painted layers above
-        std::vector<float> maskAll;
-        auto pushMask = [&](Entry& en) {
-            en.b.first = (int)(maskAll.size() / kMaskStride);
-            en.b.count = (int)(en.data.size() / kMaskStride);
-            en.b.phase = 4;
-            maskAll.insert(maskAll.end(), en.data.begin(), en.data.end());
-            ch.batches.push_back(en.b);
-        };
-        for (auto& [k, en] : maskGroups) pushMask(en);
-        for (auto& [k, en] : colourGroups) pushMask(en);
         if (!maskAll.empty() || ch.maskVbo) {
             if (!ch.maskVao) {
                 glGenVertexArrays(1, &ch.maskVao);
@@ -1813,11 +1592,6 @@ void Renderer::buildMesh(MeshGpu& g, const Mesh& m, const Document& doc, Id def,
             glBindBuffer(GL_ARRAY_BUFFER, 0);
         }
 
-        // (what was made for its faces is not needed again)
-        for (Id f : ch.faces) {
-            faceTriIds[f].clear();
-            faceTriIds[f].shrink_to_fit();
-        }
     }
     sendMaskIndex(g);
 }
