@@ -5,6 +5,7 @@
 #include "Camera.h"
 #include "RayScene.h"
 #include "core/Document.h"
+#include "render/Shading.h"
 
 #include <QElapsedTimer>
 #include <QOpenGLFunctions_3_3_Core>
@@ -128,7 +129,7 @@ public:
     const HeightImage* heightImage(const Document& doc, Id mat);
 
     static Color axisColor(int axis);
-    static constexpr int kMaxLights = 16;
+    static constexpr int kMaxLights = shading::kMaxLights;
 
 private:
     struct Batch {
@@ -277,10 +278,12 @@ private:
     unsigned shadowFbo_ = 0, shadowTex_ = 0;
     bool shadowsOn_ = false; // shadow map valid for this frame
     Mat4 lightVP_;
+    shading::Environment env_;          // the sun and the sky of this frame (Animus' render/Shading.h)
     Vec3 lightDir_;                     // towards the light of this frame
     bool sunOn_ = false;                // sun lighting (otherwise the plain modelling light)
-    Vec3 sunColor_, skyAmbient_, groundAmbient_;
+    Vec3 sunColor_;
     double daylight_ = 1;               // brightness of the sky, 0..1
+    void setEnvironmentUniforms(QOpenGLShaderProgram* p);
     bool culling_ = false;              // back faces are not drawn this frame
     double shadowBias_ = 0;
     bool softShadows_ = false, nearOn_ = false;
@@ -311,7 +314,7 @@ private:
     QElapsedTimer clock_;
     bool animated_ = false;
     int lightCount_ = 0;
-    float lightPos_[kMaxLights * 3] = {}, lightAim_[kMaxLights * 3] = {}, lightColor_[kMaxLights * 3] = {}, lightParam_[kMaxLights * 4] = {};
+    shading::LightUniforms lights_;
 };
 
 } // namespace forma
