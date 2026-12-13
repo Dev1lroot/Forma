@@ -2102,21 +2102,138 @@ int runSelfTest(MainWindow& w) {
             QColor before = vp->grabFramebuffer().pixelColor(px.toPoint());
             std::vector<Vec3> pos;
             for (const Vertex& v : d.mesh().vertices) pos.push_back(v.p);
+            const size_t facesBefore = std::count_if(d.mesh().faces.begin(), d.mesh().faces.end(), [](const Face& F) { return F.alive; });
             d.move(QPointF(5, 5)); // no brush ring over the sampled pixel
             hold(at, 400);
             d.move(QPointF(5, 5));
             bool still = true;
             for (size_t i = 0; i < pos.size(); ++i) still = still && d.mesh().vertices[i].p.nearlyEquals(pos[i], 1e-12);
+            // (painted on the faces' masks: what the face under the spot shows there)
             float w = 0;
-            for (const Vertex& v : d.mesh().vertices)
-                if (v.alive && (v.p - at).length() < 0.3)
-                    for (const PaintWeight& pw : v.paint)
-                        if (pw.material == doc.currentMaterial) w = std::max(w, pw.weight);
+            for (const Face& F : d.mesh().faces) {
+                if (!F.alive || !F.mask) continue;
+                const FaceMask& mk = *F.mask;
+                int slot = -1;
+                for (int k = 0; k < kMaskSlots; ++k)
+                    if (mk.mats[k] == doc.currentMaterial) slot = k;
+                if (slot < 0) continue;
+                const Vec2 t = mk.texel(at);
+                const int tx = (int)std::floor(t.x), ty = (int)std::floor(t.y);
+                const MaskTileKey key{(int)std::floor(double(tx) / kMaskTile), (int)std::floor(double(ty) / kMaskTile)};
+                auto it = mk.tiles.find(key);
+                if (it == mk.tiles.end()) continue;
+                const int lx = tx - key.first * kMaskTile, ly = ty - key.second * kMaskTile;
+                w = std::max(w, it->second->cover[size_t(ly * kMaskTile + lx) * 4 + slot] / 255.0f);
+            }
+            const size_t faces = std::count_if(d.mesh().faces.begin(), d.mesh().faces.end(), [](const Face& F) { return F.alive; });
             d.check(still && w > 0.6 && doc.undoName() == "Texture Brush", "Texture Brush paints the chosen material without moving geometry");
+            d.check(pos.size() == d.mesh().vertices.size() && faces == facesBefore, "the Texture Brush adds no faces");
             vp->update();
             QColor after = vp->grabFramebuffer().pixelColor(px.toPoint());
             d.check(after.red() - after.green() > before.red() - before.green() + 60, "painted material shows in the viewport");
+
+            // a colour of its own (Paint: Colour), crisp with a hard brush, then wiped with Ctrl
+            const Vec3 spot2(303, 7, 0);
+            double z2 = 0;
+            for (const Vertex& v : d.mesh().vertices)
+                if (v.alive && (v.p - spot2).length() < 0.3) z2 = v.p.z;
+            const Vec3 at2(spot2.x, spot2.y, z2);
+            const QPointF px2 = d.screen(at2);
+            TerrainSettings::instance().setPaint(true, Color(0.1f, 0.8f, 0.2f));
+            b.hardness = 1;
+            b.radius = 0.8;
+            TerrainSettings::instance().setBrush(b);
+            d.move(QPointF(5, 5));
+            hold(at2, 400);
+            d.move(QPointF(5, 5));
+            vp->update();
+            const QColor green = vp->grabFramebuffer().pixelColor(px2.toPoint());
+            d.check(green.green() > green.red() + 80 && green.green() > green.blue() + 80, "the Texture Brush paints a colour of its own");
+            d.check(doc.undoName() == "Texture Brush" && pos.size() == d.mesh().vertices.size(), "painting a colour adds no geometry");
+            hold(at2, 900, false, Qt::ControlModifier);
+            d.move(QPointF(5, 5));
+            vp->update();
+            const QColor wiped = vp->grabFramebuffer().pixelColor(px2.toPoint());
+            d.check(std::abs(wiped.green() - wiped.red()) < 30, "Ctrl wipes the Texture Brush's paint");
+            TerrainSettings::instance().setPaint(false, Color(0.1f, 0.8f, 0.2f));
             doc.currentMaterial = kNone;
+        }
+
+        // A big terrain is drawn in chunks: a brush stroke's steps build again only the chunks they touch, and what
+        // shows is what building it all again shows.
+        {
+            constexpr int N = 80;   // (12800 triangles: several chunks)
+            const Camera camBefore = vp->camera();
+            doc.beginOp("Big terrain");
+            Mesh& m = d.mesh();
+            std::vector<Id> grid;
+            for (int j = 0; j <= N; ++j)
+                for (int i = 0; i <= N; ++i) grid.push_back(m.addVertexRaw(Vec3(1000 + i, j, 0.3 * std::sin(i * 0.2) * std::cos(j * 0.15))));
+            auto at = [&](int i, int j) { return grid[size_t(j) * (N + 1) + i]; };
+            for (int j = 0; j < N; ++j)
+                for (int i = 0; i < N; ++i)
+                    for (const auto& t : {std::array<Id, 3>{at(i, j), at(i + 1, j), at(i + 1, j + 1)}, std::array<Id, 3>{at(i, j), at(i + 1, j + 1), at(i, j + 1)}}) {
+                        for (int k = 0; k < 3; ++k) {
+                            const Id e = m.addEdgeRaw(t[k], t[(k + 1) % 3]);
+                            m.edges[e].soft = m.edges[e].smooth = true;
+                        }
+                        m.addFaceRaw({t[0], t[1], t[2]}, {}, Vec3(0, 0, 1));
+                    }
+            m.touch();
+            doc.commitOp();
+            Material blue;
+            blue.name = "Brush Blue";
+            blue.color = Color::rgb8(0, 60, 230);
+            doc.currentMaterial = doc.addMaterial(blue);
+            vp->camera().setStandardView(Vec3(0.3, 0.4, -1), Vec3(0, 0, 1));
+            vp->camera().zoomExtents(Vec3(1000, 0, -0.3), Vec3(1000 + N, N, 0.3));
+            vp->setTool(ToolId::Select);
+            d.move(QPointF(5, 5));
+            d.pump();
+            // (blending may round a channel a step either way from one frame to the next: more is a difference)
+            auto diff = [](const QImage& a, const QImage& c) {
+                int n = 0;
+                for (int y = 0; y < a.height(); ++y)
+                    for (int x = 0; x < a.width(); ++x) {
+                        const QRgb p = a.pixel(x, y), q = c.pixel(x, y);
+                        n += std::abs(qRed(p) - qRed(q)) > 2 || std::abs(qGreen(p) - qGreen(q)) > 2 || std::abs(qBlue(p) - qBlue(q)) > 2;
+                    }
+                return n;
+            };
+            // a stroke across the grid's middle (where chunks meet) and back, each step shown as it is made
+            TerrainBrush tb;
+            tb.radius = 3;
+            tb.hardness = 0.5;
+            doc.beginOp("Texture Brush");
+            TerrainStroke stroke(TerrainMode::Paint, tb);
+            stroke.setPaintMaterial(doc.currentMaterial);
+            const Vec3 from(1000 + N * 0.3, N * 0.5, 0), to(1000 + N * 0.7, N * 0.5, 0);
+            Id face = kNone;
+            for (Id f = 0; f < (Id)d.mesh().faces.size() && face == kNone; ++f)
+                if (d.mesh().faces[f].alive && d.mesh().pointInFace(f, from + Vec3(0, 0, d.mesh().pos(d.mesh().faces[f].outer[0]).z))) face = f;
+            bool begun = face != kNone && stroke.begin(d.mesh(), from, face, Vec3(0, 0, 1));
+            bool local = begun;
+            for (int k = 0; begun && k <= 24; ++k) {
+                const uint64_t was = d.mesh().revision;
+                stroke.apply(d.mesh(), from + (to - from) * ((k <= 12 ? k : 24 - k) / 12.0), 0.05);
+                const auto& changes = d.mesh().localChanges();
+                local = local && !changes.empty() && changes.back().from == was && changes.back().to == d.mesh().revision;
+                vp->update();
+                vp->grabFramebuffer();
+            }
+            d.check(begun && local, "a Texture Brush step is a local change of the mesh");
+            vp->update();
+            const QImage built = vp->grabFramebuffer();
+            d.mesh().touch();   // (built again whole)
+            vp->update();
+            const QImage whole = vp->grabFramebuffer();
+            d.check(!built.isNull() && diff(built, whole) == 0, "the chunks a stroke built again show what building it all again shows");
+            doc.commitOp();
+            doc.undo();   // (the stroke)
+            doc.undo();   // (the terrain)
+            doc.currentMaterial = kNone;
+            vp->camera() = camBefore;
+            d.pump();
         }
 
         // View > Render > Ambient Occlusion darkens the inside corner where a

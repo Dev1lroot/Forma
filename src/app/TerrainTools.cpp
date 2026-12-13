@@ -6,6 +6,7 @@
 #include "io/SurfaceLibrary.h"
 
 #include <QApplication>
+#include <QColor>
 #include <QKeyEvent>
 #include <QSettings>
 #include <QTimer>
@@ -46,6 +47,17 @@ TerrainSettings::TerrainSettings() {
     surfDensity_ = std::clamp(s.value("terrain/surfaceDensity", 1.0).toDouble(), 0.0, 1.0);
     surfScale_ = std::clamp(s.value("terrain/surfaceScale", 1.0).toDouble(), 0.1, 10.0);
     waterDepth_ = std::clamp(s.value("terrain/waterDepth", 1.5).toDouble(), 0.1, 50.0);
+    paintColour_ = s.value("terrain/paintColour", false).toBool();
+    if (const QColor c(s.value("terrain/paintColor").toString()); c.isValid()) paintColor_ = Color(c.redF(), c.greenF(), c.blueF());
+}
+
+void TerrainSettings::setPaint(bool colour, const Color& c) {
+    paintColour_ = colour;
+    paintColor_ = Color(c.r, c.g, c.b);
+    QSettings s;
+    s.setValue("terrain/paintColour", paintColour_);
+    s.setValue("terrain/paintColor", QColor::fromRgbF(c.r, c.g, c.b).name());
+    emit changed();
 }
 
 void TerrainSettings::setSurface(const QString& name, double density, double scale) {
@@ -120,12 +132,15 @@ QString TerrainTool::status() const {
             .arg(std::lround(b.hardness * 100));
     if (mode() == TerrainMode::Paint) {
         const Material* mat = vp_->doc().material(vp_->doc().currentMaterial);
-        QString name = mat ? QString::fromStdString(mat->name) : QStringLiteral("Default (erases painted textures)");
-        return QStringLiteral("Press and hold to paint %1 over any surface. Radius %2, hardness %3%, density/detail %4. "
-                              "Ctrl+wheel: radius, Alt+wheel: hardness, Shift+wheel: density.")
-            .arg(name, fmtLen(b.radius))
-            .arg(std::lround(b.hardness * 100))
-            .arg(fmtLen(b.density));
+        const QString what = ts.paintColour() ? QStringLiteral("colour %1").arg(QColor::fromRgbF(ts.paintColor().r, ts.paintColor().g, ts.paintColor().b).name())
+                             : mat         ? QString::fromStdString(mat->name)
+                                           : QStringLiteral("Default (erases painted textures)");
+        return QStringLiteral("Press and hold to paint %1 over any surface, as finely as its faces' paint resolution (%2 px/m, Model Info). "
+                              "Radius %3, hardness %4% (hard: crisp edges). Ctrl: erase. Ctrl+wheel: radius, Alt+wheel: hardness.")
+            .arg(what)
+            .arg(std::lround(vp_->doc().state.maskDensity))
+            .arg(fmtLen(b.radius))
+            .arg(std::lround(b.hardness * 100));
     }
     QString what = mode() == TerrainMode::Raise   ? QStringLiteral("raise a mountain")
                    : mode() == TerrainMode::Lower ? QStringLiteral("sink a pit")
@@ -183,6 +198,13 @@ void TerrainTool::mousePress(const MouseEvent& e) {
         stroke_->setSurfacePaint(erasing_ ? 0.0 : ts.surfaceDensity(), ts.surfaceScale());
     }
     if (mode() == TerrainMode::Water) stroke_->setWaterDepth(TerrainSettings::instance().waterDepth());
+    if (mode() == TerrainMode::Paint) {   // (on the faces' masks: the material chosen, or a colour; Ctrl wipes both)
+        const TerrainSettings& ts = TerrainSettings::instance();
+        const Color& c = ts.paintColor();
+        if (erasing_) stroke_->setPaintMaterial(kNone);
+        stroke_->setPaintColour(ts.paintColour() && !erasing_, c.r, c.g, c.b);
+        stroke_->setMaskDensity(doc().state.maskDensity);
+    }
     {   // (painting textures leaves the surfaces be)
         std::vector<char> overlay(doc().state.materials.size(), 0);
         for (size_t i = 0; i < overlay.size(); ++i) overlay[i] = doc().state.materials[i].surfaceOnly;
@@ -318,7 +340,7 @@ bool TerrainTool::wheel(double steps, Qt::KeyboardModifiers mods) {
         TerrainSettings& ts = TerrainSettings::instance();
         ts.setSurface(ts.surface(), std::clamp(std::round((ts.surfaceDensity() + steps * 0.05) * 20) / 20, 0.0, 1.0), ts.surfaceScale());
         setVcb(QStringLiteral("%1%").arg(std::lround(ts.surfaceDensity() * 100)));
-    } else if (shift) {
+    } else if (shift && mode() != TerrainMode::Paint) {   // (the Texture Brush leaves the faces be)
         // Регулировка целевой плотности / детализации сетки
         // From automatic, start at what automatic gives.
         const double from = b.density > 0 ? b.density : 1.0 / b.detail();

@@ -71,6 +71,100 @@ int main(int argc, char** argv) {
     QTemporaryDir dir;
 
     {
+        // Texture Brush paint (masks): a face's tiles, materials and frame survive saving, in a package and in plain
+        // JSON (as Collaborate sends it), in loose geometry and in a component; and the model's density.
+        Document d;
+        d.mesh().drawPolyline({{0, 0, 0}, {3, 0, 0}, {3, 2, 0}, {0, 2, 0}}, true);
+        d.state.maskDensity = 96;
+        Material red;
+        red.name = "Red";
+        d.addMaterial(red);
+        auto paint = [&](Mesh& m, const Vec3& at) {
+            Id f = kNone;
+            for (Id i = 0; i < (Id)m.faces.size(); ++i)
+                if (m.faces[i].alive) f = i;
+            MaskBrush b;
+            b.center = at, b.radius = 0.3, b.amount = 0.8, b.material = 0;
+            MaskOwned owned;
+            Vec3 mn(1e300, 1e300, 1e300), mx = -mn;
+            CHECK(paintFaceMask(m, f, b, 96, owned, mn, mx));
+            b.kind = MaskBrush::Colour, b.center = at + Vec3(0.2, 0, 0), b.color[1] = 0.5f;
+            CHECK(paintFaceMask(m, f, b, 96, owned, mn, mx));
+            return f;
+        };
+        const Id f = paint(d.mesh(), Vec3(1, 1, 0));
+        ComponentDef def;
+        def.name = "Sign";
+        def.mesh.drawPolyline({{0, 0, 0}, {1, 0, 0}, {1, 0, 1}, {0, 0, 1}}, true);
+        const Id g = paint(def.mesh, Vec3(0.5, 0, 0.5));
+        d.state.defs.push_back(def);
+        Instance in;
+        in.def = 0;
+        d.state.instances.push_back(in);
+        auto same = [](const std::shared_ptr<const FaceMask>& a, const std::shared_ptr<const FaceMask>& b) {
+            if (!a || !b || a->tiles.size() != b->tiles.size() || a->mats != b->mats || !a->origin.nearlyEquals(b->origin, 1e-9) ||
+                !a->u.nearlyEquals(b->u, 1e-9) || !a->v.nearlyEquals(b->v, 1e-9))
+                return false;
+            for (const auto& [k, t] : a->tiles) {
+                auto it = b->tiles.find(k);
+                if (it == b->tiles.end() || it->second->cover != t->cover || it->second->color != t->color) return false;
+            }
+            return true;
+        };
+        const QString p = dir.filePath("masks.scena");
+        CHECK(saveNative(d, p, {}));
+        Document e;
+        CHECK(loadNative(e, p, nullptr));
+        CHECK(e.state.maskDensity == 96);
+        Id ef = kNone, eg = kNone;
+        for (Id i = 0; i < (Id)e.mesh().faces.size(); ++i) if (e.mesh().faces[i].mask) ef = i;
+        CHECK(ef != kNone && same(d.mesh().faces[f].mask, e.mesh().faces[ef].mask));
+        CHECK(e.state.defs.size() == 1);
+        for (Id i = 0; e.state.defs.size() == 1 && i < (Id)e.state.defs[0].mesh.faces.size(); ++i) if (e.state.defs[0].mesh.faces[i].mask) eg = i;
+        CHECK(eg != kNone && same(d.state.defs[0].mesh.faces[g].mask, e.state.defs[0].mesh.faces[eg].mask));
+        // the package put back together as one JSON
+        QFile file(p);
+        CHECK(file.open(QIODevice::ReadOnly));
+        QByteArray json;
+        CHECK(scenaToJson(file.readAll(), json));
+        ModelState st;
+        CHECK(modelFromJson(json, st));
+        Id jf = kNone;
+        for (Id i = 0; i < (Id)st.mesh.faces.size(); ++i) if (st.mesh.faces[i].mask) jf = i;
+        CHECK(jf != kNone && same(d.mesh().faces[f].mask, st.mesh.faces[jf].mask));
+
+        // a face painted all over (more tiles than one picture holds): its pictures, each in Spatia's 4096 limit
+        auto big = std::make_shared<FaceMask>(*d.mesh().faces[f].mask);
+        big->tiles.clear();
+        for (int i = 0; i < 1100; ++i) {
+            auto t = std::make_shared<MaskTile>();
+            t->cover[0] = uint8_t(i % 251), t->color[size_t(kMaskTile) * kMaskTile * 4 - 1] = uint8_t(i % 7 + 1);
+            big->tiles[{i % 40, i / 40}] = t;
+        }
+        d.mesh().faces[f].mask = big;
+        const QString pb = dir.filePath("bigmask.scena");
+        CHECK(saveNative(d, pb, {}));
+        Document back;
+        CHECK(loadNative(back, pb, nullptr));
+        Id gf = kNone;
+        for (Id i = 0; i < (Id)back.mesh().faces.size(); ++i) if (back.mesh().faces[i].mask) gf = i;
+        CHECK(gf != kNone && same(std::shared_ptr<const FaceMask>(big), back.mesh().faces[gf].mask));
+        std::map<QString, QByteArray> files;
+        QFile bf(pb);
+        CHECK(bf.open(QIODevice::ReadOnly) && readZip(bf.readAll(), files));
+        int pictures = 0;
+        bool small = true;
+        for (const auto& [n, b] : files)
+            if (n.startsWith("masks/")) {
+                QImage im;
+                im.loadFromData(b, "PNG");
+                small = small && im.width() <= 4096 && im.height() <= 4096;
+                pictures += 1;
+            }
+        CHECK(pictures == 3 && small);   // (1100 tiles in two, the small face's in one)
+    }
+
+    {
         // A surface (the Surface Painter's): its props, and the size painted with it, survive saving; so does water.
         Document d;
         d.mesh().drawPolyline({{0, 0, 0}, {2, 0, 0}, {2, 1, 0}, {0, 1, 0}}, true);

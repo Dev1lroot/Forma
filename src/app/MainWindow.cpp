@@ -2567,6 +2567,15 @@ void MainWindow::modelInfo() {
     fl->addRow(QStringLiteral("Statistics:"), new QLabel(QStringLiteral("%1 faces, %2 edges, %3 vertices, %4 materials, %5 guides")
                                                              .arg(m.aliveFaceCount()).arg(m.aliveEdgeCount()).arg(m.aliveVertexCount())
                                                              .arg(doc_.state.materials.size()).arg(doc_.state.guides.size()), &dlg));
+    // the Texture Brush's paint: texels a metre, on faces painted from now on (those painted keep theirs)
+    auto* paintRes = new QSpinBox(&dlg);
+    paintRes->setObjectName(QStringLiteral("ModelInfoPaintResolution"));
+    paintRes->setRange(4, 1024);
+    paintRes->setSuffix(QStringLiteral(" px/m"));
+    paintRes->setValue((int)std::lround(doc_.state.maskDensity));
+    paintRes->setToolTip(QStringLiteral("How fine the Texture Brush paints: pixels a metre on a face painted for the first time "
+                                        "(faces already painted keep theirs). 128 = about 8 mm a pixel; more is finer, and heavier."));
+    fl->addRow(QStringLiteral("Paint resolution:"), paintRes);
     auto* bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
     fl->addRow(bb);
     connect(bb, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
@@ -2576,6 +2585,11 @@ void MainWindow::modelInfo() {
         UnitsSettings::remember(before);
     } else {
         doc_.modified = true;
+        if (paintRes->value() != (int)std::lround(doc_.state.maskDensity)) {
+            doc_.beginOp("Paint Resolution");
+            doc_.state.maskDensity = paintRes->value();
+            doc_.commitOp();
+        }
     }
     entityInfo_->refresh();
     materials_->refresh();

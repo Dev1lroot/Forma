@@ -938,8 +938,33 @@ TerrainPanel::TerrainPanel(Document* doc, Viewport* vp, const std::vector<QActio
     density_->setToolTip(QStringLiteral("Most triangle edges per meter: triangles never get smaller than 1 m divided by "
                                         "this, for a lighter surface. Auto = brush radius ÷ 8."));
     fl->addRow(QStringLiteral("Hardness:"), hl);
-    fl->addRow(QStringLiteral("Max density:"), density_);
+    densityLabel_ = new QLabel(QStringLiteral("Max density:"), this);
+    fl->addRow(densityLabel_, density_);
     lay->addLayout(fl);
+
+    // the Texture Brush: what it paints (on the faces' paint masks, as finely as Model Info's paint resolution)
+    paintBox_ = new QWidget(this);
+    auto* pl = new QFormLayout(paintBox_);
+    pl->setContentsMargins(0, 4, 0, 0);
+    paintKind_ = new QComboBox(paintBox_);
+    paintKind_->addItem(QStringLiteral("Material"));
+    paintKind_->addItem(QStringLiteral("Colour"));
+    paintKind_->setToolTip(QStringLiteral("Material: the one chosen in the Materials panel, blended over what is there. "
+                                          "Colour: a colour of its own over everything (graffiti, lettering)"));
+    pl->addRow(QStringLiteral("Paint:"), paintKind_);
+    paintColor_ = new QPushButton(paintBox_);
+    paintColor_->setToolTip(QStringLiteral("The colour painted"));
+    pl->addRow(QStringLiteral("Colour:"), paintColor_);
+    lay->addWidget(paintBox_);
+    connect(paintKind_, &QComboBox::activated, this, [this] { apply(); });
+    connect(paintColor_, &QPushButton::clicked, this, [this] {
+        TerrainSettings& ts = TerrainSettings::instance();
+        const Color& c = ts.paintColor();
+        const QColor q = QColorDialog::getColor(QColor::fromRgbF(c.r, c.g, c.b), this, QStringLiteral("Paint Colour"));
+        if (!q.isValid()) return;
+        ts.setPaint(true, Color(q.redF(), q.greenF(), q.blueF()));
+        vp_->refreshToolStatus();
+    });
 
     // the Surface Painter: which surface, how dense, how big
     surfaceBox_ = new QWidget(this);
@@ -1006,6 +1031,9 @@ void TerrainPanel::setTool(ToolId id) {
     const bool painting = id == ToolId::TextureBrush || id == ToolId::SurfacePainter;
     forceLabel_->setVisible(!painting);
     force_->setVisible(!painting);
+    densityLabel_->setVisible(id != ToolId::TextureBrush);   // (it paints the faces as they are)
+    density_->setVisible(id != ToolId::TextureBrush);
+    paintBox_->setVisible(id == ToolId::TextureBrush);
     surfaceBox_->setVisible(id == ToolId::SurfacePainter);
     waterBox_->setVisible(id == ToolId::WaterBrush);
     refresh();
@@ -1091,6 +1119,12 @@ void TerrainPanel::refresh() {
     surfDensityValue_->setText(QStringLiteral("%1%").arg(surfDensity_->value()));
     surfScale_->setValue(ts.surfaceScale());
     waterDepth_->setValue(ts.waterDepth());
+    paintKind_->setCurrentIndex(ts.paintColour() ? 1 : 0);
+    {
+        const QColor c = QColor::fromRgbF(ts.paintColor().r, ts.paintColor().g, ts.paintColor().b);
+        paintColor_->setText(c.name());
+        paintColor_->setStyleSheet(QStringLiteral("background: %1; color: %2;").arg(c.name(), c.lightnessF() > 0.55 ? "black" : "white"));
+    }
     if (!radius_->hasFocus()) radius_->setText(QString::fromStdString(doc_->units.format(b.radius)));
     force_->setValue(b.force * 100);
     hardness_->setValue((int)std::lround(b.hardness * 100));
@@ -1111,6 +1145,7 @@ void TerrainPanel::apply() {
     if (tool_ == ToolId::SurfacePainter && surface_->currentIndex() >= 0)
         TerrainSettings::instance().setSurface(surface_->currentData().toString(), surfDensity_->value() / 100.0, surfScale_->value());
     if (tool_ == ToolId::WaterBrush) TerrainSettings::instance().setWaterDepth(waterDepth_->value());
+    if (tool_ == ToolId::TextureBrush) TerrainSettings::instance().setPaint(paintKind_->currentIndex() == 1, TerrainSettings::instance().paintColor());
     vp_->refreshToolStatus();
     vp_->update();
 }
@@ -1213,9 +1248,9 @@ void InstructorPanel::showTool(ToolId id) {
     case ToolId::WaterBrush: i = {"Water", "Digs a pond or a pool and fills it with water: a volume of water players swim in and see under, in Spatia (Jump held: up, Crouch held: down).",
         "Press and hold where the bank should be, drag to make it bigger. Its floor is Depth under where you started, its water a little under the bank. A hard brush digs a pool with steep sides, a soft one a pond.",
         "Ctrl+wheel: radius &nbsp; Alt+wheel: hardness"}; break;
-    case ToolId::TextureBrush: i = {"Texture Brush", "Paints the material chosen in the Materials panel over any surface, on top of the textures already there, so materials blend into each other with a soft edge.",
-        "Choose a material (colour or texture) in Materials, then press and hold on a surface and drag. Paint more of another material to mix it in; choose the Default material to erase painted textures. Faces under the brush are subdivided into a fine smooth mesh to carry the paint.",
-        "Ctrl+wheel: radius &nbsp; Alt+wheel: hardness &nbsp; Type a value to set the radius &nbsp; Esc: cancel the stroke"}; break;
+    case ToolId::TextureBrush: i = {"Texture Brush", "Paints the material chosen in the Materials panel, or a colour of its own, over any surface, on top of the textures already there: soft to blend materials into each other, hard for crisp graffiti and lettering. It never changes the faces.",
+        "Choose a material (colour or texture) in Materials, or set Paint to Colour and pick one, then press and hold on a surface and drag. The paint is as fine as the model's paint resolution (Model Info), however big the face is. Paint more of another material to mix it in; hold Ctrl, or choose the Default material, to erase.",
+        "Ctrl: erase &nbsp; Ctrl+wheel: radius &nbsp; Alt+wheel: hardness &nbsp; Type a value to set the radius &nbsp; Esc: cancel the stroke"}; break;
     case ToolId::SolidUnion: i = {"Union", "Combines two solid components into one and removes the faces inside.",
         "Click the first solid, then the second. Or select several solids and pick the tool to join them all.",
         "A solid is a component whose faces close up with no holes. Esc: start over"}; break;

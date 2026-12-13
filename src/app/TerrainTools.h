@@ -32,6 +32,10 @@ public:
     // The Water brush: how deep its floor is under the bank.
     double waterDepth() const { return waterDepth_; }
     void setWaterDepth(double d);
+    // The Texture Brush: paints the chosen material, or a colour of its own (graffiti), over the faces' masks.
+    bool paintColour() const { return paintColour_; }
+    const Color& paintColor() const { return paintColor_; }
+    void setPaint(bool colour, const Color& c);
 
 signals:
     void changed();
@@ -41,6 +45,8 @@ private:
     TerrainBrush brush_;
     QString surface_ = QStringLiteral("Meadow Grass");
     double surfDensity_ = 1, surfScale_ = 1, waterDepth_ = 1.5;
+    bool paintColour_ = false;
+    Color paintColor_ = Color::rgb8(220, 40, 40);
 };
 
 bool isTerrainTool(ToolId id);

@@ -15,6 +15,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 class QOpenGLShaderProgram;
@@ -137,31 +138,85 @@ private:
         bool bothSides = false; // drawn once, not culled (grass cards: seen from either side, lit as the ground)
         bool cutout = false;    // a cut-out material (baked grass and layers): no shadow, nothing in the depth passes
                                 // (they draw whole triangles: a blade's card would shade as a solid square)
+        // when it is drawn: 0 opaque faces, 1 things on surfaces, 2 grass cards, 3 surfaces' layers, 4 painted
+        // layers, 5 transparent faces (each phase over every chunk before the next)
+        int phase = 0;
+        // Texture Brush paint (core/PaintMask.h): drawn from the chunk's mask vertices, its mask from this page
+        bool mask = false, maskColour = false;   // (the colour painted over the materials: its page's colour)
+        int maskPage = -1;
     };
+    static constexpr int kPhases = 6;
     struct GpuTex {
         unsigned id = 0;
         uint64_t revision = 0;
     };
 
+    // A big mesh is drawn in chunks, its faces grouped by where they are (a grid), so a local change (a brush
+    // stroke's step: Mesh::LocalChange) builds again only the chunks it touched, and chunks out of view are skipped.
+    struct MeshChunk {
+        unsigned vao = 0, vbo = 0;
+        unsigned maskVao = 0, maskVbo = 0;   // the painted layers over its faces' masks (kMaskStride a vertex)
+        std::vector<Batch> batches;
+        std::vector<Id> faces;
+        Vec3 fmin, fmax; // its faces' corners, as built: a change outside them leaves it as it is
+        bool fany = false;
+        Vec3 bmin, bmax; // all it draws (its faces and what their surfaces make)
+        bool bany = false;
+    };
     // GPU copy of one mesh's triangulated faces (the top level or a component
     // definition, drawn once per instance).
     struct MeshGpu {
-        unsigned vao = 0, vbo = 0;
         uint64_t revision = 0, matRevision = 0, heatKey = 0;
-        std::vector<Batch> batches;
+        std::vector<MeshChunk> chunks;
+        std::vector<int> faceChunk;                  // by face: its chunk (-1: none)
+        std::unordered_map<uint64_t, int> cellChunk; // grid cell -> chunk
+        double cell = 0;                             // the grid's cell size (0: one chunk)
         std::vector<std::vector<float>> faceTris; // per face: triangle positions (for overlays)
         Vec3 bmin, bmax; // bounding box of the mesh (its own coordinates)
         bool bany = false;
+        // its faces' mask tiles on the GPU: pages of kMaskPageCells x kMaskPageCells cells, each a tile with a
+        // texel round it from its neighbours (cover: the materials' channels, colour: the colour over them)
+        struct MaskPage {
+            unsigned cover = 0, color = 0;
+        };
+        struct MaskSlot {
+            int cell = 0;          // (page = cell / cells a page)
+            uint64_t key = 0;      // what it was sent for: its tile's and its neighbours' revisions
+        };
+        std::vector<MaskPage> maskPages;
+        std::map<std::tuple<Id, int, int>, MaskSlot> maskSlots;   // (face, tile x, tile y)
+        int maskCells = 0;
+        // where a face's tiles on a page are (its index): from its first tile, a texel a tile of its box of them,
+        // row by row (rg: the tile's cell on the page, a: there is one), in a texture kMaskIndexWidth wide
+        struct MaskRegion {
+            int base = 0, size = 0;
+        };
+        unsigned maskIndex = 0;
+        int maskIndexRows = 0;                        // (the texture's, as sent)
+        std::vector<uint8_t> maskIndexData;           // RGBA
+        std::map<Id, std::vector<MaskRegion>> maskRegions;   // by face
+        std::vector<MaskRegion> maskFree;             // runs given back
+        int maskIndexDirtyFrom = -1, maskIndexDirtyTo = -1;   // (rows to send again)
     };
     // The box (placed by xf) lies wholly outside the view: not drawn this
     // frame (it still casts shadows).
     bool outsideView(const MeshGpu& g, const Mat4& xf, const Mat4& viewProj) const;
+    static bool outsideBox(const Vec3& mn, const Vec3& mx, const Mat4& mvp);
     // Edge lines collected for one frame.
     struct EdgeLists {
         std::vector<float> normal, profile, selected, hidden, faded, fadedProfile;
     };
 
-    void buildMesh(MeshGpu& g, const Mesh& m, const Document& doc, Id def = kNone);
+    // changed: the box of the local changes since g was built (only the chunks it touches are built again); null:
+    // all of it.
+    void buildMesh(MeshGpu& g, const Mesh& m, const Document& doc, Id def = kNone, const std::pair<Vec3, Vec3>* changed = nullptr);
+    // The cell a face's mask tile is drawn from (sent to the GPU again when it, or a neighbour, changed).
+    int maskSlot(MeshGpu& g, Id f, const FaceMask& mask, const MaskTileKey& key);
+    MeshGpu::MaskRegion maskRegion(MeshGpu& g, Id f, int size);
+    void freeMaskRegions(MeshGpu& g, Id f);
+    void sendMaskIndex(MeshGpu& g);
+    void freeMaskPages(MeshGpu& g);
+    unsigned curMaskTex_ = 0, curMaskIndex_ = 0;   // the batch being drawn's mask page and index (0: not a mask's)
     uint64_t heatKey(const Document& doc, Id def) const;   // (what the bone weight heat map of a mesh depends on; 0: not shown)
     Id heatBone_ = kNone;
     void freeMesh(MeshGpu& g);

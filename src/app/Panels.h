@@ -186,6 +186,10 @@ private:
     QDoubleSpinBox* surfScale_;
     QWidget* waterBox_;
     QDoubleSpinBox* waterDepth_;
+    QLabel* densityLabel_;
+    QWidget* paintBox_;        // the Texture Brush: the material chosen, or a colour
+    QComboBox* paintKind_;
+    QPushButton* paintColor_;
     uint64_t surfacesRevision_ = 0;
     QSlider* hardness_;
     QLabel* hardnessValue_;

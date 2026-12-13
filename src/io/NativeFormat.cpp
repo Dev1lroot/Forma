@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "NativeFormat.h"
+
+#include <cstring>
 #include "PrintExport.h"
 #include "PrintImport.h"
 #include <QBuffer>
@@ -425,6 +427,88 @@ Material materialFromJson(const QJsonObject& o) {
     return m;
 }
 
+namespace {
+// A face's Texture Brush paint (PaintMask.h): its frame, its materials, its tiles' places, and the tiles as pictures
+// (each holding up to kMaskPictureTiles of them, kMaskPictureAcross a row, in the tiles' order; a tile is a column of
+// its materials' channels above its colour: 64 x 128), each in a package masks/ (a picture at most 2048 x 4096).
+constexpr int kMaskPictureAcross = 32, kMaskPictureTiles = 1024;
+
+QJsonObject maskToJson(const FaceMask& mk) {
+    QJsonObject o;
+    o["origin"] = vec(mk.origin);
+    o["u"] = vec(mk.u);
+    o["v"] = vec(mk.v);
+    o["mats"] = QJsonArray{mk.mats[0], mk.mats[1], mk.mats[2], mk.mats[3]};
+    QJsonArray keys, pictures;
+    std::vector<const MaskTile*> tiles;
+    for (const auto& [key, t] : mk.tiles) keys.append(QJsonArray{key.first, key.second}), tiles.push_back(t.get());
+    for (size_t first = 0; first < tiles.size(); first += kMaskPictureTiles) {
+        const int n = (int)std::min<size_t>(kMaskPictureTiles, tiles.size() - first);
+        const int across = std::min(n, kMaskPictureAcross), down = (n + kMaskPictureAcross - 1) / kMaskPictureAcross;
+        QImage img(kMaskTile * across, 2 * kMaskTile * down, QImage::Format_RGBA8888);
+        img.fill(Qt::transparent);
+        for (int i = 0; i < n; ++i) {
+            const MaskTile& t = *tiles[first + size_t(i)];
+            const int x = (i % kMaskPictureAcross) * kMaskTile, y = (i / kMaskPictureAcross) * 2 * kMaskTile;
+            for (int r = 0; r < kMaskTile; ++r) {
+                std::memcpy(img.scanLine(y + r) + size_t(x) * 4, t.cover.data() + size_t(r) * kMaskTile * 4, kMaskTile * 4);
+                std::memcpy(img.scanLine(y + kMaskTile + r) + size_t(x) * 4, t.color.data() + size_t(r) * kMaskTile * 4, kMaskTile * 4);
+            }
+        }
+        QByteArray png;
+        QBuffer buf(&png);
+        buf.open(QIODevice::WriteOnly);
+        img.save(&buf, "PNG");
+        if (gPackOut) pictures.append(QJsonObject{{"file", gPackOut->add(QStringLiteral("masks"), png, QStringLiteral(".png"))}});
+        else pictures.append(QJsonObject{{"data", QString::fromLatin1(png.toBase64())}});
+    }
+    o["tiles"] = keys;
+    o["pictures"] = pictures;
+    return o;
+}
+
+std::shared_ptr<const FaceMask> maskFromJson(const QJsonObject& o) {
+    auto mk = std::make_shared<FaceMask>();
+    mk->origin = vec(o["origin"]);
+    mk->u = vec(o["u"]);
+    mk->v = vec(o["v"]);
+    if (mk->u.length() < 1e-6 || mk->v.length() < 1e-6) return nullptr;
+    const QJsonArray mats = o["mats"].toArray();
+    for (int i = 0; i < kMaskSlots && i < mats.size(); ++i) mk->mats[i] = mats[i].toInt(-1);
+    const QJsonArray keys = o["tiles"].toArray(), pictures = o["pictures"].toArray();
+    if (pictures.size() != (keys.size() + kMaskPictureTiles - 1) / kMaskPictureTiles) return nullptr;
+    for (int p = 0; p < pictures.size(); ++p) {
+        const QJsonObject po = pictures[p].toObject();
+        QByteArray png;
+        if (po.contains("data")) png = QByteArray::fromBase64(po["data"].toString().toLatin1());
+        else if (gPackIn) {
+            auto it = gPackIn->find(po["file"].toString());
+            if (it == gPackIn->end()) return nullptr;
+            png = it->second;
+        }
+        QImage img;
+        if (!img.loadFromData(png, "PNG")) return nullptr;
+        img = img.convertToFormat(QImage::Format_RGBA8888);
+        const int first = p * kMaskPictureTiles, n = std::min<int>(kMaskPictureTiles, keys.size() - first);
+        const int across = std::min(n, kMaskPictureAcross), down = (n + kMaskPictureAcross - 1) / kMaskPictureAcross;
+        if (img.width() != kMaskTile * across || img.height() != 2 * kMaskTile * down) return nullptr;
+        for (int i = 0; i < n; ++i) {
+            const QJsonArray k = keys[first + i].toArray();
+            if (k.size() != 2) continue;
+            auto t = std::make_shared<MaskTile>();
+            const int x = (i % kMaskPictureAcross) * kMaskTile, y = (i / kMaskPictureAcross) * 2 * kMaskTile;
+            for (int r = 0; r < kMaskTile; ++r) {
+                std::memcpy(t->cover.data() + size_t(r) * kMaskTile * 4, img.constScanLine(y + r) + size_t(x) * 4, kMaskTile * 4);
+                std::memcpy(t->color.data() + size_t(r) * kMaskTile * 4, img.constScanLine(y + kMaskTile + r) + size_t(x) * 4, kMaskTile * 4);
+            }
+            t->revision = 1;
+            mk->tiles[{k[0].toInt(), k[1].toInt()}] = std::move(t);
+        }
+    }
+    return mk->tiles.empty() ? nullptr : mk;
+}
+} // namespace
+
 QJsonObject meshToJson(const Mesh& meshIn) {
     Mesh mesh = meshIn;
     mesh.compact();
@@ -458,6 +542,7 @@ QJsonObject meshToJson(const Mesh& meshIn) {
         if (f.hidden) o["hidden"] = true;
         o["front"] = sideToJson(f.front);
         o["back"] = sideToJson(f.back);
+        if (f.mask && !f.mask->tiles.empty()) o["mask"] = maskToJson(*f.mask);
         faces.append(o);
     }
     root["vertices"] = verts;
@@ -513,6 +598,7 @@ bool meshFromJson(const QJsonObject& root, Mesh& mesh) {
         f.hidden = o["hidden"].toBool();
         f.front = sideFromJson(o["front"].toObject());
         f.back = sideFromJson(o["back"].toObject());
+        if (o["mask"].isObject()) f.mask = maskFromJson(o["mask"].toObject());
         mesh.faces.push_back(std::move(f));
     }
     mesh.compact(); // rebuilds lookup tables
@@ -656,6 +742,7 @@ QByteArray modelToJson(const ModelState& stateIn, const QJsonObject& view) {
     root["materials"] = mats;
     if (!state.extra.empty()) root["extra"] = extraToJson(state.extra);
     if (state.geometryLocked) root["geometryLocked"] = true;
+    if (state.maskDensity != kMaskDensity) root["maskDensity"] = state.maskDensity;
 
     QJsonArray guides;
     for (const Guide& g : state.guides) {
@@ -1072,7 +1159,7 @@ QByteArray modelToScena(const ModelState& state, const QJsonObject& view, bool t
         scene[k] = it.value();
     }
     for (const auto& [n, b] : pack.files)
-        if (n.startsWith(QStringLiteral("lightmaps/"))) files.push_back({n, b});
+        if (n.startsWith(QStringLiteral("lightmaps/")) || n.startsWith(QStringLiteral("masks/"))) files.push_back({n, b});
     files.insert(files.begin(), {QStringLiteral("scene.json"), QJsonDocument(scene).toJson(QJsonDocument::Compact)});
     if (thumbnail && gModelThumb)
         if (const QByteArray png = gModelThumb(state); !png.isEmpty()) files.push_back({QStringLiteral("thumbnail.png"), png});
@@ -1167,6 +1254,35 @@ bool scenaToJson(const QByteArray& zip, QByteArray& out, QString* error) {
         }
         bake["pages"] = pages;
         full["bake"] = bake;
+    }
+    {   // the faces' Texture Brush paint (masks/): back in each face
+        auto inline_ = [&](QJsonObject& mesh) {
+            QJsonArray faces = mesh["faces"].toArray();
+            bool any = false;
+            for (int i = 0; i < faces.size(); ++i) {
+                QJsonObject f = faces[i].toObject();
+                if (!f["mask"].isObject()) continue;
+                QJsonObject mk = f["mask"].toObject();
+                QJsonArray pictures = mk["pictures"].toArray();
+                for (int k = 0; k < pictures.size(); ++k) {
+                    auto file = files.find(pictures[k].toObject()["file"].toString());
+                    if (file != files.end()) pictures[k] = QJsonObject{{"data", QString::fromLatin1(file->second.toBase64())}};
+                }
+                mk["pictures"] = pictures;
+                f["mask"] = mk;
+                faces[i] = f;
+                any = true;
+            }
+            if (any) mesh["faces"] = faces;
+        };
+        inline_(full);
+        QJsonArray comps = full["components"].toArray();
+        for (int i = 0; i < comps.size(); ++i) {
+            QJsonObject c = comps[i].toObject();
+            inline_(c);
+            comps[i] = c;
+        }
+        if (!comps.isEmpty()) full["components"] = comps;
     }
     out = QJsonDocument(full).toJson(QJsonDocument::Compact);
     return true;
@@ -1309,6 +1425,7 @@ bool modelFromJson(const QByteArray& json, ModelState& st, QJsonObject* view, QS
     meshFromJson(root, st.mesh);
     st.extra = extraFromJson(root["extra"]);
     st.geometryLocked = root["geometryLocked"].toBool();
+    st.maskDensity = std::clamp(root["maskDensity"].toDouble(kMaskDensity), 4.0, 1024.0);
     for (const auto& mj : root["materials"].toArray()) st.materials.push_back(materialFromJson(mj.toObject()));
     // Drop dangling material references.
     for (Face& fc : st.mesh.faces) {

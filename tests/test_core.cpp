@@ -1626,39 +1626,96 @@ int main() {
         CHECK(v.paint.empty());
     });
 
-    test("texture brush: stroke paints over a textured face without moving it", [] {
+    test("texture brush: masks laid out for drawing find each tile's texels through the index", [] {
+        FaceMask mk;
+        mk.u = Vec3(1, 0, 0) * 100, mk.v = Vec3(0, 1, 0) * 100;
+        mk.mats[0] = 3;
+        auto tile = [&](int x, int y, uint8_t v) {
+            auto t = std::make_shared<MaskTile>();
+            for (size_t i = 0; i < t->cover.size(); i += 4) t->cover[i] = v;
+            mk.tiles[{x, y}] = t;
+        };
+        tile(-1, 0, 50), tile(2, 1, 200);   // (apart: a box of 4 x 2 with gaps)
+        MaskAtlas atlas;
+        FaceMask other = mk;
+        other.tiles.erase({2, 1});
+        atlas.add(other);   // (another face first: its run and its cell before)
+        const auto regions = atlas.add(mk);
+        CHECK(regions.size() == 1 && atlas.cover.size() == 1 && atlas.cells == 3);
+        const MaskAtlas::Region& r = regions[0];
+        CHECK(r.base == 1 && r.w == 4 && r.h == 2 && r.x0 == -1 && r.y0 == 0 && r.has[0] && !r.has[1] && !r.colour);
+        CHECK(atlas.used == 9 && atlas.indexRows() == 1);
+        // a point on the tile (2, 1): its texel from the box's corner, through the index to its cell, on the page
+        const Vec3 p((2 * kMaskTile + 10.5) / 100, (kMaskTile + 20.5) / 100, 0);
+        float t[2];
+        maskCornerTexel(mk, r, p, t);
+        const int tx = int(std::floor(t[0] / kMaskTile)), ty = int(std::floor(t[1] / kMaskTile));
+        CHECK(tx == 3 && ty == 1);
+        const uint8_t* e = atlas.index.data() + size_t(r.base + ty * r.w + tx) * 4;
+        CHECK(e[3] == 255);
+        const int px = e[0] * kMaskCell + 1 + int(t[0] - tx * kMaskTile), py = e[1] * kMaskCell + 1 + int(t[1] - ty * kMaskTile);
+        CHECK(atlas.cover[0][(size_t(py) * kMaskPageSize + px) * 4] == 200);
+        const uint8_t* gap = atlas.index.data() + size_t(r.base + 0 * r.w + 1) * 4;   // (tile (0, 0): none)
+        CHECK(gap[3] == 0);
+    });
+
+    test("texture brush: paints a picture over one big face, finer than the face, and adds nothing", [] {
         Mesh m;
         rect(m, 0, 0, 10, 10);
         Id f = onlyFace(m);
         m.faces[f].front.material = m.faces[f].back.material = 1; // the face's own texture
+        const size_t nv = m.vertices.size(), ne = m.edges.size(), nf = m.faces.size();
         TerrainBrush b;
-        b.radius = 2;
+        b.radius = 0.05;   // (5 cm: far smaller than the face)
         b.hardness = 0.5;
         TerrainStroke s(TerrainMode::Paint, b);
         s.setPaintMaterial(2);
         const Vec3 c(5, 5, 0);
         CHECK(s.begin(m, c, f, Vec3(0, 0, 1)));
         for (int i = 0; i < 10; ++i) s.apply(m, c, 0.05);
-        double maxZ = 0, centre = 0, outside = 0;
-        for (const Vertex& v : m.vertices) {
-            if (!v.alive) continue;
-            maxZ = std::max(maxZ, std::fabs(v.p.z));
-            float w = 0;
-            for (auto& pw : v.paint) if (pw.material == 2) w = pw.weight;
-            double d = (v.p - c).length();
-            if (d < 0.5) centre = std::max(centre, (double)w);
-            if (d > 2.0) outside = std::max(outside, (double)w);
-        }
-        CHECK(maxZ == 0);
-        CHECK(centre > 0.7);
-        CHECK(outside == 0);
-        int painted = 0;
-        for (const Face& F : m.faces)
-            if (F.alive) { CHECK(F.front.material == 1 && F.outer.size() == 3); ++painted; }
-        CHECK(painted > 100); // subdivided so the soft edge has vertices
-        // Split edges inherit the blend of their ends.
         s.finish(m, c);
-        for (Id e = 0; e < (Id)m.edges.size(); ++e) CHECK(m.edges[e].alive);
+        CHECK(m.vertices.size() == nv && m.edges.size() == ne && m.faces.size() == nf);
+        for (const Vertex& v : m.vertices) CHECK(v.paint.empty() && v.p.z == 0);
+        CHECK(m.faces[f].front.material == 1);
+        const auto mask = m.faces[f].mask;
+        CHECK(mask != nullptr);
+        if (!mask) return;
+        CHECK(std::fabs(mask->density() - kMaskDensity) < 1e-9);
+        int slot = -1;
+        for (int k = 0; k < kMaskSlots; ++k) if (mask->mats[k] == 2) slot = k;
+        CHECK(slot >= 0);
+        auto coverAt = [&](const FaceMask& mk, const Vec3& p, bool colour = false) -> int {
+            const Vec2 t = mk.texel(p);
+            const int x = (int)std::floor(t.x), y = (int)std::floor(t.y);
+            const MaskTileKey key{(int)std::floor(x / double(kMaskTile)), (int)std::floor(y / double(kMaskTile))};
+            auto it = mk.tiles.find(key);
+            if (it == mk.tiles.end()) return 0;
+            const size_t i = (size_t(y - key.second * kMaskTile) * kMaskTile + size_t(x - key.first * kMaskTile)) * 4;
+            return colour ? it->second->color[i + 3] : it->second->cover[i + slot];
+        };
+        CHECK(coverAt(*mask, c) > 0.7 * 255);
+        CHECK(coverAt(*mask, c + Vec3(0.06, 0, 0)) == 0);   // (6 cm away: outside the brush)
+        CHECK(mask->tiles.size() <= 4);                   // (only where it was painted)
+
+        // A copy of the mesh (an undo step) keeps its paint while the face is painted again.
+        const Mesh before = m;
+        TerrainStroke e(TerrainMode::Paint, b);
+        e.setPaintMaterial(kNone);   // (erases)
+        CHECK(e.begin(m, c, f, Vec3(0, 0, 1)));
+        for (int i = 0; i < 40; ++i) e.apply(m, c, 0.05);
+        CHECK(!m.faces[f].mask || coverAt(*m.faces[f].mask, c) < 10);
+        CHECK(before.faces[f].mask && coverAt(*before.faces[f].mask, c) > 0.7 * 255);
+
+        // A colour over it; moving the face moves its paint.
+        m = before;
+        TerrainStroke col(TerrainMode::Paint, b);
+        col.setPaintColour(true, 1, 0, 0);
+        const Vec3 c2(2, 2, 0);
+        CHECK(col.begin(m, c2, f, Vec3(0, 0, 1)));
+        for (int i = 0; i < 10; ++i) col.apply(m, c2, 0.05);
+        CHECK(coverAt(*m.faces[f].mask, c2, true) > 0.7 * 255);
+        const auto moved = movedMask(m.faces[f].mask, Vec3(3, 0, 1));
+        CHECK(coverAt(*moved, c2 + Vec3(3, 0, 1), true) > 0.7 * 255 && coverAt(*moved, c + Vec3(3, 0, 1)) > 0.7 * 255);
     });
 
     test("terrain: max density limits the triangles", [] {

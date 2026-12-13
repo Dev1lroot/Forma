@@ -46,6 +46,7 @@ add_library(forma_core SHARED
   src/core/Skeleton.h src/core/Skeleton.cpp
   src/core/Physics.h src/core/Physics.cpp
   src/core/Terrain.h src/core/Terrain.cpp
+  src/core/PaintMask.h src/core/PaintMask.cpp
   src/core/Solids.h src/core/Solids.cpp
   src/core/Effects.h src/core/Effects.cpp
   src/core/Walker.h src/core/Walker.cpp
