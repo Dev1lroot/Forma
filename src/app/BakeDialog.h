@@ -9,9 +9,14 @@ class QComboBox;
 class QDoubleSpinBox;
 class QLabel;
 
+#include "core/Animus.h"
+
+namespace animus {
+class Document; // (core/Document.h)
+}
+
 namespace forma {
 
-class Document;
 
 class BakeDialog : public QDialog {
     Q_OBJECT

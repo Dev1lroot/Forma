@@ -129,6 +129,11 @@ MainWindow::MainWindow() {
     doc_.onChanged = [this] { onDocChanged(); };
     doc_.onSelectionChanged = [this] { onSelectionChanged(); };
     doc_.onHistory = [](const std::string& what) { qInfo("%s", what.c_str()); };
+    // (a step that would have changed something locked: not kept, and why)
+    doc_.onRefused = [this](const std::string& why) {
+        qWarning("%s", why.c_str());
+        statusBar()->showMessage(QString::fromStdString(why), 6000);
+    };
 
     buildActions();
     buildMenus();

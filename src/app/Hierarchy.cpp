@@ -230,8 +230,8 @@ void HierarchyPanel::rebuild() {
         auto* it = parent ? new QTreeWidgetItem(parent) : new QTreeWidgetItem(tree_);
         key += QStringLiteral("/%1").arg(i);
         fill(it, instanceLabel(st, i), !I.hidden, InstanceKind, i, key, path, I.locked);
-        if (I.entity.isEntity()) it->setIcon(0, Icons::get("character"));
-        else if (isSolidCached(st.defs[I.def].mesh)) it->setIcon(0, Icons::get("fx_solidify"));
+        // a solid: a box with its faces; anything else: a box's edges
+        it->setIcon(0, Icons::get(isSolidCached(st.defs[I.def].mesh) ? "hier_solid" : "hier_wire"));
         if (isSolidCached(st.defs[I.def].mesh))
             it->setToolTip(0, QStringLiteral("Solid: its faces close up with no holes, so the Solid Tools work on it"));
         if (depth > 32) return;
@@ -248,6 +248,7 @@ void HierarchyPanel::rebuild() {
         fill(g, QStringLiteral("Geometry (%1 faces)").arg(st.mesh.aliveFaceCount()), visible, GeometryKind, -1, QStringLiteral("g"), {},
              st.geometryLocked);
         g->setFlags(g->flags() & ~Qt::ItemIsEditable);
+        g->setIcon(0, Icons::get("hier_polygon"));
     }
     for (Id i : kids[kNone]) addInst(nullptr, i, {}, QString(), 0);
     for (Id i = 0; i < (Id)st.objects.size(); ++i) {

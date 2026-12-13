@@ -26,6 +26,12 @@ class QDockWidget;
 class QProcess;
 class QTemporaryDir;
 
+#include "core/Animus.h"
+
+namespace animus {
+struct PrimitiveParams; // (core/Primitives.h)
+}
+
 namespace forma {
 
 class Api;
@@ -33,7 +39,6 @@ class Session;
 class FormatPlugin;
 class ToolPlugin;
 class GeneratorPlugin;
-struct PrimitiveParams;
 struct PartChoice;
 struct GearRef;
 enum class PartFamily;

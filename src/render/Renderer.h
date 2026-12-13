@@ -20,9 +20,14 @@
 
 class QOpenGLShaderProgram;
 
+#include "core/Animus.h"
+
+namespace animus {
+struct HeightImage; // (core/SurfaceGen.h)
+}
+
 namespace forma {
 
-struct HeightImage;
 
 enum class Dash { None = 0, Dashed = 1, Dotted = 2 };
 

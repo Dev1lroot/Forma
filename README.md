@@ -87,6 +87,10 @@ cmake --build build -j
 ./build/forma            # or: ./build/forma model.scena
 ```
 
+Forma's geometry kernel and physics are [Animus](https://github.com/Dev1lroot/Animus), the engine it shares with
+Spatia: put its sources beside Forma's (`../Animus`), or let CMake fetch them (Git and network access, the first
+time). Animus fetches Jolt Physics the first time it is built.
+
 Requirements: a C++20 compiler, CMake ≥ 3.21, Qt ≥ 6.4 (Core, Gui, Widgets, OpenGL,
 OpenGLWidgets, Svg) and an OpenGL 3.3 capable driver. Works on Wayland and X11.
 The SketchUp plugin also needs Git, a C compiler and network access the first time
@@ -220,6 +224,9 @@ FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE).
 Under the AGPL, anyone who lets other people use a modified Forma over a network
 (for example a hosted Collaborate session or a service built on its API) must
 offer them its source code.
+
+Game Mode's physics is Animus' physics engine, on [Jolt Physics](https://github.com/jrouwe/JoltPhysics) by Jorrit
+Rouwe and its contributors (MIT licence; its notice is installed as `share/licenses/forma/JoltPhysics-LICENSE.txt`).
 
 SketchUp is a trademark of Trimble Inc. Forma is an independent project and is
 not affiliated with, endorsed by, or connected to Trimble. Forma contains no code

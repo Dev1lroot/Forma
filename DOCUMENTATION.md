@@ -405,7 +405,7 @@ the selected components rigid parts of that bone.
 Components named head, hand.L and hand.R are bound to their bones. In
 Spatia the headset and controllers (or the desktop's stand-ins) drive those three bones,
 and the other bones hang from them. Other bone names Spatia knows are in
-`src/core/Skeleton.h`. Spatia's default avatar is `samples/avatar_default.forma`.
+Animus' `src/core/Skeleton.h`. Spatia's default avatar is `samples/avatar_default.forma`.
 
 ## Entities, scripts and physics
 
@@ -985,13 +985,15 @@ File → Export → FBX) or with assimp (`assimp export model.gltf model.fbx`).
 ### Code layout
 
 ```
-src/core    Math, Mesh (B-rep kernel + face inference), Triangulate, Units, Document (undo),
-            FollowMe (profile sweeps), RoundCorners (fillets), ImageTrace (image outlines),
-            Terrain (sculpting brushes), Solids (boolean solid tools),
-            Effects (noise, blur, decimate, remesh), Walker (Game Mode physics)
+../Animus   the engine Forma shares with Spatia (no Qt; github.com/Dev1lroot/Animus):
+  src/core    Math, Mesh (B-rep kernel + face inference), Triangulate, Units, Document (undo),
+              FollowMe (profile sweeps), RoundCorners (fillets), ImageTrace (image outlines),
+              Terrain (sculpting brushes), Solids (boolean solid tools),
+              Effects (noise, blur, decimate, remesh), Walker (Game Mode walking), Physics (Game Mode bodies)
+  src/physics PhysicsEngine (on Jolt Physics)
 src/io      NativeFormat, ObjIO, GltfExport, StlExport, PrintExport (3MF/AMF/STL/PLY/OFF), ImageUtil
 src/render  Camera, Renderer (GL 3.3: faces, geometry-shader wide/dashed lines, sky/ground)
 src/app     Viewport, Inference, tools (Draw/Modify/Camera/Terrain/Solid), Panels, Properties, Animator (timeline), MainWindow, Icons, Theme (dark UI, duotone icons, Settings),
             EffectsUi (Effects menu and dialog), GameMode (placement tool and game window)
-tests       kernel and I/O tests
+tests       I/O, API and plugin tests (the kernel's are Animus')
 ```

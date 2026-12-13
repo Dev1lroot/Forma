@@ -18,43 +18,22 @@ set(CMAKE_INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
 set(FORMA_PLUGIN_BUILD_DIR ${CMAKE_BINARY_DIR}/plugins)
 set(FORMA_PLUGIN_INSTALL_DIR ${CMAKE_INSTALL_LIBDIR}/forma/plugins)
 
-# ---- geometry kernel (no Qt dependency) -------------------------------------
-add_library(forma_core SHARED
-  src/core/Math.h
-  src/core/Material.h src/core/Material.cpp
-  src/core/MaterialGraph.h src/core/MaterialGraph.cpp
-  src/core/Triangulate.h src/core/Triangulate.cpp
-  src/core/HiddenLines.h src/core/HiddenLines.cpp
-  src/core/Drawing.h src/core/Drawing.cpp
-  src/core/Blueprint.h src/core/Blueprint.cpp
-  src/core/Mesh.h src/core/Mesh.cpp
-  src/core/Bake.h src/core/Bake.cpp
-  src/core/SurfaceGen.h src/core/SurfaceGen.cpp
-  src/core/SurfaceMesh.h src/core/SurfaceMesh.cpp
-  src/core/RoundCorners.h src/core/RoundCorners.cpp
-  src/core/GearNotch.h src/core/GearNotch.cpp
-  src/core/Slicer.h src/core/Slicer.cpp
-  src/core/ScrewThread.h src/core/ScrewThread.cpp
-  src/core/MechParts.h src/core/MechParts.cpp
-  src/core/FollowMe.h src/core/FollowMe.cpp
-  src/core/ImageTrace.h src/core/ImageTrace.cpp
-  src/core/Units.h src/core/Units.cpp
-  src/core/Document.h src/core/Document.cpp
-  src/core/Components.h src/core/Components.cpp
-  src/core/Animation.h src/core/Animation.cpp
-  src/core/Timeline.h src/core/Timeline.cpp
-  src/core/Skeleton.h src/core/Skeleton.cpp
-  src/core/Physics.h src/core/Physics.cpp
-  src/core/Terrain.h src/core/Terrain.cpp
-  src/core/PaintMask.h src/core/PaintMask.cpp
-  src/core/Solids.h src/core/Solids.cpp
-  src/core/Effects.h src/core/Effects.cpp
-  src/core/Walker.h src/core/Walker.cpp
-  src/core/TextureMapping.h src/core/TextureMapping.cpp
-  src/core/Primitives.h src/core/Primitives.cpp
-)
-target_include_directories(forma_core PUBLIC src)
-target_compile_options(forma_core PRIVATE -Wall -Wextra)
+# ---- Animus: the engine Forma shares with Spatia (geometry kernel, physics; no Qt) ----
+# From beside us (../Animus), or else fetched. A shared library: Forma's plugins use it too, and there must be one of
+# it in the program (one mesh revision counter, one texture revision counter). Its tests run with Forma's.
+set(ANIMUS_DIR "${CMAKE_SOURCE_DIR}/../Animus" CACHE PATH "Animus' source tree")
+set(ANIMUS_SHARED ON CACHE BOOL "" FORCE)
+set(ANIMUS_TESTS ${FORMA_BUILD_TESTS} CACHE BOOL "" FORCE)
+if(FORMA_BUILD_TESTS)
+  enable_testing()
+endif()
+if(EXISTS "${ANIMUS_DIR}/CMakeLists.txt")
+  add_subdirectory("${ANIMUS_DIR}" "${CMAKE_BINARY_DIR}/animus")
+else()
+  include(FetchContent)
+  FetchContent_Declare(Animus GIT_REPOSITORY https://github.com/Dev1lroot/Animus.git GIT_TAG main GIT_SHALLOW TRUE)
+  FetchContent_MakeAvailable(Animus)
+endif()
 
 # ---- application --------------------------------------------------------------
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets OpenGL OpenGLWidgets Svg Qml Network)
@@ -79,7 +58,8 @@ add_library(forma_io SHARED
 )
 target_compile_definitions(forma_io PRIVATE FORMA_IO_BUILDING)   # (see Session.h)
 find_package(ZLIB REQUIRED)
-target_link_libraries(forma_io PUBLIC forma_core Qt6::Core Qt6::Gui Qt6::Qml Qt6::Network PRIVATE ZLIB::ZLIB)
+target_include_directories(forma_io PUBLIC src)
+target_link_libraries(forma_io PUBLIC animus Qt6::Core Qt6::Gui Qt6::Qml Qt6::Network PRIVATE ZLIB::ZLIB)
 target_compile_options(forma_io PRIVATE -Wall -Wextra)
 
 add_executable(forma
@@ -158,8 +138,8 @@ install(CODE [[
 install(TARGETS forma RUNTIME DESTINATION bin)
 install(PROGRAMS tools/forma_api.py DESTINATION bin RENAME forma-api)
 # The libraries find each other beside themselves (the program finds them in ../lib).
-set_target_properties(forma_core forma_io PROPERTIES INSTALL_RPATH "$ORIGIN")
-install(TARGETS forma_core forma_io LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+set_target_properties(animus forma_io PROPERTIES INSTALL_RPATH "$ORIGIN")
+install(TARGETS animus forma_io LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES src/plugin/FormatPlugin.h src/plugin/ToolPlugin.h src/plugin/GeneratorPlugin.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/forma/plugin)
 
 # ---- plugins ----------------------------------------------------------------------
@@ -177,6 +157,8 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/plugins/packing/CMakeLists.txt)
   set(FORMA_HAVE_PACKING ON)
   add_subdirectory(plugins/packing)
 endif()
+# Jolt Physics, under Animus: its MIT licence goes with every copy
+install(FILES "${ANIMUS_LICENSES}" DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/forma RENAME JoltPhysics-LICENSE.txt)
 install(FILES packaging/forma.desktop DESTINATION share/applications)
 install(FILES packaging/forma.png DESTINATION share/icons/hicolor/512x512/apps)
 # refresh the desktop's caches so the app and its icon show up right away (skipped when packaging with DESTDIR)
@@ -229,10 +211,6 @@ target_link_libraries(forma-make-examples PRIVATE forma_io)
 
 if(FORMA_BUILD_TESTS)
   enable_testing()
-  add_executable(forma_tests tests/test_core.cpp)
-  target_link_libraries(forma_tests PRIVATE forma_core)
-  add_test(NAME core COMMAND forma_tests)
-
   add_executable(forma_io_tests tests/test_io.cpp)
   target_link_libraries(forma_io_tests PRIVATE forma_io)
   target_compile_definitions(forma_io_tests PRIVATE FORMA_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -258,7 +236,7 @@ if(FORMA_BUILD_TESTS)
 
   if(FORMA_HAVE_PACKING AND EXISTS ${CMAKE_SOURCE_DIR}/tests/test_packing.cpp)
     add_executable(forma_packing_tests tests/test_packing.cpp)
-    target_link_libraries(forma_packing_tests PRIVATE forma_packing_solver forma_core)
+    target_link_libraries(forma_packing_tests PRIVATE forma_packing_solver animus)
     add_test(NAME packing COMMAND forma_packing_tests)
   endif()
 endif()

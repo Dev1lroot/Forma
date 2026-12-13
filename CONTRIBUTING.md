@@ -30,12 +30,16 @@ ctest --test-dir build --output-on-failure
 tools/headless-selftest.sh build   # scripted UI run on Xvfb, no window on your desktop
 ```
 
-New geometry behaviour should come with a test in `tests/test_core.cpp`.
+New geometry behaviour should come with a test in Animus' `tests/test_core.cpp` (the kernel is Animus now: see
+below); Forma's `./build.sh test` runs Animus' tests with its own.
 
 ## Code style
 
 * C++20, 4-space indentation, ~120 columns, `camelCase` methods, `trailing_` members.
-* The geometry kernel in `src/core` has no Qt dependency. Keep it that way.
+* The geometry kernel and the physics are Animus (`../Animus`, github.com/Dev1lroot/Animus): the engine Forma shares
+  with Spatia, built from beside Forma (or fetched). It has no Qt dependency. Keep it that way. It is in
+  `namespace animus`; `forma::` reaches it too, so a forward declaration of one of its types goes in
+  `namespace animus` (with `core/Animus.h` included).
 * Every source file starts with `// SPDX-License-Identifier: AGPL-3.0-or-later`.
 
 ## License
