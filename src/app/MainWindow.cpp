@@ -721,6 +721,19 @@ void MainWindow::buildMenus() {
                     v->update();
                 }
         });
+        QAction* gi = render->addAction(QStringLiteral("&Global Illumination"));
+        gi->setCheckable(true);
+        gi->setChecked(QSettings().value(QStringLiteral("view/globalIllumination"), true).toBool());
+        gi->setStatusTip(QStringLiteral("Light traced as it goes and bounces: closed places dark, a room as light as what comes "
+                                        "in (with Reflections on), in the views and in Game Mode."));
+        connect(gi, &QAction::toggled, this, [this](bool on) {
+            QSettings().setValue(QStringLiteral("view/globalIllumination"), on);
+            for (const auto* list : {&views_, &fourViews_})
+                for (Viewport* v : *list) {
+                    v->renderer().setGlobalIllumination(on ? 32 : 0);
+                    v->update();
+                }
+        });
     }
     view->addSeparator();
     view->addAction(acts_["instructor"]);

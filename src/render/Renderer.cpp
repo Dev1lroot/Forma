@@ -36,6 +36,7 @@ bool Renderer::initialize(gpu::Device& device, QString* log) {
     scene_->setSoftShadows(soft_, softRadius_);
     scene_->setDetailReach(reach_);
     scene_->setReflections(reflections_);
+    scene_->setGlobalIllumination(gi_);
     return true;
 }
 

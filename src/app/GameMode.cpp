@@ -191,6 +191,7 @@ bool GameWindow::load(const QString& path, const Vec3& feet, double yaw, QString
     renderer().setSoftShadows(true, shadowRadius_);
     renderer().setDetailReach(true);
     renderer().setReflections(QSettings().value(QStringLiteral("view/reflections"), true).toBool() ? 128 : 0);
+    renderer().setGlobalIllumination(QSettings().value(QStringLiteral("view/globalIllumination"), true).toBool() ? 32 : 0);
     return true;
 }
 
@@ -198,6 +199,7 @@ void GameWindow::renderReady() {
     renderer().setSoftShadows(true, shadowRadius_);
     renderer().setDetailReach(true);
     renderer().setReflections(QSettings().value(QStringLiteral("view/reflections"), true).toBool() ? 128 : 0);
+    renderer().setGlobalIllumination(QSettings().value(QStringLiteral("view/globalIllumination"), true).toBool() ? 32 : 0);
     clock_.start();
 }
 

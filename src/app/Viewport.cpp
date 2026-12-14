@@ -48,6 +48,7 @@ Viewport::Viewport(Document* doc, QWidget* parent) : GpuWidget(parent), doc_(doc
     // (View > Render > Fade Far Detail)
     renderer().setDetailReach(QSettings().value(QStringLiteral("view/fadeFarDetail"), true).toBool());
     renderer().setReflections(QSettings().value(QStringLiteral("view/reflections"), true).toBool() ? 128 : 0);
+    renderer().setGlobalIllumination(QSettings().value(QStringLiteral("view/globalIllumination"), true).toBool() ? 32 : 0);
     inference_ = std::make_unique<InferenceEngine>(*doc_, camera_);
     setTool(ToolId::Select);
     animTimer_ = new QTimer(this);

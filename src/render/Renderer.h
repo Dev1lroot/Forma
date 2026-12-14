@@ -42,6 +42,8 @@ public:
     void setReflections(int size) { reflections_ = size; if (scene_) scene_->setReflections(size); }
     bool probesSettled() const { return !scene_ || scene_->probesSettled(); }
     int reflections() const { return reflections_; }
+    // global illumination (animus::SceneRenderer::setGlobalIllumination): rays a probe, 0 none
+    void setGlobalIllumination(int rays) { gi_ = rays; if (scene_) scene_->setGlobalIllumination(rays); }
 
     using BakeBatch = SceneRenderer::BakeBatch;
     static constexpr int kBakeStride = SceneRenderer::kBakeStride;
@@ -58,7 +60,7 @@ private:
     gpu::Device* device_ = nullptr;
     std::unique_ptr<SceneRenderer> scene_;
     bool soft_ = false, reach_ = false;
-    int reflections_ = 0;
+    int reflections_ = 0, gi_ = 0;
     double softRadius_ = 40.0;
 };
 
