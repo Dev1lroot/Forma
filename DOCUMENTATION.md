@@ -104,6 +104,33 @@ after it (e.g. *Hex Bolt M6 × 30*), and a click sets it down.
 * **Engineering → Nut…**: hexagonal (ISO 4032) or square (DIN 557; sizes outside
   M5–M16 are approximate), M1 to M36, coarse or fine.
 * **Engineering → Washer…**: plain washer, ISO 7089.
+* **Engineering → Propeller / Fan…**: a **marine propeller** (wide skewed blades,
+  ogival sections, a boss cap behind), an **aircraft propeller** (slender airfoil
+  blades, a spinner) or an **axial fan** (many wide blades on a large hub). The blades
+  are helicoidal: at every radius the section follows the helix of the **pitch** (the
+  distance one turn would screw it forward), so they twist from steep at the hub to
+  flat at the tips. Set the diameter, number of blades, pitch, blade width, **skew**
+  (tips swept back against the turn), **rake** (blades leaning back), the section
+  (flat plate, ogival, cambered airfoil) with its camber and its thickness at the root
+  and tip, the hub (diameter, length, shaft hole, a spinner in front or a boss cap
+  behind) and the hand. **In a duct** adds a ring round the tips (a Kort nozzle for a
+  marine propeller). The dialog shows pitch ÷ diameter, the blade angles at the hub
+  and tips and the blade area ratio.
+* **Engineering → Impeller…**: a centrifugal **closed** (blades between a back disc
+  and a front shroud with an eye), **semi-open** (on a back disc) or **open** (on the
+  hub alone) impeller, or a mixer: a **Rushton turbine** (flat radial blades on a disc)
+  or a **pitched-blade turbine** (flat blades at an angle; 90° makes a paddle). The
+  centrifugal blades curve from the **inlet angle β1** at the eye to the **outlet angle
+  β2** at the rim, both measured from the circle: under 90° backward-curved (pumps,
+  efficient fans), 90° radial, over 90° forward-curved (squirrel-cage blowers). Set
+  the eye diameter, the blade heights at the eye and at the rim, blade and disc
+  thickness, **splitter blades** (a short one between each two) and the hub.
+
+  In both dialogs the other sizes follow the **diameter**, keeping their proportions,
+  and **Typical Proportions** sets them back to the usual ones of the type. Each rotor
+  is one closed solid, axis upright, on the ground; right-hand rotors turn
+  counter-clockwise seen from the top: a propeller then pushes towards the bottom
+  (moving up), an impeller draws in at its eye on top.
 * **Mechanical → Spur Gear…**: involute spur gear from an ISO 54 module (or any
   value), number of teeth, pressure angle (20° standard, 14.5°, 25°), face width,
   bore and optional backlash. Pitch Ø = module × teeth, addendum 1 × module,
@@ -148,7 +175,8 @@ Threads are cut with the Screw Thread algorithm in the ISO 60° basic profile (d
 bored to the minor diameter and threaded out to the nominal one, so a screw and a
 nut of the same size and pitch fit exactly (no clearance). Untick **Model the
 thread** for a plain shank or hole when the polygons are not needed. Screws stand on
-their tip with the head up; nuts, washers, gears and racks lie flat.
+their tip with the head up; nuts, washers, gears and racks lie flat; propellers and
+impellers stand on their axis.
 
 ## Modifying
 
@@ -541,7 +569,8 @@ precision and length snapping.
   merge it with loose geometry.
 * **Standard parts** (Draw → Engineering, Draw → Mechanical): ISO metric screws,
   bolts, threaded rods, hex and square nuts and washers (M1–M36) with real threads,
-  involute spur gears, racks and bevel gears by module; see *Standard parts* above.
+  propellers, fans and impellers from their parameters, involute spur gears, racks
+  and bevel gears by module; see *Standard parts* above.
 * **Round Corners** (Tools menu, tool set, right-click) rounds the selected edges
   with a radius in mm and a number of segments, with a live preview. Edges between
   two faces get a rounded strip with mitred or spherical corners; corners of

@@ -3412,8 +3412,13 @@ int runSelfTest(MainWindow& w) {
                         if (a->text() == QStringLiteral("&Engineering")) engineering = a->menu();
                         if (a->text() == QStringLiteral("&Mechanical")) mechanical = a->menu();
                     }
-            d.check(engineering && engineering->actions().size() == 3 && mechanical && mechanical->actions().size() == 3,
-                    "Draw has Engineering (screw, nut, washer) and Mechanical (gear, rack, bevel gear) menus");
+            auto entries = [](QMenu* m) {
+                int n = 0;
+                for (QAction* a : m->actions()) n += !a->isSeparator();
+                return n;
+            };
+            d.check(engineering && entries(engineering) == 5 && mechanical && entries(mechanical) == 3,
+                    "Draw has Engineering (screw, nut, washer, propeller, impeller) and Mechanical (gear, rack, bevel gear) menus");
             const size_t n = doc.state.instances.size(), defs = doc.state.defs.size();
             PartChoice part;
             part.fastener.kind = FastenerKind::HexNut;
@@ -3462,6 +3467,58 @@ int runSelfTest(MainWindow& w) {
             d.pump();
             d.check(!doc.inOp() && doc.undoName() == "Add Socket Cap Screw M4 × 16" && isSolid(doc.state.defs.back().mesh),
                     "a click places the screw");
+            // A propeller from its parameters, and an impeller through its dialog.
+            {
+                PartChoice rotor;
+                rotor.rotor = true;
+                rotor.rotorParams = rotorDefaults(RotorKind::MarinePropeller, 0.2);
+                const size_t inst0 = doc.state.instances.size();
+                d.check(w.startPartPlacement(rotor) && doc.inOp() && doc.state.instances.size() == inst0 + 1,
+                        "a propeller attaches to the cursor");
+                d.move(at + QPointF(-80, 0));
+                d.click(at + QPointF(-80, 0));
+                d.pump();
+                d.check(!doc.inOp() && doc.undoName() == "Add Marine Propeller 3×Ø200 P180" && isSolid(doc.state.defs.back().mesh),
+                        "a click places the propeller, one closed solid");
+                rotor.rotorParams.bore = rotor.rotorParams.hubDiameter; // no wall left
+                d.check(!w.startPartPlacement(rotor) && !doc.inOp() && doc.state.instances.size() == inst0 + 1,
+                        "a rotor that cannot be made is refused");
+                QAction* impAct = w.findChild<QAction*>(QStringLiteral("part_impeller"));
+                bool scaled = false, typeShown = false;
+                shownInfo.clear();
+                QTimer::singleShot(0, &w, [&] {
+                    auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                    if (!dlg) return;
+                    auto* type = dlg->findChild<QComboBox*>(QStringLiteral("rotorType"));
+                    auto* diameter = dlg->findChild<QDoubleSpinBox*>(QStringLiteral("rotorDiameter"));
+                    auto* eye = dlg->findChild<QDoubleSpinBox*>(QStringLiteral("rotorInlet"));
+                    auto* blades = dlg->findChild<QSpinBox*>(QStringLiteral("rotorBlades"));
+                    auto* splitters = dlg->findChild<QCheckBox*>(QStringLiteral("rotorSplitters"));
+                    if (type) type->setCurrentIndex(1); // semi-open
+                    typeShown = splitters && splitters->isVisibleTo(dlg) && eye && eye->isVisibleTo(dlg);
+                    if (diameter && eye) {
+                        diameter->setValue(100);
+                        const double e = eye->value();
+                        diameter->setValue(200); // the eye follows the diameter
+                        scaled = std::fabs(eye->value() - 2 * e) < 0.02;
+                    }
+                    if (blades) blades->setValue(5);
+                    dlg->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+                    if (auto* info = dlg->findChild<QLabel*>(QStringLiteral("partInfo"))) shownInfo = info->text();
+                });
+                if (impAct) impAct->trigger();
+                d.pump();
+                std::printf("  impeller dialog: '%s'\n", qPrintable(shownInfo));
+                d.check(typeShown && scaled, "the impeller dialog shows its fields; sizes follow the diameter");
+                d.check(shownInfo.contains(QStringLiteral("Semi-open Impeller 5×Ø200")) && shownInfo.contains(QStringLiteral("backward-curved")),
+                        "the impeller dialog says what it will make");
+                d.check(doc.inOp(), "Place attaches the impeller to the cursor");
+                d.move(at + QPointF(-160, 0));
+                d.click(at + QPointF(-160, 0));
+                d.pump();
+                d.check(!doc.inOp() && doc.undoName() == "Add Semi-open Impeller 5×Ø200" && isSolid(doc.state.defs.back().mesh),
+                        "a click places the impeller");
+            }
             // A second gear fitted to the first (selected): chosen by size, put
             // right next to it, meshing.
             const Id firstGear = (Id)n + 1;

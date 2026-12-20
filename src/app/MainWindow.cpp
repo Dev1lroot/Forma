@@ -344,6 +344,10 @@ void MainWindow::buildActions() {
         ->setStatusTip(QStringLiteral("An ISO metric hexagonal or square nut, M1 to M36, threaded to fit the screws."));
     act("part_washer", "part_washer", QStringLiteral("&Washer…"), QKeySequence(), [this] { insertPart(PartFamily::Washer); })
         ->setStatusTip(QStringLiteral("A plain ISO 7089 washer, M1 to M36."));
+    act("part_propeller", "part_propeller", QStringLiteral("&Propeller / Fan…"), QKeySequence(), [this] { insertPart(PartFamily::Propeller); })
+        ->setStatusTip(QStringLiteral("A marine or aircraft propeller or an axial fan from its diameter, pitch, blades and sections."));
+    act("part_impeller", "part_impeller", QStringLiteral("&Impeller…"), QKeySequence(), [this] { insertPart(PartFamily::Impeller); })
+        ->setStatusTip(QStringLiteral("A centrifugal pump or blower impeller (open, semi-open, closed) or a mixer turbine, from its sizes and blade angles."));
     act("part_gear", "fx_gear", QStringLiteral("Spur &Gear…"), QKeySequence(), [this] { insertPart(PartFamily::SpurGear); })
         ->setStatusTip(QStringLiteral("An involute spur gear from a standard module, a tooth count and a pressure angle."));
     act("part_rack", "part_rack", QStringLiteral("Gear &Rack…"), QKeySequence(), [this] { insertPart(PartFamily::Rack); })
@@ -805,6 +809,8 @@ void MainWindow::buildMenus() {
     draw->addAction(acts_["primitive"]);
     QMenu* engineering = draw->addMenu(Icons::get("part_screw"), QStringLiteral("&Engineering"));
     for (const char* k : {"part_screw", "part_nut", "part_washer"}) engineering->addAction(acts_[k]);
+    engineering->addSeparator();
+    for (const char* k : {"part_propeller", "part_impeller"}) engineering->addAction(acts_[k]);
     QMenu* mechanical = draw->addMenu(Icons::get("fx_gear"), QStringLiteral("&Mechanical"));
     for (const char* k : {"part_gear", "part_rack", "part_bevel"}) mechanical->addAction(acts_[k]);
     // Generators from plugins (plugin/GeneratorPlugin.h), each in the submenu it names (Draw > Nature > ...)
@@ -3221,8 +3227,9 @@ bool MainWindow::startPartPlacement(const PartChoice& part) {
     Mesh mesh;
     std::string name, err;
     QApplication::setOverrideCursor(Qt::WaitCursor);
-    const bool ok = part.gear ? buildGear(part.gearParams, mesh, &name, nullptr, &err)
-                              : buildFastener(part.fastener, mesh, &name, &err);
+    const bool ok = part.rotor ? buildRotor(part.rotorParams, mesh, &name, nullptr, &err)
+                    : part.gear ? buildGear(part.gearParams, mesh, &name, nullptr, &err)
+                                : buildFastener(part.fastener, mesh, &name, &err);
     QApplication::restoreOverrideCursor();
     if (!ok) {
         statusLabel_->setText(QString::fromStdString(err));

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "PartDialogs.h"
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
@@ -17,9 +18,11 @@
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QSpinBox>
+#include <QTimer>
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 
 namespace forma {
 
@@ -647,10 +650,375 @@ bool bevelDialog(QWidget* parent, PartChoice& choice, const std::vector<GearRef>
     return true;
 }
 
+// ---- propellers and impellers ---------------------------------------------------
+
+bool rotorDialog(QWidget* parent, PartFamily family, RotorParams& out) {
+    const bool prop = family == PartFamily::Propeller;
+    QSettings settings;
+    settings.beginGroup(prop ? QStringLiteral("part_propeller") : QStringLiteral("part_impeller"));
+    QDialog dlg(parent);
+    dlg.setObjectName(QStringLiteral("PartDialog"));
+    dlg.setWindowTitle(prop ? QStringLiteral("Propeller") : QStringLiteral("Impeller"));
+    auto* fl = new QFormLayout(&dlg);
+
+    struct Type {
+        QString label;
+        RotorKind kind;
+        ImpellerShroud shroud;
+    };
+    std::vector<Type> types;
+    if (prop)
+        types = {{QStringLiteral("Marine propeller"), RotorKind::MarinePropeller, ImpellerShroud::Closed},
+                 {QStringLiteral("Aircraft propeller"), RotorKind::AircraftPropeller, ImpellerShroud::Closed},
+                 {QStringLiteral("Axial fan"), RotorKind::AxialFan, ImpellerShroud::Closed}};
+    else
+        types = {{QStringLiteral("Closed impeller (pump)"), RotorKind::CentrifugalImpeller, ImpellerShroud::Closed},
+                 {QStringLiteral("Semi-open impeller"), RotorKind::CentrifugalImpeller, ImpellerShroud::SemiOpen},
+                 {QStringLiteral("Open impeller"), RotorKind::CentrifugalImpeller, ImpellerShroud::Open},
+                 {QStringLiteral("Rushton turbine (mixer)"), RotorKind::RushtonTurbine, ImpellerShroud::Closed},
+                 {QStringLiteral("Pitched-blade turbine (mixer)"), RotorKind::PitchedBladeTurbine, ImpellerShroud::Closed}};
+    auto* type = new QComboBox(&dlg);
+    type->setObjectName(QStringLiteral("rotorType"));
+    for (const Type& t : types) type->addItem(t.label);
+    type->setCurrentIndex(std::clamp(settings.value("type", 0).toInt(), 0, (int)types.size() - 1));
+    fl->addRow(QStringLiteral("Type:"), type);
+    auto kindNow = [&] { return types[type->currentIndex()].kind; };
+
+    // The fields, each tied to a parameter; `show` says for which rotors.
+    using Show = std::function<bool(const RotorParams&)>;
+    auto axial = [](const RotorParams& p) { return rotorIsAxial(p.kind); };
+    auto screwLike = [](const RotorParams& p) { return rotorIsAxial(p.kind) && p.kind != RotorKind::PitchedBladeTurbine; };
+    auto centrifugal = [](const RotorParams& p) { return p.kind == RotorKind::CentrifugalImpeller; };
+    struct Num {
+        double RotorParams::* m;
+        QDoubleSpinBox* sb;
+        Show show;
+        double scale; // shown = value × scale
+        bool length;  // scales with the diameter
+    };
+    std::vector<Num> nums;
+    auto num = [&](const char* name, const QString& label, double RotorParams::* m, Show show, double lo, double hi,
+                   const QString& suffix, double scale, bool length, const QString& tip = QString(), const QString& zero = QString()) {
+        auto* sb = new QDoubleSpinBox(&dlg);
+        sb->setObjectName(QString::fromUtf8(name));
+        sb->setDecimals(length ? 2 : 1);
+        sb->setRange(lo, hi);
+        sb->setSuffix(suffix);
+        sb->setToolTip(tip);
+        if (!zero.isEmpty()) sb->setSpecialValueText(zero);
+        fl->addRow(label, sb);
+        nums.push_back({m, sb, show, scale, length});
+        return sb;
+    };
+    const QString mmS = QStringLiteral(" mm"), degS = QStringLiteral("°");
+    auto all = [](const RotorParams&) { return true; };
+    auto* diameter = num("rotorDiameter", QStringLiteral("Diameter:"), &RotorParams::diameter, all, 2, 100000, mmS, 1000, false,
+                         QStringLiteral("Across the blade tips. The other sizes follow it, keeping their proportions."));
+    auto* blades = new QSpinBox(&dlg);
+    blades->setObjectName(QStringLiteral("rotorBlades"));
+    blades->setRange(1, 32);
+    fl->addRow(QStringLiteral("Blades:"), blades);
+    auto* hand = new QComboBox(&dlg);
+    hand->setObjectName(QStringLiteral("rotorHand"));
+    hand->addItem(QStringLiteral("Right hand"));
+    hand->addItem(QStringLiteral("Left hand"));
+    hand->setToolTip(QStringLiteral("Right hand turns counter-clockwise seen from the top (+Z): a propeller then pushes "
+                                    "towards the top, an impeller draws in at its eye."));
+    fl->addRow(QStringLiteral("Turning:"), hand);
+    num("rotorPitch", QStringLiteral("Pitch:"), &RotorParams::pitch, screwLike, 0.1, 1000000, mmS, 1000, true,
+        QStringLiteral("How far the blades would screw forward in one turn. Pitch ÷ diameter is typically 0.6–1.2 "
+                       "for boats and aircraft, more for fans."));
+    num("rotorBladeAngle", QStringLiteral("Blade angle:"), &RotorParams::bladeAngle,
+        [](const RotorParams& p) { return p.kind == RotorKind::PitchedBladeTurbine; }, 5, 90, degS, 1, false,
+        QStringLiteral("From the plane of rotation: 45° is the usual mixer, 90° a flat paddle."));
+    num("rotorBladeWidth", QStringLiteral("Blade width:"), &RotorParams::bladeWidth, axial, 0.01, 100000, mmS, 1000, true,
+        QStringLiteral("The widest chord. Near the hub it narrows if the hub is too short or the blades too many."));
+    num("rotorSkew", QStringLiteral("Skew:"), &RotorParams::skew, screwLike, -75, 75, degS, 1, false,
+        QStringLiteral("How far round the tips sweep back against the turn (quieter, smoother)."));
+    num("rotorRake", QStringLiteral("Rake:"), &RotorParams::rake, screwLike, -30, 30, degS, 1, false,
+        QStringLiteral("How far the blades lean back along the axis."));
+    auto* section = new QComboBox(&dlg);
+    section->setObjectName(QStringLiteral("rotorSection"));
+    section->addItem(QStringLiteral("Flat plate"), int(BladeSection::Flat));
+    section->addItem(QStringLiteral("Ogival (flat face, round back)"), int(BladeSection::Ogival));
+    section->addItem(QStringLiteral("Airfoil"), int(BladeSection::Airfoil));
+    fl->addRow(QStringLiteral("Blade section:"), section);
+    num("rotorCamber", QStringLiteral("Camber:"), &RotorParams::camber,
+        [](const RotorParams& p) { return rotorIsAxial(p.kind) && p.section != BladeSection::Ogival; }, -12, 12,
+        QStringLiteral(" %"), 100, false, QStringLiteral("How much the blade is curved, of its width (0: straight)."));
+    num("rotorRootThickness", QStringLiteral("Thickness at the root:"), &RotorParams::rootThickness, axial, 0.01, 10000, mmS,
+        1000, true);
+    num("rotorTipThickness", QStringLiteral("Thickness at the tip:"), &RotorParams::tipThickness, axial, 0.01, 10000, mmS, 1000,
+        true);
+    auto* ducted = new QCheckBox(QStringLiteral("In a duct (a ring round the tips)"), &dlg);
+    ducted->setObjectName(QStringLiteral("rotorDucted"));
+    fl->addRow(QString(), ducted);
+    auto inDuct = [screwLike](const RotorParams& p) { return screwLike(p) && p.ducted; };
+    num("rotorDuctLength", QStringLiteral("Duct length:"), &RotorParams::ductLength, inDuct, 0, 1000000, mmS, 1000, true,
+        QString(), QStringLiteral("Auto"));
+    num("rotorDuctThickness", QStringLiteral("Duct wall:"), &RotorParams::ductThickness, inDuct, 0, 100000, mmS, 1000, true,
+        QString(), QStringLiteral("Auto"));
+    num("rotorInlet", QStringLiteral("Eye (inlet) diameter:"), &RotorParams::inletDiameter, centrifugal, 0.1, 1000000, mmS, 1000,
+        true, QStringLiteral("Where the blades start, and the opening of a closed impeller."));
+    num("rotorInletWidth", QStringLiteral("Blade height at the eye:"), &RotorParams::inletWidth, centrifugal, 0.01, 100000, mmS,
+        1000, true);
+    auto* outletWidth = num("rotorOutletWidth", QStringLiteral("Blade height at the rim:"), &RotorParams::outletWidth,
+                            [](const RotorParams& p) { return p.kind == RotorKind::CentrifugalImpeller || p.kind == RotorKind::RushtonTurbine; },
+                            0.01, 100000, mmS, 1000, true);
+    num("rotorInletAngle", QStringLiteral("Inlet angle β1:"), &RotorParams::inletAngle, centrifugal, 5, 175, degS, 1, false,
+        QStringLiteral("Blade to the circle at the eye: 90° radial."));
+    num("rotorOutletAngle", QStringLiteral("Outlet angle β2:"), &RotorParams::outletAngle, centrifugal, 5, 175, degS, 1, false,
+        QStringLiteral("Blade to the circle at the rim: under 90° backward-curved (pumps, efficient fans), 90° radial, "
+                       "over 90° forward-curved (squirrel-cage blowers)."));
+    auto* splitters = new QCheckBox(QStringLiteral("Splitter blades (a short one between each two)"), &dlg);
+    splitters->setObjectName(QStringLiteral("rotorSplitters"));
+    fl->addRow(QString(), splitters);
+    auto bladeT = [](const RotorParams& p) { return p.kind == RotorKind::CentrifugalImpeller || p.kind == RotorKind::RushtonTurbine; };
+    num("rotorBladeThickness", QStringLiteral("Blade thickness:"), &RotorParams::bladeThickness, bladeT, 0.01, 10000, mmS, 1000, true);
+    num("rotorDiscThickness", QStringLiteral("Disc thickness:"), &RotorParams::discThickness,
+        [](const RotorParams& p) {
+            return p.kind == RotorKind::RushtonTurbine || (p.kind == RotorKind::CentrifugalImpeller && p.shroud != ImpellerShroud::Open);
+        },
+        0.01, 10000, mmS, 1000, true);
+    num("rotorHubDiameter", QStringLiteral("Hub diameter:"), &RotorParams::hubDiameter, all, 0.1, 100000, mmS, 1000, true);
+    auto* hubLength = num("rotorHubLength", QStringLiteral("Hub length:"), &RotorParams::hubLength, all, 0, 100000, mmS, 1000, true);
+    num("rotorBore", QStringLiteral("Shaft hole:"), &RotorParams::bore, all, 0, 100000, mmS, 1000, true, QString(),
+        QStringLiteral("None"));
+    auto* nose = new QComboBox(&dlg);
+    nose->setObjectName(QStringLiteral("rotorNose"));
+    nose->addItem(QStringLiteral("Plain"), int(HubNose::None));
+    nose->addItem(QStringLiteral("Spinner in front"), int(HubNose::Spinner));
+    nose->addItem(QStringLiteral("Boss cap behind"), int(HubNose::BossCap));
+    fl->addRow(QStringLiteral("Hub end:"), nose);
+    auto* segments = new QSpinBox(&dlg);
+    segments->setObjectName(QStringLiteral("partSegments"));
+    segments->setRange(8, 256);
+    segments->setValue(settings.value("segments", 48).toInt());
+    segments->setToolTip(QStringLiteral("Pieces around the hub and discs."));
+    fl->addRow(QStringLiteral("Segments:"), segments);
+    auto* span = new QSpinBox(&dlg);
+    span->setObjectName(QStringLiteral("rotorSpanSteps"));
+    span->setRange(2, 64);
+    span->setValue(settings.value("spanSteps", 12).toInt());
+    fl->addRow(QStringLiteral("Pieces along a blade:"), span);
+    auto* chord = new QSpinBox(&dlg);
+    chord->setObjectName(QStringLiteral("rotorChordSteps"));
+    chord->setRange(2, 64);
+    chord->setValue(settings.value("chordSteps", 10).toInt());
+    fl->addRow(QStringLiteral("Pieces across a blade:"), chord);
+    auto* typical = new QPushButton(QStringLiteral("Typical Proportions"), &dlg);
+    typical->setObjectName(QStringLiteral("rotorTypical"));
+    typical->setToolTip(QStringLiteral("Every size back to the usual proportions of this type, at this diameter."));
+    fl->addRow(QString(), typical);
+    auto* info = new QLabel(&dlg);
+    info->setObjectName(QStringLiteral("partInfo"));
+    info->setWordWrap(true);
+    info->setMinimumWidth(380);
+    fl->addRow(info);
+    auto* bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    bb->button(QDialogButtonBox::Ok)->setText(QStringLiteral("Place"));
+    fl->addRow(bb);
+
+    // ---- between the fields and the parameters ----------------------------------------
+    bool loading = false;
+    double shownDiameter = 0;
+    auto fill = [&](const RotorParams& p) {
+        loading = true;
+        for (Num& n : nums) {
+            QSignalBlocker b(n.sb);
+            n.sb->setValue(p.*n.m * n.scale);
+        }
+        blades->setValue(p.blades);
+        hand->setCurrentIndex(p.leftHand ? 1 : 0);
+        section->setCurrentIndex(std::max(0, section->findData(int(p.section))));
+        nose->setCurrentIndex(std::max(0, nose->findData(int(p.nose))));
+        ducted->setChecked(p.ducted);
+        splitters->setChecked(p.splitters);
+        shownDiameter = diameter->value();
+        loading = false;
+    };
+    auto params = [&] {
+        RotorParams p;
+        p.kind = kindNow();
+        p.shroud = types[type->currentIndex()].shroud;
+        for (const Num& n : nums) p.*n.m = n.sb->value() / n.scale;
+        p.blades = blades->value();
+        p.leftHand = hand->currentIndex() == 1;
+        p.section = BladeSection(section->currentData().toInt());
+        p.nose = HubNose(nose->currentData().toInt());
+        p.ducted = ducted->isChecked() && rotorIsAxial(p.kind) && p.kind != RotorKind::PitchedBladeTurbine;
+        p.splitters = splitters->isChecked();
+        p.segments = segments->value();
+        p.spanSteps = span->value();
+        p.chordSteps = chord->value();
+        return p;
+    };
+    auto typicalFor = [&](double d) {
+        RotorParams p = rotorDefaults(kindNow(), d);
+        p.shroud = types[type->currentIndex()].shroud;
+        return p;
+    };
+    // The last rotor of this dialog, or the usual one.
+    {
+        const RotorKind k = kindNow();
+        RotorParams p = typicalFor(settings.value("diameter", prop ? 200.0 : 150.0).toDouble() / 1000);
+        if (settings.value("kind", -1).toInt() == int(k)) {
+            for (Num& n : nums) p.*n.m = settings.value(n.sb->objectName(), p.*n.m * n.scale).toDouble() / n.scale;
+            p.blades = settings.value("blades", p.blades).toInt();
+            p.leftHand = settings.value("leftHand", false).toBool();
+            p.section = BladeSection(settings.value("section", int(p.section)).toInt());
+            p.nose = HubNose(settings.value("nose", int(p.nose)).toInt());
+            p.ducted = settings.value("ducted", false).toBool();
+            p.splitters = settings.value("splitters", false).toBool();
+        }
+        fill(p);
+    }
+
+    // ---- what it will be ---------------------------------------------------------------
+    bool built = false, pending = false;
+    auto layoutRows = [&] {
+        const RotorParams p = params();
+        for (const Num& n : nums) fl->setRowVisible(n.sb, n.show(p));
+        const bool ax = rotorIsAxial(p.kind), scr = ax && p.kind != RotorKind::PitchedBladeTurbine;
+        fl->setRowVisible(hand, p.kind != RotorKind::RushtonTurbine);
+        fl->setRowVisible(section, ax);
+        fl->setRowVisible(ducted, scr);
+        fl->setRowVisible(splitters, p.kind == RotorKind::CentrifugalImpeller);
+        fl->setRowVisible(nose, ax);
+        fl->setRowVisible(span, ax);
+        fl->setRowVisible(chord, ax || p.kind == RotorKind::CentrifugalImpeller);
+        auto* hl = qobject_cast<QLabel*>(fl->labelForField(hubLength));
+        if (hl) hl->setText(p.kind == RotorKind::CentrifugalImpeller && p.shroud != ImpellerShroud::Open ? QStringLiteral("Hub height:")
+                                                                                                        : QStringLiteral("Hub length:"));
+        auto* ol = qobject_cast<QLabel*>(fl->labelForField(outletWidth));
+        if (ol) ol->setText(p.kind == RotorKind::RushtonTurbine ? QStringLiteral("Blade height:") : QStringLiteral("Blade height at the rim:"));
+    };
+    auto preview = [&] {
+        pending = false;
+        const RotorParams p = params();
+        Mesh m;
+        std::string name, err;
+        RotorInfo ri;
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        built = buildRotor(p, m, &name, &ri, &err);
+        QApplication::restoreOverrideCursor();
+        if (!built) {
+            info->setText(QString::fromStdString(err));
+        } else {
+            QString text = QStringLiteral("<b>%1</b><br>").arg(QString::fromStdString(name));
+            const QString turn = p.leftHand ? QStringLiteral("clockwise") : QStringLiteral("counter-clockwise");
+            if (rotorIsAxial(p.kind)) {
+                if (p.kind == RotorKind::PitchedBladeTurbine)
+                    text += p.bladeAngle >= 89.95 ? QStringLiteral("Flat paddles: pushes round and out, not along the axis.<br>")
+                                                  : QStringLiteral("Blades at %1°: pitch ÷ diameter %2 at 0.7 of the radius.<br>")
+                                                        .arg(p.bladeAngle, 0, 'g', 4)
+                                                        .arg(ri.pitchRatio, 0, 'f', 2);
+                else
+                    text += QStringLiteral("Pitch ÷ diameter %1; the blades at %2° by the hub, %3° at the tips.<br>")
+                                .arg(ri.pitchRatio, 0, 'f', 2)
+                                .arg(ri.rootAngle, 0, 'f', 1)
+                                .arg(ri.tipAngle, 0, 'f', 1);
+                text += QStringLiteral("Blade area %1 of the disc. Turning %2 seen from the top, it pushes %3.<br>")
+                            .arg(ri.areaRatio, 0, 'f', 2)
+                            .arg(turn)
+                            .arg(p.kind == RotorKind::PitchedBladeTurbine ? QStringLiteral("down") : QStringLiteral("towards the bottom (moving up)"));
+            } else if (p.kind == RotorKind::CentrifugalImpeller) {
+                const QString curve = p.outletAngle < 89.5   ? QStringLiteral("backward-curved")
+                                      : p.outletAngle > 90.5 ? QStringLiteral("forward-curved")
+                                                             : QStringLiteral("radial");
+                text += QStringLiteral("Blades %1, turning %2° round from the eye to the rim.<br>Turning %3 seen from the top, it draws "
+                                       "in at the eye and throws out at the rim.<br>")
+                            .arg(curve)
+                            .arg(ri.wrapAngle, 0, 'f', 1)
+                            .arg(turn);
+            } else {
+                text += QStringLiteral("Disc Ø %1 mm; blades %2 mm long, %3 mm high.<br>")
+                            .arg(p.diameter * 750, 0, 'f', 1)
+                            .arg(p.diameter * 250, 0, 'f', 1)
+                            .arg(p.outletWidth * 1000, 0, 'f', 1);
+            }
+            text += QStringLiteral("%1 mm high, %2 faces").arg(ri.height * 1000, 0, 'f', 1).arg(m.aliveFaceCount());
+            info->setText(text);
+        }
+        bb->button(QDialogButtonBox::Ok)->setEnabled(built);
+        dlg.adjustSize();
+    };
+    // Building a rotor takes a moment: the preview waits for typing to pause.
+    QTimer timer;
+    timer.setSingleShot(true);
+    timer.setInterval(150);
+    QObject::connect(&timer, &QTimer::timeout, &dlg, preview);
+    auto changed = [&] {
+        if (loading) return;
+        layoutRows();
+        pending = true;
+        info->setText(QStringLiteral("…"));
+        timer.start();
+    };
+    QObject::connect(type, &QComboBox::currentIndexChanged, &dlg, [&] {
+        fill(typicalFor(diameter->value() / 1000));
+        changed();
+    });
+    QObject::connect(typical, &QPushButton::clicked, &dlg, [&] {
+        fill(typicalFor(diameter->value() / 1000));
+        changed();
+    });
+    // A new diameter takes the other sizes along.
+    QObject::connect(diameter, &QDoubleSpinBox::valueChanged, &dlg, [&](double v) {
+        if (loading) return;
+        if (shownDiameter > 0 && v > 0) {
+            const double k = v / shownDiameter;
+            for (Num& n : nums)
+                if (n.length) {
+                    QSignalBlocker b(n.sb);
+                    n.sb->setValue(n.sb->value() * k);
+                }
+        }
+        shownDiameter = v;
+        changed();
+    });
+    for (Num& n : nums)
+        if (n.sb != diameter) QObject::connect(n.sb, &QDoubleSpinBox::valueChanged, &dlg, changed);
+    for (QSpinBox* sb : {blades, segments, span, chord}) QObject::connect(sb, &QSpinBox::valueChanged, &dlg, changed);
+    for (QComboBox* c : {hand, section, nose}) QObject::connect(c, &QComboBox::currentIndexChanged, &dlg, changed);
+    for (QCheckBox* c : {ducted, splitters}) QObject::connect(c, &QCheckBox::toggled, &dlg, changed);
+    // Place: with what the fields say now, if it builds.
+    QObject::connect(bb, &QDialogButtonBox::accepted, &dlg, [&] {
+        if (pending) {
+            timer.stop();
+            preview();
+        }
+        if (built) dlg.accept();
+    });
+    QObject::connect(bb, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    layoutRows();
+    preview();
+    if (dlg.exec() != QDialog::Accepted) return false;
+    out = params();
+    settings.setValue("type", type->currentIndex());
+    settings.setValue("kind", int(out.kind));
+    for (const Num& n : nums) settings.setValue(n.sb->objectName(), n.sb->value());
+    settings.setValue("diameter", diameter->value());
+    settings.setValue("blades", out.blades);
+    settings.setValue("leftHand", out.leftHand);
+    settings.setValue("section", int(out.section));
+    settings.setValue("nose", int(out.nose));
+    settings.setValue("ducted", out.ducted);
+    settings.setValue("splitters", out.splitters);
+    settings.setValue("segments", out.segments);
+    settings.setValue("spanSteps", out.spanSteps);
+    settings.setValue("chordSteps", out.chordSteps);
+    return true;
+}
+
 } // namespace
 
 bool runPartDialog(QWidget* parent, PartFamily family, PartChoice& out, const std::vector<GearRef>& gears) {
     out = PartChoice();
+    if (family == PartFamily::Propeller || family == PartFamily::Impeller) {
+        out.rotor = true;
+        return rotorDialog(parent, family, out.rotorParams);
+    }
     if (family == PartFamily::BevelGear) {
         out.gear = true;
         return bevelDialog(parent, out, gears);

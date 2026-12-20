@@ -4,6 +4,7 @@
 #pragma once
 
 #include "core/MechParts.h"
+#include "core/Rotors.h"
 
 #include <string>
 #include <vector>
@@ -19,11 +20,15 @@ enum class PartFamily {
     SpurGear,
     Rack,
     BevelGear, // for shafts at right angles; placed alone or as a meshing pair
+    Propeller, // marine and aircraft propellers, axial fans
+    Impeller,  // centrifugal impellers (open, semi-open, closed), mixer turbines
 };
 
-// What the dialog chose: a fastener or a gear.
+// What the dialog chose: a fastener, a gear or a rotor.
 struct PartChoice {
     bool gear = false;
+    bool rotor = false;
+    RotorParams rotorParams;
     FastenerParams fastener;
     GearParams gearParams;
     // Place the gear meshing with this placed gear (kNone: on the cursor);
