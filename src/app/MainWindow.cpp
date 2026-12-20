@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "MainWindow.h"
+
+#include "BusyWindow.h"
 #include "core/TextureMapping.h"
 #include "io/Api.h"
 #include "io/Session.h"
@@ -16,6 +18,7 @@
 #include "core/Animation.h"
 #include "io/AssetLibrary.h"
 #include "render/OffscreenRenderer.h"
+#include <QBuffer>
 
 #include "EffectsUi.h"
 #include "Plugins.h"
@@ -94,7 +97,12 @@
 #include <QTemporaryDir>
 #include <QToolBar>
 #include <QTimer>
+#include <QThread>
+#include <QStandardPaths>
 #include <QToolButton>
+#include <QEventLoop>
+
+#include <thread>
 
 namespace forma {
 
@@ -115,7 +123,6 @@ const char* kFileFilter = "Forma Scene (*.scena)";
 } // namespace
 
 MainWindow::MainWindow() {
-    setWindowIcon(Icons::get("pushpull"));
     setAcceptDrops(true);
     viewport_ = mainView_ = new Viewport(&doc_, this);
     viewArea_ = new QWidget(this);
@@ -185,6 +192,10 @@ MainWindow::MainWindow() {
 
     connect(Theme::notifier(), &ThemeNotifier::changed, this, [this] { applyUiSizes(); });
     applyUiSizes();
+    autosaveTimer_ = new QTimer(this);
+    autosaveTimer_->setInterval(5 * 60 * 1000);
+    connect(autosaveTimer_, &QTimer::timeout, this, &MainWindow::autosave);
+    autosaveTimer_->start();
     viewport_->setTool(ToolId::Select);
     instructor_->showTool(ToolId::Select);
     updateTitle();
@@ -194,6 +205,8 @@ MainWindow::MainWindow() {
 }
 
 MainWindow::~MainWindow() {
+    waitForAutosave();
+    if (thumbnailThread_) thumbnailThread_->wait();
     // The game window works on this window's temporary copy of the model.
     if (game_) {
         game_->disconnect(this);
@@ -281,7 +294,7 @@ void MainWindow::buildActions() {
     toolAction(ToolId::Mountain, QStringLiteral("Mountain"), QString());
     toolAction(ToolId::Pit, QStringLiteral("Pit"), QString());
     toolAction(ToolId::Flatten, QStringLiteral("Flatten"), QString());
-    toolAction(ToolId::TextureBrush, QStringLiteral("Texture Brush"), QString());
+    toolAction(ToolId::MaterialBrush, QStringLiteral("Material Brush"), QString());
     toolAction(ToolId::SurfacePainter, QStringLiteral("Surface Painter"), QString());
     toolAction(ToolId::WaterBrush, QStringLiteral("Water"), QString());
     toolAction(ToolId::SolidUnion, QStringLiteral("Union"), QString());
@@ -830,7 +843,7 @@ void MainWindow::buildMenus() {
     tools->addAction(toolActions_[ToolId::Tape]);
     tools->addSeparator();
     QMenu* terraform = tools->addMenu(Icons::get("mountain"), QStringLiteral("Terra&form"));
-    for (ToolId id : {ToolId::Mountain, ToolId::Pit, ToolId::Flatten, ToolId::TextureBrush, ToolId::SurfacePainter, ToolId::WaterBrush})
+    for (ToolId id : {ToolId::Mountain, ToolId::Pit, ToolId::Flatten, ToolId::MaterialBrush, ToolId::SurfacePainter, ToolId::WaterBrush})
         terraform->addAction(toolActions_[id]);
     QMenu* solids = tools->addMenu(Icons::get("solid_union"), QStringLiteral("&Solid Tools"));
     for (ToolId id : kSolidTools) solids->addAction(toolActions_[id]);
@@ -846,7 +859,7 @@ void MainWindow::buildMenus() {
         });
     }
     {   // materials worked out once: one set of pictures for every surface, relief, grass and strewn things as faces
-        QAction* bm = tools->addAction(Icons::get("texturebrush"), QStringLiteral("Bake &Materials..."));
+        QAction* bm = tools->addAction(Icons::get("materialbrush"), QStringLiteral("Bake &Materials..."));
         bm->setObjectName(QStringLiteral("bakematerials"));
         bm->setStatusTip(QStringLiteral("Turn every material, painted layer, relief, grass layer and strewn thing into plain geometry and pictures"));
         connect(bm, &QAction::triggered, this, [this] {
@@ -1121,7 +1134,7 @@ void MainWindow::buildToolbars() {
         {(int)ToolId::Bend, (int)ToolId::TexturePosition},
         {-2, -2},
         {(int)ToolId::Mountain, (int)ToolId::Pit},
-        {(int)ToolId::Flatten, (int)ToolId::TextureBrush},
+        {(int)ToolId::Flatten, (int)ToolId::MaterialBrush},
         {(int)ToolId::SurfacePainter, (int)ToolId::WaterBrush},
         {-2, -2},
         {(int)ToolId::Bone, (int)ToolId::WeightPaint},
@@ -1183,10 +1196,7 @@ void MainWindow::buildTray() {
     sun_ = new SunPanel(&doc_, viewport_, this);
     scene_ = new ScenePanel(&doc_, viewport_, this);
     instructor_ = new InstructorPanel(this);
-    terrain_ = new TerrainPanel(&doc_, viewport_,
-                                {toolActions_[ToolId::Mountain], toolActions_[ToolId::Pit], toolActions_[ToolId::Flatten],
-                                 toolActions_[ToolId::TextureBrush], toolActions_[ToolId::SurfacePainter], toolActions_[ToolId::WaterBrush]},
-                                this);
+    terrain_ = new TerrainPanel(&doc_, viewport_, this);
     placement_ = new PlacementSettings(this);
     // The skeleton's settings live in Properties (with the bone tools, or for selected bones).
     bones_ = new BonesPanel(&doc_, viewport_, this);
@@ -1384,8 +1394,114 @@ bool MainWindow::maybeSave() {
     return true;
 }
 
+namespace {
+QString autosaveFolder() {
+    return QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)).filePath(QStringLiteral("autosave"));
+}
+} // namespace
+
+void MainWindow::autosave() {
+    // Not while something would be saved half done, nor what is saved anyway.
+    if (!doc_.modified || doc_.posing() || autosaveThread_ || QApplication::activeModalWidget()) return;
+    if (viewport_->tool() && viewport_->tool()->busy()) {
+        QTimer::singleShot(10 * 1000, this, &MainWindow::autosave);   // (soon after the tool is done)
+        return;
+    }
+    const QString folder = autosaveFolder();
+    if (!QDir().mkpath(folder)) return;
+    const QString origin = QString::fromStdString(doc_.filePath);
+    const QString base = origin.isEmpty() ? QStringLiteral("Untitled") : QFileInfo(origin).completeBaseName();
+    const QString path = QDir(folder).filePath(QStringLiteral("%1-%2.scena").arg(base).arg(QCoreApplication::applicationPid()));
+    // (written on a thread of its own from a copy, as save() does, without a thumbnail: nothing on the GUI thread
+    // but the copy)
+    auto copy = std::make_shared<ModelState>(doc_.state);
+    const QJsonObject view = viewState();
+    auto ok = std::make_shared<bool>(false);
+    auto err = std::make_shared<QString>();
+    autosaveThread_ = QThread::create([copy, view, path, ok, err] { *ok = writeScena(*copy, path, view, {}, err.get()); });
+    connect(autosaveThread_, &QThread::finished, this, [this, path, origin, ok, err] {
+        autosaveThread_->deleteLater();
+        autosaveThread_ = nullptr;
+        if (!*ok) {
+            qWarning("autosave failed: %s", qPrintable(*err));
+            return;
+        }
+        QSaveFile o(path + QStringLiteral(".origin"));   // (the model's own file, for a recovery to be saved there)
+        if (o.open(QIODevice::WriteOnly)) {
+            o.write(origin.toUtf8());
+            o.commit();
+        }
+        if (!autosaveFile_.isEmpty() && autosaveFile_ != path) {   // (one of another name before: a recovered one)
+            QFile::remove(autosaveFile_);
+            QFile::remove(autosaveFile_ + QStringLiteral(".origin"));
+        }
+        autosaveFile_ = path;
+        qInfo("autosave: %s", qPrintable(path));
+        statusLabel_->setText(QStringLiteral("Autosaved at %1").arg(QTime::currentTime().toString(QStringLiteral("HH:mm"))));
+    });
+    autosaveThread_->start(QThread::LowPriority);
+}
+
+void MainWindow::waitForAutosave() {
+    if (autosaveThread_) autosaveThread_->wait();
+}
+
+void MainWindow::clearAutosave() {
+    waitForAutosave();
+    if (autosaveFile_.isEmpty()) return;
+    QFile::remove(autosaveFile_);
+    QFile::remove(autosaveFile_ + QStringLiteral(".origin"));
+    autosaveFile_.clear();
+}
+
+QString MainWindow::newestAutosave() {
+    QDir dir(autosaveFolder());
+    const QFileInfoList all = dir.entryInfoList({QStringLiteral("*.scena")}, QDir::Files, QDir::Time);
+    // (the ones of a week ago and more are let go)
+    const QDateTime old = QDateTime::currentDateTime().addDays(-7);
+    for (const QFileInfo& fi : all)
+        if (fi.lastModified() < old) {
+            QFile::remove(fi.filePath());
+            QFile::remove(fi.filePath() + QStringLiteral(".origin"));
+        }
+    return all.isEmpty() || all.first().lastModified() < old ? QString() : all.first().filePath();
+}
+
+bool MainWindow::recoverAutosave(const QString& path) {
+    qInfo("recover: %s", qPrintable(path));
+    viewport_->cancelTool();
+    QString origin;
+    if (QFile o(path + QStringLiteral(".origin")); o.open(QIODevice::ReadOnly)) origin = QString::fromUtf8(o.readAll());
+    QJsonObject view;
+    ModelState read;
+    QString err;
+    {
+        BusyWindow busy(this, QStringLiteral("Recovering %1").arg(QFileInfo(path).fileName()), false);
+        if (!busy.run([&] { return readModelFile(path, read, &view, &err); })) {
+            busy.close();
+            QMessageBox::warning(this, QStringLiteral("Recover"), QStringLiteral("Could not open %1:\n%2").arg(path, err));
+            return false;
+        }
+    }
+    adoptModel(doc_, std::move(read), origin);   // (saved where the model was, when it had a file)
+    doc_.modified = true;
+    applyViewState(view);
+    styles_->refresh();
+    syncStyleActions();
+    onDocChanged();
+    onSelectionChanged();
+    updateTitle();
+    animator_->modelReplaced();
+    // (kept until the model is saved: the next autosave writes this window's own copy, and that one goes then)
+    autosaveFile_ = path;
+    statusLabel_->setText(QStringLiteral("Recovered the autosave of %1: save it to keep it")
+                              .arg(origin.isEmpty() ? QStringLiteral("an untitled model") : QFileInfo(origin).fileName()));
+    return true;
+}
+
 void MainWindow::newFile() {
     if (!maybeSave()) return;
+    clearAutosave();
     viewport_->cancelTool();
     doc_.reset();
     animator_->modelReplaced();
@@ -1405,9 +1521,19 @@ void MainWindow::open() {
     openFile(path);
 }
 
+namespace {
+// Faces in the model (a big world's opening or saving says so at once, before what it does on the GUI thread)
+size_t modelFaces(const ModelState& st) {
+    size_t n = st.mesh.faces.size();
+    for (const ComponentDef& d : st.defs) n += d.mesh.faces.size();
+    return n;
+}
+} // namespace
+
 bool MainWindow::openFile(const QString& path) {
     qInfo("open: %s", qPrintable(path));
     viewport_->cancelTool();
+    clearAutosave();   // (the model before was saved, or its changes let go)
     QString err;
     if (FormatPlugin* f = Plugins::forFile(path, false)) {
         const bool ok = importWithPlugin(f, path, true);
@@ -1437,32 +1563,85 @@ bool MainWindow::openFile(const QString& path) {
         return true;
     }
     QJsonObject view;
-    if (!loadNative(doc_, path, &view, &err)) {
-        QMessageBox::warning(this, QStringLiteral("Open"), QStringLiteral("Could not open %1:\n%2").arg(path, err));
-        return false;
+    {   // (read on a thread of its own, a window saying how it goes; the document changed here, when it is read)
+        BusyWindow busy(this, QStringLiteral("Opening %1").arg(QFileInfo(path).fileName()), false);
+        ModelState read;
+        if (!busy.run([&] { return readModelFile(path, read, &view, &err); })) {
+            busy.close();
+            QMessageBox::warning(this, QStringLiteral("Open"), QStringLiteral("Could not open %1:\n%2").arg(path, err));
+            return false;
+        }
+        const bool big = modelFaces(read) > 20000;
+        if (big) busy.say(QStringLiteral("Preparing the view…"));
+        adoptModel(doc_, std::move(read), path);
+        applyViewState(view);
+        styles_->refresh();
+        syncStyleActions();
+        onDocChanged();
+        onSelectionChanged();
+        if (big) {   // (its first picture drawn while the window still says so: a big world's takes a moment)
+            viewport_->update();
+            QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+        }
     }
-    applyViewState(view);
-    styles_->refresh();
-    syncStyleActions();
-    onDocChanged();
-    onSelectionChanged();
+    giveFileThumbnail(path);   // (one without a picture of itself, for the file managers' previews, gets one now)
     addRecentFile(path);
     animator_->modelReplaced();
     return true;
+}
+
+QByteArray MainWindow::viewThumbnail() {
+    QByteArray png;
+    const QImage seen = OffscreenRenderer::instance().modelSeen(doc_.state, mainView_->camera(), doc_.style, kThumbnailSize);
+    QBuffer buf(&png);
+    if (seen.isNull() || !buf.open(QIODevice::WriteOnly) || !seen.save(&buf, "PNG")) png = modelThumbnail(doc_.state);
+    return png;
+}
+
+void MainWindow::giveFileThumbnail(const QString& path) {
+    const QString ext = QFileInfo(path).suffix().toLower();
+    if ((ext != QLatin1String("scena") && ext != QLatin1String("forma")) || !QFileInfo(path).isWritable()) return;
+    if (fileThumbnailState(path) != 0) return;   // (one already; or a plain JSON file, that cannot keep one)
+    if (thumbnailThread_) thumbnailThread_->wait();
+    const QByteArray png = viewThumbnail();
+    if (png.isEmpty()) return;
+    thumbnailThread_ = QThread::create([path, png] {
+        QString err;
+        if (addThumbnailToFile(path, png, &err)) qInfo("thumbnail added: %s", qPrintable(path));
+        else qWarning("thumbnail not added to %s: %s", qPrintable(path), qPrintable(err));
+    });
+    connect(thumbnailThread_, &QThread::finished, this, [this, t = thumbnailThread_] {
+        t->deleteLater();
+        if (thumbnailThread_ == t) thumbnailThread_ = nullptr;
+    });
+    thumbnailThread_->start(QThread::LowPriority);
 }
 
 bool MainWindow::save() {
     // (a scene is saved as .scena; an older .forma, or a body alone, is offered as one beside it)
     if (doc_.filePath.empty() || !QString::fromStdString(doc_.filePath).endsWith(".scena", Qt::CaseInsensitive)) return saveAs();
     QString err;
+    if (thumbnailThread_) thumbnailThread_->wait();   // (one adding a picture to the file opened: done before it is written)
     if (doc_.posing()) doc_.exitPose();   // (the model is saved at rest)
     qInfo("save: %s", doc_.filePath.c_str());
-    if (!saveNative(doc_, QString::fromStdString(doc_.filePath), viewState(), &err)) {
+    bool saved;
+    {   // (written on a thread of its own from a copy, as the view may draw the document meanwhile; the thumbnail is
+        // drawn here)
+        const QString path = QString::fromStdString(doc_.filePath);
+        BusyWindow busy(this, QStringLiteral("Saving %1").arg(QFileInfo(path).fileName()), true);
+        if (modelFaces(doc_.state) > 20000) busy.say(QStringLiteral("Drawing the thumbnail…"));
+        const QByteArray thumbnail = viewThumbnail();   // (the file's preview)
+        const ModelState copy = doc_.state;
+        const QJsonObject view = viewState();
+        saved = busy.run([&] { return writeScena(copy, path, view, thumbnail, &err); });
+    }
+    if (!saved) {
         qWarning("save failed: %s", qPrintable(err));
         QMessageBox::warning(this, QStringLiteral("Save"), err);
         return false;
     }
     doc_.modified = false;
+    clearAutosave();
     updateTitle();
     addRecentFile(QString::fromStdString(doc_.filePath));
     statusLabel_->setText(QStringLiteral("Saved %1").arg(QString::fromStdString(doc_.filePath)));
@@ -2613,13 +2792,13 @@ void MainWindow::modelInfo() {
     fl->addRow(QStringLiteral("Statistics:"), new QLabel(QStringLiteral("%1 faces, %2 edges, %3 vertices, %4 materials, %5 guides")
                                                              .arg(m.aliveFaceCount()).arg(m.aliveEdgeCount()).arg(m.aliveVertexCount())
                                                              .arg(doc_.state.materials.size()).arg(doc_.state.guides.size()), &dlg));
-    // the Texture Brush's paint: texels a metre, on faces painted from now on (those painted keep theirs)
+    // the Material Brush's paint: texels a metre, on faces painted from now on (those painted keep theirs)
     auto* paintRes = new QSpinBox(&dlg);
     paintRes->setObjectName(QStringLiteral("ModelInfoPaintResolution"));
     paintRes->setRange(4, 1024);
     paintRes->setSuffix(QStringLiteral(" px/m"));
     paintRes->setValue((int)std::lround(doc_.state.maskDensity));
-    paintRes->setToolTip(QStringLiteral("How fine the Texture Brush paints: pixels a metre on a face painted for the first time "
+    paintRes->setToolTip(QStringLiteral("How fine the Material Brush paints: pixels a metre on a face painted for the first time "
                                         "(faces already painted keep theirs). 128 = about 8 mm a pixel; more is finer, and heavier."));
     fl->addRow(QStringLiteral("Paint resolution:"), paintRes);
     auto* bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
@@ -2749,7 +2928,16 @@ void MainWindow::launchGame(const Vec3& feet, double yaw, bool native) {
     const QString path = gameDir_->filePath(QStringLiteral("game.forma"));
     QString error;
     if (doc_.posing()) doc_.exitPose();
-    if (!gameDir_->isValid() || !saveNative(doc_, path, viewState(), &error)) {
+    bool written = false;
+    if (gameDir_->isValid()) {   // (written on a thread of its own, a window saying so: a big world takes seconds)
+        BusyWindow busy(this, QStringLiteral("Game Mode"), true);
+        if (modelFaces(doc_.state) > 20000) busy.say(QStringLiteral("Preparing the world for Game Mode…"));
+        const ModelState copy = doc_.state;
+        const QJsonObject view = viewState();
+        written = busy.run([&] { return writeScena(copy, path, view, QByteArray(), &error); });   // (no thumbnail: the game needs none)
+        busy.close();
+    }
+    if (!written) {
         QMessageBox::warning(this, QStringLiteral("Game Mode"), QStringLiteral("Could not prepare the model for the game: %1").arg(error));
         return;
     }
@@ -3193,6 +3381,14 @@ void MainWindow::insertPrimitive() {
     auto* radiusLabel = new QLabel(&dlg);
     auto* radius2Label = new QLabel(&dlg);
     auto* ringsLabel = new QLabel(&dlg);
+    // (the Platonic solids, and a cylinder's or cone's base, sized by the radius or by one edge: the first field
+    // shows the one chosen, the radius worked out from an edge)
+    auto* sizeBy = new QComboBox(&dlg);
+    sizeBy->setObjectName(QStringLiteral("sizeBy"));
+    sizeBy->addItem(QStringLiteral("Radius"));
+    sizeBy->addItem(QStringLiteral("Edge length"));
+    sizeBy->setCurrentIndex(settings.value("sizeBy", 0).toInt() == 1 ? 1 : 0);
+    fl->addRow(QStringLiteral("Size by:"), sizeBy);
     fl->addRow(radiusLabel, radius);
     fl->addRow(radius2Label, radius2);
     fl->addRow(QStringLiteral("Width:"), width);
@@ -3211,10 +3407,12 @@ void MainWindow::insertPrimitive() {
     connect(bb, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     connect(bb, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
 
+    bool shownAsEdge = false;   // what the first field holds now: an edge (else the radius)
     auto params = [&] {
         PrimitiveParams p;
         p.kind = PrimitiveKind(kind->currentData().toInt());
-        p.radius = radius->value() * unitM;
+        p.segments = segments->value();
+        p.radius = shownAsEdge ? primitiveRadiusForEdge(p, radius->value() * unitM) : radius->value() * unitM;
         p.radius2 = radius2->value() * unitM;
         p.width = width->value() * unitM;
         p.depth = depth->value() * unitM;
@@ -3227,16 +3425,29 @@ void MainWindow::insertPrimitive() {
     };
     // Shows the fields the shape uses and what it would build.
     auto refresh = [&] {
+        {   // (the shape kept as it is when the field turns from the radius to an edge or back)
+            PrimitiveParams q = params();
+            const bool byEdge = sizeBy->currentIndex() == 1 && primitiveEdgePerRadius(q) > 0;
+            if (byEdge != shownAsEdge) {
+                const QSignalBlocker block(radius);
+                const double r = q.radius;
+                shownAsEdge = byEdge;
+                radius->setValue((byEdge ? r * primitiveEdgePerRadius(q) : r) / unitM);
+            }
+        }
         const PrimitiveParams p = params();
         const PrimitiveFields f = primitiveFields(p.kind);
+        const bool edgeSizes = primitiveEdgePerRadius(p) > 0;
         const bool torus = p.kind == PrimitiveKind::Torus, cone = p.kind == PrimitiveKind::Cone;
         const bool platonic = p.kind >= PrimitiveKind::Tetrahedron;
-        radiusLabel->setText(torus ? QStringLiteral("Ring radius:")
+        radiusLabel->setText(shownAsEdge ? (platonic ? QStringLiteral("Edge length:") : QStringLiteral("Base edge length:"))
+                             : torus ? QStringLiteral("Ring radius:")
                              : (cone || p.kind == PrimitiveKind::Cylinder) ? QStringLiteral("Base radius:")
                              : platonic ? QStringLiteral("Radius (to corners):") : QStringLiteral("Radius:"));
         radius2Label->setText(torus ? QStringLiteral("Tube radius:") : QStringLiteral("Top radius:"));
         ringsLabel->setText(torus ? QStringLiteral("Tube segments:") : QStringLiteral("Rings:"));
         rings->setMinimum(torus ? 3 : 2);
+        fl->setRowVisible(sizeBy, edgeSizes);
         fl->setRowVisible(radius, f.radius);
         fl->setRowVisible(radius2, f.radius2);
         fl->setRowVisible(width, f.width);
@@ -3249,12 +3460,21 @@ void MainWindow::insertPrimitive() {
         Mesh m;
         std::string err;
         const bool ok = buildPrimitive(p, m, &err);
-        info->setText(ok ? QStringLiteral("%1 faces, %2 edges").arg(m.aliveFaceCount()).arg(m.aliveEdgeCount())
+        QString size;   // (the other of the two: the radius of an edge given, or the edge of a radius)
+        auto len = [&](double m) {
+            return QString::number(m / unitM, 'f', unit == LengthUnit::Meters ? 4 : 3) + QStringLiteral(" ") + QString::fromUtf8(Units::suffix(unit));
+        };
+        if (ok && edgeSizes)
+            size = shownAsEdge ? QStringLiteral(", radius %1").arg(len(p.radius))
+                               : QStringLiteral(", %1 %2").arg(platonic ? QStringLiteral("edges") : QStringLiteral("base edges"),
+                                                                len(p.radius * primitiveEdgePerRadius(p)));
+        info->setText(ok ? QStringLiteral("%1 faces, %2 edges%3").arg(m.aliveFaceCount()).arg(m.aliveEdgeCount()).arg(size)
                          : QString::fromStdString(err));
         bb->button(QDialogButtonBox::Ok)->setEnabled(ok);
         dlg.adjustSize();
     };
     connect(kind, &QComboBox::currentIndexChanged, &dlg, refresh);
+    connect(sizeBy, &QComboBox::currentIndexChanged, &dlg, refresh);
     for (QDoubleSpinBox* sb : {radius, radius2, width, depth, height}) connect(sb, &QDoubleSpinBox::valueChanged, &dlg, refresh);
     for (QSpinBox* sb : {segments, rings, frequency}) connect(sb, &QSpinBox::valueChanged, &dlg, refresh);
     connect(smooth, &QCheckBox::toggled, &dlg, refresh);
@@ -3272,6 +3492,7 @@ void MainWindow::insertPrimitive() {
     settings.setValue("rings", p.rings);
     settings.setValue("frequency", p.frequency);
     settings.setValue("smooth", p.smooth);
+    settings.setValue("sizeBy", sizeBy->currentIndex());
     startPrimitivePlacement(p);
 }
 
@@ -3749,6 +3970,7 @@ void MainWindow::closeEvent(QCloseEvent* e) {
         e->ignore();
         return;
     }
+    clearAutosave();
     QSettings s;
     s.setValue("window/geometry", saveGeometry());
     s.setValue("window/state", saveState());

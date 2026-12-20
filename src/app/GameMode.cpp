@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "GameMode.h"
 
+#include "BusyWindow.h"
+
 #include <QSettings>
 
 #include "Viewport.h"
@@ -150,9 +152,16 @@ GameWindow::GameWindow(QWidget* parent)
 
 GameWindow::~GameWindow() { releaseGpu(); }
 
-bool GameWindow::load(const QString& path, const Vec3& feet, double yaw, QString* error) {
+bool GameWindow::load(const QString& path, const Vec3& feet, double yaw, QString* error, BusyWindow* busy) {
     QJsonObject view;
-    if (!loadNative(doc_, path, &view, error)) return false;
+    if (busy) {
+        ModelState st;
+        if (!busy->run([&] { return readModelFile(path, st, &view, error); })) return false;
+        adoptModel(doc_, std::move(st), path);
+        busy->say(QStringLiteral("Building the world: what you walk on, and what moves…"));
+    } else if (!loadNative(doc_, path, &view, error)) {
+        return false;
+    }
     if (view.contains("style")) styleFromJson(view["style"].toObject(), doc_.style);
     // Only the world shows: no modelling aids, and a style one can walk around in.
     RenderStyle& s = doc_.style;
@@ -413,13 +422,20 @@ void GameWindow::focusOutEvent(QFocusEvent* e) {
 }
 
 int runGameWindow(const QString& path, const Vec3& feet, double yaw) {
+    // (a big world takes seconds to read and to build, and more to draw the first time: a window says so meanwhile)
+    BusyWindow busy(nullptr, QStringLiteral("Game Mode"), false);
+    busy.say(QStringLiteral("Opening the world…"));
     GameWindow w;
     QString error;
-    if (!w.load(path, feet, yaw, &error)) {
+    if (!w.load(path, feet, yaw, &error, &busy)) {
+        busy.close();
         QMessageBox::critical(nullptr, QStringLiteral("Game Mode"), QStringLiteral("Could not load the model: %1").arg(error));
         return 1;
     }
+    busy.say(QStringLiteral("Drawing the world…"));
     w.show();
+    QObject::connect(&w, &GpuWidget::frameSwapped, &w, [&busy] { busy.close(); }, Qt::SingleShotConnection);
+    QTimer::singleShot(30000, &w, [&busy] { busy.close(); });   // (no frame shown by then: it goes anyway)
     return QApplication::exec();
 }
 

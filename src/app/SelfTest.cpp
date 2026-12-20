@@ -2114,7 +2114,7 @@ int runSelfTest(MainWindow& w) {
             d.check(std::fabs(TerrainSettings::instance().brush().hardness - (h0 - 0.1)) < 1e-9, "Alt+wheel lowers the hardness");
         }
 
-        // Texture Brush: paint a red material over the (sculpted) plane.
+        // Material Brush: paint a red material over the (sculpted) plane.
         {
             vp->camera().setStandardView(Vec3(0.3, 0.4, -1), Vec3(0, 0, 1));
             vp->camera().zoomExtents(Vec3(300, 0, 0), Vec3(310, 10, 1));
@@ -2126,7 +2126,7 @@ int runSelfTest(MainWindow& w) {
             b.radius = 1.5;
             b.hardness = 0.6;
             TerrainSettings::instance().setBrush(b);
-            vp->setTool(ToolId::TextureBrush);
+            vp->setTool(ToolId::MaterialBrush);
             const Vec3 spot(307, 2.5, 0);
             double z = 0;
             for (const Vertex& v : d.mesh().vertices)
@@ -2158,11 +2158,11 @@ int runSelfTest(MainWindow& w) {
                 auto it = mk.tiles.find(key);
                 if (it == mk.tiles.end()) continue;
                 const int lx = tx - key.first * kMaskTile, ly = ty - key.second * kMaskTile;
-                w = std::max(w, it->second->cover[size_t(ly * kMaskTile + lx) * 4 + slot] / 255.0f);
+                w = std::max(w, it->second->cover(size_t(ly * kMaskTile + lx), slot) / 255.0f);
             }
             const size_t faces = std::count_if(d.mesh().faces.begin(), d.mesh().faces.end(), [](const Face& F) { return F.alive; });
-            d.check(still && w > 0.6 && doc.undoName() == "Texture Brush", "Texture Brush paints the chosen material without moving geometry");
-            d.check(pos.size() == d.mesh().vertices.size() && faces == facesBefore, "the Texture Brush adds no faces");
+            d.check(still && w > 0.6 && doc.undoName() == "Material Brush", "Material Brush paints the chosen material without moving geometry");
+            d.check(pos.size() == d.mesh().vertices.size() && faces == facesBefore, "the Material Brush adds no faces");
             vp->update();
             QColor after = vp->grabFramebuffer().pixelColor(px.toPoint());
             d.check(after.red() - after.green() > before.red() - before.green() + 60, "painted material shows in the viewport");
@@ -2183,13 +2183,14 @@ int runSelfTest(MainWindow& w) {
             d.move(QPointF(5, 5));
             vp->update();
             const QColor green = vp->grabFramebuffer().pixelColor(px2.toPoint());
-            d.check(green.green() > green.red() + 80 && green.green() > green.blue() + 80, "the Texture Brush paints a colour of its own");
-            d.check(doc.undoName() == "Texture Brush" && pos.size() == d.mesh().vertices.size(), "painting a colour adds no geometry");
+            d.check(green.green() > green.red() + 80 && green.green() > green.blue() + 80, "the Material Brush paints a colour of its own");
+            d.check(doc.undoName() == "Material Brush" && pos.size() == d.mesh().vertices.size(), "painting a colour adds no geometry");
             hold(at2, 900, false, Qt::ControlModifier);
             d.move(QPointF(5, 5));
             vp->update();
             const QColor wiped = vp->grabFramebuffer().pixelColor(px2.toPoint());
-            d.check(std::abs(wiped.green() - wiped.red()) < 30, "Ctrl wipes the Texture Brush's paint");
+            // (the green gone: no longer standing out from both red and blue; the bare face takes the sky's tint)
+            d.check(wiped.green() < std::max(wiped.red(), wiped.blue()) + 30, "Ctrl wipes the Material Brush's paint");
             TerrainSettings::instance().setPaint(false, Color(0.1f, 0.8f, 0.2f));
             doc.currentMaterial = kNone;
         }
@@ -2239,7 +2240,7 @@ int runSelfTest(MainWindow& w) {
             TerrainBrush tb;
             tb.radius = 3;
             tb.hardness = 0.5;
-            doc.beginOp("Texture Brush");
+            doc.beginOp("Material Brush");
             TerrainStroke stroke(TerrainMode::Paint, tb);
             stroke.setPaintMaterial(doc.currentMaterial);
             const Vec3 from(1000 + N * 0.3, N * 0.5, 0), to(1000 + N * 0.7, N * 0.5, 0);
@@ -2256,7 +2257,7 @@ int runSelfTest(MainWindow& w) {
                 vp->update();
                 vp->grabFramebuffer();
             }
-            d.check(begun && local, "a Texture Brush step is a local change of the mesh");
+            d.check(begun && local, "a Material Brush step is a local change of the mesh");
             vp->update();
             const QImage built = vp->grabFramebuffer();
             d.mesh().touch();   // (built again whole)
@@ -2330,6 +2331,24 @@ int runSelfTest(MainWindow& w) {
     Document re;
     bool loaded = loadNative(re, file, nullptr, &err);
     d.check(saved && loaded && re.mesh().aliveFaceCount() == facesNow, "save/load roundtrip");
+    {   // File > Save keeps a picture of the model as the main view shows it, its shape, for the system's previews
+        const std::string before = doc.filePath;
+        const bool wasModified = doc.modified;
+        doc.filePath = tmp.filePath("seen.scena").toStdString();
+        QAction* saveAct = w.findChild<QAction*>(QStringLiteral("save"));
+        if (saveAct) saveAct->trigger();
+        d.pump();
+        QFile f(tmp.filePath("seen.scena"));
+        QByteArray png;
+        const bool kept = f.open(QIODevice::ReadOnly) && embeddedThumbnail(f.readAll(), png);
+        const QImage pic = QImage::fromData(png);
+        const double viewShape = double(vp->width()) / std::max(1, vp->height());
+        d.check(saveAct && kept && std::max(pic.width(), pic.height()) == kThumbnailSize &&
+                    std::abs(double(pic.width()) / std::max(1, pic.height()) - viewShape) < 0.02,
+                "Save keeps a picture of the main view (its shape, 512 px)");
+        doc.filePath = before;
+        doc.modified = wasModified;
+    }
 
     // Effects menu: settings dialog with live preview, on selected faces.
     {
@@ -3681,9 +3700,9 @@ int runSelfTest(MainWindow& w) {
             d.check(brickM.name == "Red Brick" && brickM.hasTexture() && brickM.hasMap(MapNormal) && brickM.hasMap(MapRoughness) && brickM.hasMap(MapOcclusion), "with its maps");
             panel->chooseRow(3);
             d.check(doc.state.materials.size() == mats0 + 1, "choosing it again adds no copy");
-            vp->setTool(ToolId::TextureBrush);
+            vp->setTool(ToolId::MaterialBrush);
             panel->chooseRow(5);
-            d.check(vp->toolId() == ToolId::TextureBrush, "the Texture Brush stays active");
+            d.check(vp->toolId() == ToolId::MaterialBrush, "the Material Brush stays active");
             vp->setTool(ToolId::Select);
             const Id made = panel->createMaterial();
             d.check(made != kNone && doc.currentMaterial == made && doc.state.materials[made].pbr, "Create Material makes one to edit");

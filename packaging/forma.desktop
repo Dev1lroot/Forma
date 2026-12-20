@@ -8,4 +8,4 @@ Icon=forma
 Terminal=false
 StartupWMClass=forma
 Categories=Graphics;3DGraphics;
-MimeType=application/x-forma;model/obj;
+MimeType=application/x-scena;application/x-forma;application/x-materia;application/x-spina;model/obj;

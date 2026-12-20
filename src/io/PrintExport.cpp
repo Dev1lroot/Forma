@@ -290,7 +290,7 @@ QByteArray buildOff(const PrintMesh& pm, LengthUnit u) {
 
 } // namespace
 
-QByteArray makeZip(const std::vector<std::pair<QString, QByteArray>>& files) {
+QByteArray makeZip(const std::vector<std::pair<QString, QByteArray>>& files, const QStringList& stored) {
     QByteArray out, central;
     auto u16 = [](QByteArray& b, uint16_t v) { v = qToLittleEndian(v); b.append(reinterpret_cast<const char*>(&v), 2); };
     auto u32 = [](QByteArray& b, uint32_t v) { v = qToLittleEndian(v); b.append(reinterpret_cast<const char*>(&v), 4); };
@@ -298,7 +298,7 @@ QByteArray makeZip(const std::vector<std::pair<QString, QByteArray>>& files) {
         const QByteArray fname = name.toUtf8();
         const uint32_t crc = crc32(data);
         // qCompress = 4-byte length + zlib stream (2-byte header ... 4-byte Adler-32).
-        QByteArray z = qCompress(data, 9);
+        QByteArray z = stored.contains(name) ? QByteArray() : qCompress(data, 9);
         QByteArray deflated = z.size() > 10 ? z.mid(6, z.size() - 10) : QByteArray();
         uint16_t method = 8;
         if (deflated.isEmpty() || deflated.size() >= data.size()) { deflated = data; method = 0; }

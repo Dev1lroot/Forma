@@ -67,7 +67,10 @@ the ground or the plane you look at. While drawing a rectangle, a side snaps to 
 length of an existing edge: one you hovered lately (before or after the first click) or
 a side of the face you started on; that edge and the side turn magenta ("Edge Length").
 Circles and polygons take a radius and `Ns`
-for the number of sides. Arcs are curves of segments that stay together.
+for the number of sides. A polygon can be sized by its edge length instead: **Ctrl** switches
+between radius and edge (the Measurements box shows and takes the one chosen, the measured
+edge drawn magenta), and a typed `50e` or `50r` says which for that value. A hexagon's edge
+equals its radius; a pentagon's does not (radius = edge / (2 sin(π/n))). Arcs are curves of segments that stay together.
 Clicking one edge of a circle, an arc or any smooth curve (also an imported one)
 selects the whole curve, up to the points where another edge divides it: a line
 across a circle splits it into two arcs that select separately. A rectangle's sides
@@ -82,7 +85,9 @@ surface's outline edges too.
 
 Box, sphere, geodesic sphere, cylinder, cone or frustum, torus, and the five Platonic
 solids. The dialog shows the face count live; the result follows the cursor until you
-click, as one component.
+click, as one component. **Size by** chooses the radius or the edge length for the
+Platonic solids (e.g. a dodecahedron with 30 mm edges) and for a cylinder's or cone's
+base polygon (its edge, for the segments chosen); the dialog shows the other of the two.
 
 ### Standard parts (Draw → Engineering, Draw → Mechanical)
 
@@ -258,11 +263,14 @@ dark/light shapes) are in the Effects menu too.
 ## Terraform
 ![Terraform](docs/media/terraform.gif)
 
-Mountain, Pit, Flatten and Texture Brush (Tools → Terraform): press and hold on any
-surface. Radius, force, hardness and mesh density are in the Properties panel (and on
-Ctrl / Alt / Shift + wheel); the surface is subdivided under the brush as needed.
+Mountain, Pit, Flatten and Material Brush (Tools → Terraform): press and hold on any
+surface. The equipped tool's radius, force, hardness and mesh density are in the
+Properties panel; Ctrl + wheel changes the radius, Alt + wheel the hardness and
+Shift + wheel the force (the Surface Painter: its density). The upright line in the
+brush shows the force: how far the ground moves in a second of holding. The surface is
+subdivided under the brush as needed.
 
-### Texture Brush
+### Material Brush
 ![Painting Stone Wall and Red Brick over an asphalt hill](docs/media/texturebrush.gif)
 
 Paints the current material over any surface, blending softly into what is there,
@@ -440,6 +448,16 @@ window starts; Reset to Defaults brings back the standard player.
 - **`.spina`**: the bones alone (File → Export → Bones; File → Import → Bones puts them on the same model).
 - **`.materia`**: one material (the Materials library keeps them so; File → Import → Material, or drop one on the
   window). `.textura` is reserved for a texture format; any picture file stands in for now.
+- **Previews in the file manager:** a `.scena` keeps a picture of the model as the main view showed it when it was
+  saved, and a `.materia` a ball made of the material, with nothing round it. Dolphin (KDE), Nautilus and other
+  file managers show them once Forma is installed (`./build.sh install`: it adds the file types and
+  `share/thumbnailers/forma.thumbnailer`); Windows' Explorer shows them through `forma_thumbs.dll`, which the
+  installer registers. A `.scena` saved before pictures were kept gets one when Forma opens it (as the view
+  first shows it; only `thumbnail.png` is added, the rest of the file stays as it was). A file that cannot keep
+  one (a plain-JSON `.forma` or `.gsketch`) is drawn by `forma --thumbnail`, from the camera it was saved with.
+  KDE shows only the previews named in its settings once those were ever saved (Dolphin → Configure → Interface →
+  Previews): Forma adds its own ("forma") to that list in `dolphinrc` and `kdeglobals` when it starts, once;
+  Dolphin picks it up when it is started again.
 - **Bake Shadows** (Tools → Bake Shadows…, or `forma --bake model.forma`): the sun's shadows (soft, as wide as the
   sun's disc is set) and the creases' darkening, worked out once by rays over everything visible and saved with the
   model as lightmaps, for Spatia to show. Detail (texels a metre), softness and how far creases reach are set there;
@@ -518,7 +536,8 @@ precision and length snapping.
   cylinder, cone/frustum, torus or a Platonic solid (tetrahedron, octahedron,
   dodecahedron, icosahedron) as a closed component of n-gons (the dodecahedron
   keeps its pentagons) that follows the cursor until a click places it. Sizes are
-  in the model's units; curved surfaces get soft, smooth-shaded edges. Explode it to
+  in the model's units, by radius or, for the Platonic solids and a cylinder's or cone's
+  base, by edge length; curved surfaces get soft, smooth-shaded edges. Explode it to
   merge it with loose geometry.
 * **Standard parts** (Draw → Engineering, Draw → Mechanical): ISO metric screws,
   bolts, threaded rods, hex and square nuts and washers (M1–M36) with real threads,
@@ -738,7 +757,7 @@ precision and length snapping.
   **Ctrl+wheel** changes the radius, **Alt+wheel** the hardness.
   Textures run across the sculpted triangles without seams: they keep projecting
   the way the original face did (saved in the file as the face side's `axis`).
-* **Texture Brush** (Terraform group): paints the material chosen in Materials over
+* **Material Brush** (Terraform group): paints the material chosen in Materials over
   any surface, on top of its own texture, with the shared Radius and Hardness
   (Ctrl/Alt+wheel). Painting another material over it mixes them; painting with
   the Default material erases. Paint is stored per vertex as blend weights (the
@@ -761,7 +780,7 @@ precision and length snapping.
 | hold X / Y / Z | keep any tool on the red / green / blue axis (what the arrow keys lock in that tool) while held | | |
 
 Also Freehand, Zoom Window, **Follow Me**, the **Solid Tools** and the
-**Terraform** brushes and Texture Brush (Tools menu and the
+**Terraform** brushes and Material Brush (Tools menu and the
 tool set; no shortcut keys). Middle mouse orbits and Shift+middle pans with any
 tool. The wheel zooms towards the cursor; double-clicking the middle button
 re-centres the view.

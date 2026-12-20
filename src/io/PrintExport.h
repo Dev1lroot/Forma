@@ -12,6 +12,7 @@
 #include "core/Units.h"
 
 #include <QString>
+#include <QStringList>
 #include <array>
 #include <vector>
 
@@ -41,6 +42,7 @@ LengthUnit printUnitFor(PrintFormat f, LengthUnit wanted);
 bool exportPrint(const Document& doc, const QString& path, PrintFormat fmt, LengthUnit unit, QString* error = nullptr);
 
 // Minimal ZIP writer (deflate), used for 3MF containers.
-QByteArray makeZip(const std::vector<std::pair<QString, QByteArray>>& files);
+// stored: the files kept as they are, not compressed (read straight from the zip by what can't inflate)
+QByteArray makeZip(const std::vector<std::pair<QString, QByteArray>>& files, const QStringList& stored = {});
 
 } // namespace forma

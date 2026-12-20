@@ -11,6 +11,7 @@
 #include <QOpenGLContext>
 #include <QSurfaceFormat>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <map>
@@ -333,17 +334,69 @@ QImage OffscreenRenderer::renderDocument(Document& doc, const Camera& cam, int s
     return out;
 }
 
-QImage OffscreenRenderer::materialBall(const Material& m, int size) {
+QImage OffscreenRenderer::materialBall(const Material& m, int size) { return ball(m, size, true, nullptr, false); }
+
+QImage OffscreenRenderer::materialSphere(const Material& m, int size) {
+    // The ball drawn as usual, and where it is: drawn plain (glowing white, nothing round it lighting it) on black
+    // and on white, its edge's smoothing where the two differ. What light passes through (glass) is seen the same
+    // way, the ball as it is drawn on black and on white.
+    const Color black(0, 0, 0), white(1, 1, 1), usual = Color::rgb8(236, 236, 236);
+    const bool through = m.opacity < 0.999f || m.blended();
+    const QImage seen = ball(m, size, false, through ? &black : &usual, false);
+    const QImage onBlack = ball(m, size, false, &black, !through), onWhite = through ? ball(m, size, false, &white, false) : QImage();
+    if (seen.isNull() || onBlack.isNull() || seen.size() != onBlack.size() || (through && onWhite.size() != seen.size())) return {};
+    const QImage ks = seen.convertToFormat(QImage::Format_ARGB32), ka = onBlack.convertToFormat(QImage::Format_ARGB32),
+                 kb = through ? onWhite.convertToFormat(QImage::Format_ARGB32) : QImage();
+    int full = 1;   // (the plain ball's own shade: as it shows inside it)
+    if (!through)
+        for (int y = 0; y < ka.height(); ++y)
+            for (int x = 0; x < ka.width(); ++x) full = std::max(full, qGray(ka.pixel(x, y)));
+    const int bg[3] = {through ? 0 : 236, through ? 0 : 236, through ? 0 : 236};
+    QImage out(ks.size(), QImage::Format_ARGB32);
+    for (int y = 0; y < out.height(); ++y) {
+        const QRgb* ps = reinterpret_cast<const QRgb*>(ks.constScanLine(y));
+        const QRgb* pa = reinterpret_cast<const QRgb*>(ka.constScanLine(y));
+        const QRgb* pb = through ? reinterpret_cast<const QRgb*>(kb.constScanLine(y)) : nullptr;
+        QRgb* o = reinterpret_cast<QRgb*>(out.scanLine(y));
+        for (int x = 0; x < out.width(); ++x) {
+            int alpha;
+            if (through) {
+                const int diff = std::max({qRed(pb[x]) - qRed(pa[x]), qGreen(pb[x]) - qGreen(pa[x]), qBlue(pb[x]) - qBlue(pa[x]), 0});
+                alpha = 255 - std::min(diff, 255);
+            } else {
+                alpha = std::min(255, qGray(pa[x]) * 255 / full);
+            }
+            if (alpha <= 2) {
+                o[x] = qRgba(0, 0, 0, 0);
+                continue;
+            }
+            // the picture is the ball's colour over the background by alpha: the background taken out
+            auto own = [&](int c, int b) { return std::clamp((c * 255 - b * (255 - alpha)) / alpha, 0, 255); };
+            o[x] = qRgba(own(qRed(ps[x]), bg[0]), own(qGreen(ps[x]), bg[1]), own(qBlue(ps[x]), bg[2]), alpha);
+        }
+    }
+    return out;
+}
+
+QImage OffscreenRenderer::ball(const Material& m, int size, bool backdrop, const Color* background, bool plain) {
     const Vec3 toCam = Vec3(-0.45, -1, 0.35).normalized();
     Document doc;
     cleanStyle(doc.style);
+    if (background) doc.style.background = *background;
     doc.style.sunAzimuth = 250;
     doc.style.sunAltitude = 40;
     Material prev = m;
+    if (plain) {   // (black, glowing white: the same whatever lights it or is round it)
+        prev = Material();
+        prev.name = "plain";
+        prev.pbr = true;
+        prev.color = Color(0, 0, 0);
+        prev.emission = Color(1, 1, 1);
+    }
     prev.setTileSize(1.2, 1.2); // about two tiles across the ball, whatever its real size
     doc.state.materials.push_back(prev);
     doc.state.mesh = ballMesh(toCam);
-    if (prev.opacity < 0.999f || prev.blended()) {
+    if (backdrop && (prev.opacity < 0.999f || prev.blended())) {
         // A checker behind it, or glass would be invisible.
         QImage check(64, 64, QImage::Format_RGB32);
         for (int y = 0; y < 64; ++y)
@@ -456,6 +509,30 @@ QImage OffscreenRenderer::modelView(const ModelState& state, const Vec3& eye, co
     cam.eye = eye;
     cam.target = target;
     return renderDocument(doc, cam, size);
+}
+
+QImage OffscreenRenderer::modelSeen(const ModelState& state, const Camera& seen, const RenderStyle& style, int size) {
+    Document doc;
+    doc.state = closedState(state);
+    doc.state.mesh.touch();
+    for (ComponentDef& d : doc.state.defs) d.mesh.touch();
+    doc.style = style;
+    doc.style.showAxes = doc.style.showGuides = doc.style.showObjects = doc.style.showHidden = false;
+    // drawn square, wide enough for the view's longer side, then cut to the view's shape
+    const double aspect = std::clamp(seen.aspect(), 0.25, 4.0);
+    Camera cam;
+    cam.eye = seen.eye, cam.target = seen.target, cam.up = seen.up, cam.perspective = seen.perspective;
+    cam.fovY = std::clamp(2 * std::atan(std::tan(seen.fovY * kPi / 360) * std::max(aspect, 1.0)) * 180 / kPi, 1.0, 170.0);
+    Vec3 mn, mx;
+    bool any = false;
+    modelBounds(doc.state, mn, mx, any);
+    cam.setViewport(size, size);
+    if (any) cam.setSceneRadius((mn + mx) * 0.5, std::max((mx - mn).length() * 0.5, 0.01));
+    const QImage img = renderDocument(doc, cam, size);
+    if (img.isNull()) return img;
+    const int w = aspect >= 1 ? size : std::max(1, int(std::lround(size * aspect)));
+    const int h = aspect >= 1 ? std::max(1, int(std::lround(size / aspect))) : size;
+    return img.copy((size - w) / 2, (size - h) / 2, w, h);
 }
 
 bool OffscreenRenderer::compileShader(const std::string& source, QString* log) {

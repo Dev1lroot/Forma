@@ -54,8 +54,8 @@ bool SolidTool::solid(Id inst, std::string* why) {
     if (inst < 0 || inst >= (Id)st.instances.size() || !st.instances[inst].alive) return false;
     const Id def = st.instances[inst].def;
     Cached& c = cache_[def];
-    if (c.revision != st.defs[def].mesh.revision) {
-        c.revision = st.defs[def].mesh.revision;
+    if (c.revision != st.defs[def].mesh.shapeRevision()) {
+        c.revision = st.defs[def].mesh.shapeRevision();
         c.why.clear();
         c.solid = isSolid(st.defs[def].mesh, &c.why);
     }
@@ -68,8 +68,8 @@ bool SolidTool::flat(Id inst) {
     if (inst < 0 || inst >= (Id)st.instances.size() || !st.instances[inst].alive) return false;
     const Id def = st.instances[inst].def;
     Cached& c = flatCache_[def];
-    if (c.revision != st.defs[def].mesh.revision) {
-        c.revision = st.defs[def].mesh.revision;
+    if (c.revision != st.defs[def].mesh.shapeRevision()) {
+        c.revision = st.defs[def].mesh.shapeRevision();
         c.solid = knifeIsFlat(st.defs[def].mesh);
     }
     return c.solid;

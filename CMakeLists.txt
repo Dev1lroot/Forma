@@ -99,7 +99,7 @@ add_executable(forma
   src/app/Viewport.h src/app/Viewport.cpp
   src/app/Icons.h src/app/Icons.cpp
   src/app/Panels.h src/app/Panels.cpp
-  src/app/MainWindow.h src/app/MainWindow.cpp src/app/DockTitle.h src/app/DockTitle.cpp src/app/BakeDialog.h src/app/BakeDialog.cpp src/app/BakeMaterialsDialog.h src/app/BakeMaterialsDialog.cpp
+  src/app/MainWindow.h src/app/MainWindow.cpp src/app/BusyWindow.h src/app/BusyWindow.cpp src/app/DockTitle.h src/app/DockTitle.cpp src/app/BakeDialog.h src/app/BakeDialog.cpp src/app/BakeMaterialsDialog.h src/app/BakeMaterialsDialog.cpp
   src/app/Plugins.h src/app/Plugins.cpp
   src/app/Collab.cpp
   src/app/RenderMenu.cpp
@@ -135,6 +135,17 @@ install(CODE [[
   endif()
 ]])
 install(TARGETS forma RUNTIME DESTINATION bin)
+# Windows' Explorer: previews of .scena, .forma and .materia (src/shell; the installer registers it). No Qt, and the
+# compiler's runtime linked in: Explorer loads it into a process of its own, far from the program's folder.
+if(WIN32)
+  add_library(forma_thumbs SHARED src/shell/WindowsThumbnails.cpp src/shell/forma_thumbs.def)
+  set_target_properties(forma_thumbs PROPERTIES PREFIX "")
+  target_link_libraries(forma_thumbs PRIVATE ole32 shlwapi shell32 windowscodecs gdi32 uuid)
+  if(MINGW)
+    target_link_options(forma_thumbs PRIVATE -static -static-libgcc -static-libstdc++)
+  endif()
+  install(TARGETS forma_thumbs RUNTIME DESTINATION bin)
+endif()
 install(PROGRAMS tools/forma_api.py DESTINATION bin RENAME forma-api)
 # The libraries find each other beside themselves (the program finds them in ../lib).
 set_target_properties(animus forma_io PROPERTIES INSTALL_RPATH "$ORIGIN")
@@ -165,6 +176,13 @@ install(FILES ${FORMA_MATERIALS} assets/materials/README.md DESTINATION share/Fo
 file(COPY ${FORMA_MATERIALS} DESTINATION "${CMAKE_BINARY_DIR}/share/Forma/materials")
 install(FILES packaging/forma.desktop DESTINATION share/applications)
 install(FILES packaging/forma.png DESTINATION share/icons/hicolor/512x512/apps)
+# The files' types, and their previews in file managers (Dolphin, Nautilus ...: `forma --thumbnail`)
+install(FILES packaging/forma-mime.xml DESTINATION share/mime/packages RENAME forma.xml)
+# (the program by its full path: a file manager started without ~/.local/bin, or another prefix, on its PATH still
+# finds it; KDE names the previews "forma" after this file, and Forma turns them on in Dolphin: main.cpp)
+set(FORMA_BIN "${CMAKE_INSTALL_PREFIX}/bin/forma")
+configure_file(packaging/forma.thumbnailer.in "${CMAKE_BINARY_DIR}/forma.thumbnailer" @ONLY)
+install(FILES "${CMAKE_BINARY_DIR}/forma.thumbnailer" DESTINATION share/thumbnailers)
 # refresh the desktop's caches so the app and its icon show up right away (skipped when packaging with DESTDIR)
 install(CODE [[
   if("$ENV{DESTDIR}" STREQUAL "")
@@ -174,6 +192,10 @@ install(CODE [[
     find_program(UDD update-desktop-database)
     find_program(GUIC gtk-update-icon-cache)
     find_program(KSYCOCA kbuildsycoca6)
+    find_program(UMD update-mime-database)
+    if(UMD)
+      execute_process(COMMAND ${UMD} "${share}/mime" OUTPUT_QUIET ERROR_QUIET)
+    endif()
     if(UDD)
       execute_process(COMMAND ${UDD} -q "${share}/applications")
     endif()

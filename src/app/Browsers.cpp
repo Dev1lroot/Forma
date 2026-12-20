@@ -437,7 +437,7 @@ void MaterialBrowser::choose(int row) {
         }
         doc_->currentMaterial = id;
     }
-    // The active tool stays: the Texture Brush and others use this material too.
+    // The active tool stays: the Material Brush and others use this material too.
     panel_->refresh();
     emit chosen();
 }

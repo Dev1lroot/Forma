@@ -1318,7 +1318,7 @@ int runScreenshots(MainWindow& w, const QString& dirPath) {
         frame(QStringLiteral("pbr"));
     }
 
-    // Texture Brush with PBR materials on a terrain.
+    // Material Brush with PBR materials on a terrain.
     {
         fresh();
         doc.style.sunAltitude = 30;

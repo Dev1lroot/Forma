@@ -4,6 +4,7 @@
 #include "core/Components.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <limits>
 
@@ -46,7 +47,7 @@ const InferenceEngine::MeshBoxes& InferenceEngine::boxesOf(const Mesh& m) const 
     if (boxes_.size() > 4096) boxes_.clear(); // meshes come and go (undo, deleted components)
     MeshBoxes& b = boxes_[&m];
     if (fresh(m, b.revision) && b.faces.size() == m.faces.size()) return b;
-    b.revision = m.revision;
+    b.revision = m.shapeRevision();
     b.any = false;
     b.faces.assign(m.faces.size(), Box());
     const double big = std::numeric_limits<double>::infinity();
@@ -171,7 +172,7 @@ const InferenceEngine::MeshBvh& InferenceEngine::bvhOf(const Mesh& m) const {
     if (t.built && fresh(m, t.revision) && t.nv == m.vertices.size() && t.ne == m.edges.size() && t.nf == m.faces.size())
         return t;
     t.built = true;
-    t.revision = m.revision;
+    t.revision = m.shapeRevision();
     t.nv = m.vertices.size();
     t.ne = m.edges.size();
     t.nf = m.faces.size();
@@ -272,7 +273,7 @@ const InferenceEngine::ScreenIndex& InferenceEngine::screenIndex() const {
         return s;
     s.built = true;
     s.mesh = &m;
-    s.revision = m.revision;
+    s.revision = m.shapeRevision();
     s.nv = m.vertices.size();
     s.ne = m.edges.size();
     s.nf = m.faces.size();
@@ -773,7 +774,13 @@ bool InferenceEngine::pickCorner(double px, double py, double tolPx, const std::
         if (F.face < (Id)b.faces.size() && boxNearCursor(b.faces[F.face], F.xf, px, py, tolPx) && outlineNearCursor(F, px, py, tolPx))
             near.push_back(i);
     }
-    if (near.size() < 3 || near.size() > 400) return false; // too many to try every three
+    // Every three of them is tried: cubic. A high-poly model has hundreds of small faces within a few pixels of
+    // the cursor (and its corners are vertices, snapped to as endpoints anyway), so past a few dozen it is not
+    // tried, and however many there are, the search stops after a few milliseconds: a mouse move must never hang
+    // the program (it once froze on a dense mesh under the Circle tool until the desktop killed it).
+    if (near.size() < 3 || near.size() > 64) return false;
+    using Clock = std::chrono::steady_clock;
+    const Clock::time_point deadline = Clock::now() + std::chrono::milliseconds(12);
     const Ray r = cam_.ray(px, py);
     // Nothing in front of p along the ray through p itself (the cursor is a few
     // pixels off: on a face seen at a grazing angle, the depth under the
@@ -792,6 +799,7 @@ bool InferenceEngine::pickCorner(double px, double py, double tolPx, const std::
     for (size_t a = 0; a < near.size(); ++a) {
         const Plane& A = faces[near[a]].plane;
         for (size_t b = a + 1; b < near.size(); ++b) {
+            if (Clock::now() > deadline) return found;
             const Plane& B = faces[near[b]].plane;
             Vec3 u = A.n.cross(B.n);
             if (u.length() < 1e-6) continue;
@@ -807,6 +815,7 @@ bool InferenceEngine::pickCorner(double px, double py, double tolPx, const std::
                 const double d = pixelDistance(p, px, py);
                 if (d >= best) continue;
                 if (cam_.perspective && (p - r.origin).dot(r.dir) < 0) continue;
+                if (Clock::now() > deadline) return found;   // (what follows is the costly part)
                 if (!faceContains(faces[near[a]], p) || !faceContains(faces[near[b]], p) || !faceContains(faces[near[c]], p)) continue;
                 if (!seeThrough() && !unhidden(p)) continue;
                 best = d;

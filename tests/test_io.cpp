@@ -22,6 +22,7 @@
 #include <map>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QBuffer>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -71,7 +72,50 @@ int main(int argc, char** argv) {
     QTemporaryDir dir;
 
     {
-        // Texture Brush paint (masks): a face's tiles, materials and frame survive saving, in a package and in plain
+        // A .scena saved without a picture gets one added (opened in Forma): the rest of the file as it was, read the
+        // same, the picture where the system's previews read it; added once.
+        Document d;
+        d.mesh().drawPolyline({{0, 0, 0}, {2, 0, 0}, {2, 1, 0}, {0, 1, 0}}, true);
+        Material red;
+        red.name = "Red";
+        d.addMaterial(red);
+        const QByteArray before = modelToScena(d.state, QJsonObject{{"note", "kept"}}, false);
+        const QString path = dir.filePath("nothumb.scena");
+        {
+            QFile f(path);
+            CHECK(f.open(QIODevice::WriteOnly) && f.write(before) == before.size());
+        }
+        CHECK(fileThumbnailState(path) == 0);
+        QImage pic(8, 8, QImage::Format_RGB32);
+        pic.fill(Qt::red);
+        QByteArray png;
+        {
+            QBuffer b(&png);
+            b.open(QIODevice::WriteOnly);
+            pic.save(&b, "PNG");
+        }
+        CHECK(addThumbnailToFile(path, png));
+        CHECK(fileThumbnailState(path) == 1);
+        QFile f(path);
+        CHECK(f.open(QIODevice::ReadOnly));
+        const QByteArray after = f.readAll();
+        f.close();
+        const qsizetype cd = before.lastIndexOf(QByteArrayLiteral("PK\x01\x02"), before.size() - 22);
+        CHECK(cd > 0 && after.startsWith(before.left(before.indexOf(QByteArrayLiteral("PK\x01\x02")))));   // (its entries untouched)
+        QByteArray kept;
+        CHECK(embeddedThumbnail(after, kept) && kept == png);
+        ModelState st;
+        QJsonObject view;
+        CHECK(modelFromBytes(after, st, &view) && st.materials.size() == d.state.materials.size() && view["note"].toString() == "kept");
+        CHECK(st.mesh.aliveFaceCount() == 1);
+        CHECK(addThumbnailToFile(path, png));   // (one already: nothing written)
+        QFile g(path);
+        CHECK(g.open(QIODevice::ReadOnly) && g.readAll() == after);
+        CHECK(fileThumbnailState(dir.filePath("none.scena")) == -1);
+    }
+
+    {
+        // Material Brush paint (masks): a face's tiles, materials and frame survive saving, in a package and in plain
         // JSON (as Collaborate sends it), in loose geometry and in a component; and the model's density.
         Document d;
         d.mesh().drawPolyline({{0, 0, 0}, {3, 0, 0}, {3, 2, 0}, {0, 2, 0}}, true);
@@ -107,7 +151,10 @@ int main(int argc, char** argv) {
                 return false;
             for (const auto& [k, t] : a->tiles) {
                 auto it = b->tiles.find(k);
-                if (it == b->tiles.end() || it->second->cover != t->cover || it->second->color != t->color) return false;
+                if (it == b->tiles.end() || it->second->color != t->color) return false;
+                for (size_t i = 0; i < kMaskTexels; ++i)
+                    for (int s = 0; s < kMaskSlots; ++s)
+                        if (it->second->cover(i, s) != t->cover(i, s)) return false;
             }
             return true;
         };
@@ -133,21 +180,35 @@ int main(int argc, char** argv) {
         for (Id i = 0; i < (Id)st.mesh.faces.size(); ++i) if (st.mesh.faces[i].mask) jf = i;
         CHECK(jf != kNone && same(d.mesh().faces[f].mask, st.mesh.faces[jf].mask));
 
-        // a face painted all over (more tiles than one picture holds): its pictures, each in Spatia's 4096 limit
-        auto big = std::make_shared<FaceMask>(*d.mesh().faces[f].mask);
+        // a big face painted all over (more tiles than one picture holds): its pictures, each in Spatia's 4096 limit
+        d.mesh().drawPolyline({{0, 0, 3}, {30, 0, 3}, {30, 20, 3}, {0, 20, 3}}, true);
+        Id bigFace = kNone;
+        for (Id i = 0; i < (Id)d.mesh().faces.size(); ++i)
+            if (d.mesh().faces[i].alive && !d.mesh().faces[i].mask) bigFace = i;
+        CHECK(bigFace != kNone);
+        {
+            MaskBrush b;
+            b.center = Vec3(15, 10, 3), b.radius = 0.3, b.amount = 0.8, b.material = 0;
+            MaskOwned owned;
+            Vec3 mn(1e300, 1e300, 1e300), mx = -mn;
+            CHECK(paintFaceMask(d.mesh(), bigFace, b, 96, owned, mn, mx));
+        }
+        auto big = std::make_shared<FaceMask>(*d.mesh().faces[bigFace].mask);
         big->tiles.clear();
-        for (int i = 0; i < 1100; ++i) {
+        for (int i = 0; i < 1100; ++i) {   // (all of them on the face: 30 x 20 m at 96 a metre is 45 x 30 tiles)
             auto t = std::make_shared<MaskTile>();
-            t->cover[0] = uint8_t(i % 251), t->color[size_t(kMaskTile) * kMaskTile * 4 - 1] = uint8_t(i % 7 + 1);
+            t->slotWritable(0)[0] = uint8_t(i % 251 + 1), t->colorWritable()[size_t(kMaskTile) * kMaskTile * 4 - 1] = uint8_t(i % 7 + 1);
+            t->summarize();
             big->tiles[{i % 40, i / 40}] = t;
         }
-        d.mesh().faces[f].mask = big;
+        d.mesh().faces[bigFace].mask = big;
         const QString pb = dir.filePath("bigmask.scena");
         CHECK(saveNative(d, pb, {}));
         Document back;
         CHECK(loadNative(back, pb, nullptr));
         Id gf = kNone;
-        for (Id i = 0; i < (Id)back.mesh().faces.size(); ++i) if (back.mesh().faces[i].mask) gf = i;
+        for (Id i = 0; i < (Id)back.mesh().faces.size(); ++i)
+            if (back.mesh().faces[i].mask && back.mesh().faces[i].mask->tiles.size() == 1100) gf = i;
         CHECK(gf != kNone && same(std::shared_ptr<const FaceMask>(big), back.mesh().faces[gf].mask));
         std::map<QString, QByteArray> files;
         QFile bf(pb);
@@ -161,7 +222,7 @@ int main(int argc, char** argv) {
                 small = small && im.width() <= 4096 && im.height() <= 4096;
                 pictures += 1;
             }
-        CHECK(pictures == 3 && small);   // (1100 tiles in two, the small face's in one)
+        CHECK(pictures == 4 && small);   // (1100 tiles in two, the small face's in one, the sign's in one)
     }
 
     {
@@ -276,7 +337,7 @@ int main(int argc, char** argv) {
     }
 
     {
-        // Texture Brush paint weights survive saving.
+        // Material Brush paint weights survive saving.
         Document d;
         d.mesh().drawPolyline({{0, 0, 0}, {2, 0, 0}, {2, 1, 0}, {0, 1, 0}}, true);
         d.mesh().vertices[0].paint = {{0, 0.75f}, {1, 0.125f}};
@@ -1584,6 +1645,18 @@ on("trigger", function (arg) {
         Material back;
         CHECK(materialFromMateria(materialToMateria(m), back));
         CHECK(back.graph == m.graph && back.shader == m.shader && sameMaterial(back, m));
+        {   // its picture (the system's previews) kept in the zip as it is: read without unpacking, the rest packed
+            const QByteArray pic(5000, 'p');
+            setThumbnailMakers([&](const ModelState&) { return pic; }, [&](const Material&) { return pic; });
+            for (const QByteArray& zip : {materialToMateria(m), modelToScena(ModelState(), {}, true)}) {
+                QByteArray kept;
+                CHECK(embeddedThumbnail(zip, kept) && kept == pic);
+                const qsizetype at = zip.indexOf("thumbnail.png");   // (its local header's name: the first)
+                CHECK(at >= 30 && zip.mid(at - 30, 4) == QByteArray("PK\x03\x04", 4) && zip[at - 30 + 8] == 0 && zip[at - 30 + 9] == 0);
+                CHECK(zip.indexOf(pic) > at);
+            }
+            setThumbnailMakers({}, {});
+        }
         const QJsonObject j = graphToJson(m.graph);
         QJsonObject broken = j;
         QJsonArray links = broken["links"].toArray();

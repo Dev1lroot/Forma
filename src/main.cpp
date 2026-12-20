@@ -21,7 +21,10 @@
 #include <QTemporaryDir>
 #include <QApplication>
 #include <QIcon>
+#include <QDateTime>
 #include <QDesktopServices>
+#include <QFileInfo>
+#include <QSaveFile>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QUrl>
@@ -73,12 +76,61 @@ void migrateFromGNUSketch() {
 
 } // namespace
 
+// KDE's file previews (Dolphin, the file dialogs) are made by the plugins named in [PreviewSettings] Plugins=: every
+// one installed while that list is not written, only those in it once it is (Dolphin writes it when its settings are
+// saved), so a list written before Forma was installed leaves Forma's previews (forma.thumbnailer: its id "forma")
+// out. Forma adds itself to such a list, once for each file: taken out again by hand, it stays out.
+static void enableFilePreviews() {
+#if defined(__linux__)
+    QSettings done;
+    QStringList added = done.value(QStringLiteral("shell/previewsEnabledIn")).toStringList();
+    const QString config = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+    for (const QString& name : {QStringLiteral("dolphinrc"), QStringLiteral("kdeglobals")}) {
+        if (added.contains(name)) continue;
+        QFile f(QDir(config).filePath(name));
+        if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) continue;
+        QList<QByteArray> lines = f.readAll().split('\n');
+        f.close();
+        bool inSection = false, changed = false, listed = false;
+        for (QByteArray& line : lines) {
+            const QByteArray t = line.trimmed();
+            if (t.startsWith('[')) {
+                inSection = t == "[PreviewSettings]";
+                continue;
+            }
+            if (!inSection || !t.startsWith("Plugins=")) continue;
+            listed = true;
+            QList<QByteArray> ids = t.mid(8).split(',');
+            ids.removeAll(QByteArray());
+            if (!ids.contains("forma")) {
+                ids.append("forma");
+                line = "Plugins=" + ids.join(',');
+                changed = true;
+            }
+        }
+        if (changed) {
+            QSaveFile out(f.fileName());
+            if (!out.open(QIODevice::WriteOnly | QIODevice::Text) || out.write(lines.join('\n')) < 0 || !out.commit()) continue;
+            qInfo("file previews: Forma's turned on in %s", qPrintable(f.fileName()));
+        }
+        if (changed || listed) added << name;   // (no list: every plugin is on, Forma's too, until one is written)
+    }
+    done.setValue(QStringLiteral("shell/previewsEnabledIn"), added);
+#endif
+}
+
 int main(int argc, char** argv) {
     // a file preview (the system's thumbnailer) needs no window, nor a log of its own each time
-    bool thumbnailRun = false;
-    for (int i = 1; i < argc; ++i)
-        if (std::strcmp(argv[i], "--thumbnail") == 0 || std::strcmp(argv[i], "-thumbnail") == 0 || std::strcmp(argv[i], "--surface-samples") == 0 || std::strcmp(argv[i], "--generate") == 0 || std::strcmp(argv[i], "--plant-surfaces") == 0 || std::strcmp(argv[i], "--materia-from-images") == 0) thumbnailRun = true;
-    if (thumbnailRun && qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM")) qputenv("QT_QPA_PLATFORM", "offscreen");
+    bool thumbnailRun = false, preview = false;
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--thumbnail") == 0 || std::strcmp(argv[i], "-thumbnail") == 0) preview = true;
+        if (preview || std::strcmp(argv[i], "--surface-samples") == 0 || std::strcmp(argv[i], "--generate") == 0 || std::strcmp(argv[i], "--plant-surfaces") == 0 || std::strcmp(argv[i], "--materia-from-images") == 0) thumbnailRun = true;
+    }
+#ifndef Q_OS_WIN   // (Windows' own platform shows nothing either, and it has OpenGL, which "offscreen" there has not)
+    // (a file manager's preview: off-screen whatever the session asks of its windows, "wayland;xcb" ...: no display
+    // to talk to, as quick as can be)
+    if (preview || (thumbnailRun && qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))) qputenv("QT_QPA_PLATFORM", "offscreen");
+#endif
     QSurfaceFormat fmt;
     // Desktop OpenGL must be requested explicitly: on Wayland/EGL Qt otherwise
     // assumes OpenGL ES, and "GLES 3.3 core" fails with EGL_BAD_MATCH (3009).
@@ -349,6 +401,7 @@ int main(int argc, char** argv) {
         return ended(forma::runGameWindow(parser.value(game), feet, parser.value(yaw).toDouble()));
     }
 
+    if (!parser.isSet(selfTest) && !parser.isSet(shots) && !parser.isSet(ibench)) enableFilePreviews();
     forma::MainWindow w;
     if (!parser.positionalArguments().isEmpty()) w.openFile(parser.positionalArguments().first());
     w.show();
@@ -372,8 +425,17 @@ int main(int argc, char** argv) {
                                 .arg(forma::Log::crashedRun()),
                             QMessageBox::Ok, &w);
             QPushButton* open = box.addButton(QStringLiteral("Open Log Folder"), QMessageBox::ActionRole);
+            // (what it autosaved last, if anything)
+            const QString autosaved = forma::MainWindow::newestAutosave();
+            QPushButton* recover = nullptr;
+            if (!autosaved.isEmpty()) {
+                box.setInformativeText(QStringLiteral("Its last autosave, of %1, can be recovered.")
+                                           .arg(QFileInfo(autosaved).lastModified().toString(QStringLiteral("HH:mm, d MMM"))));
+                recover = box.addButton(QStringLiteral("Recover Autosave"), QMessageBox::AcceptRole);
+            }
             box.exec();
             if (box.clickedButton() == open) QDesktopServices::openUrl(QUrl::fromLocalFile(forma::Log::folder()));
+            else if (recover && box.clickedButton() == recover) w.recoverAutosave(autosaved);
         });
     return ended(app.exec());
 }

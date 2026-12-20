@@ -79,6 +79,10 @@ public:
     bool startPartPlacement(const PartChoice& part);
     // Records the open component's geometry as a state. False if none is open.
     bool recordState(const QString& name);
+    // Autosave (every 5 minutes, while the model has unsaved changes): a copy in <app data>/autosave, never over
+    // the model's own file. The newest one there (empty if none), and opening it as the model it was saved from.
+    static QString newestAutosave();
+    bool recoverAutosave(const QString& path);
     EntityProperties* entityProperties();
     MaterialBrowser* materialBrowser();
     PrefabBrowser* prefabBrowser();
@@ -103,6 +107,16 @@ private:
     void syncStyleActions();
 
     bool maybeSave();
+    void autosave();
+    void clearAutosave();   // (its copy is not needed: saved, or the changes discarded)
+    void waitForAutosave();
+    QByteArray viewThumbnail();   // the file's picture: the model as the main view shows it (PNG)
+    // An opened .scena (or zipped .forma) without a picture gets one (on a thread of its own: the file rewritten)
+    void giveFileThumbnail(const QString& path);
+    class QThread* thumbnailThread_ = nullptr;
+    class QTimer* autosaveTimer_ = nullptr;
+    class QThread* autosaveThread_ = nullptr;
+    QString autosaveFile_;   // what this window's last autosave wrote
     void newFile();
     void open();
     bool save();

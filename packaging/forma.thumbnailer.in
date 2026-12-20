@@ -1,0 +1,4 @@
+[Thumbnailer Entry]
+TryExec=@FORMA_BIN@
+Exec=@FORMA_BIN@ --thumbnail %i --size %s %o
+MimeType=application/x-scena;application/x-forma;application/x-materia;

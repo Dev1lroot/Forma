@@ -2,6 +2,7 @@
 #include "DrawTools.h"
 
 #include "Viewport.h"
+#include "core/Primitives.h"
 
 #include <QKeyEvent>
 #include <QRegularExpression>
@@ -790,12 +791,33 @@ void RectangleTool::buildPreview(Preview& pv) {
 
 QString CircleTool::status() const {
     QString what = polygon_ ? QStringLiteral("polygon") : QStringLiteral("circle");
+    const QString size = !polygon_ ? QString()
+                         : byEdge() ? QStringLiteral(" Sized by edge length (Ctrl: by radius).")
+                                    : QStringLiteral(" Sized by radius (Ctrl: by edge length).");
     if (!hasCenter_)
-        return QStringLiteral("Select center point. Type e.g. 24s to set the number of sides. Arrow keys choose the plane.");
-    return QStringLiteral("Select edge of %1 or enter radius.").arg(what);
+        return QStringLiteral("Select center point. Type e.g. 24s to set the number of sides. Arrow keys choose the plane.") + size;
+    if (byEdge()) return QStringLiteral("Select a corner of the polygon or enter the edge length.") + size;
+    return QStringLiteral("Select edge of %1 or enter radius.").arg(what) + size;
 }
 
-QString CircleTool::vcbLabel() const { return hasCenter_ ? QStringLiteral("Radius") : QStringLiteral("Sides"); }
+QString CircleTool::vcbLabel() const {
+    if (!hasCenter_) return QStringLiteral("Sides");
+    return byEdge() ? QStringLiteral("Edge") : QStringLiteral("Radius");
+}
+
+double CircleTool::shownLength() const { return byEdge() ? polygonEdge(sides_, radius_) : radius_; }
+
+bool CircleTool::keyPress(QKeyEvent* e) {
+    if (polygon_ && e->key() == Qt::Key_Control && !e->isAutoRepeat()) {
+        byEdge_ = !byEdge_;
+        if (hasCenter_) setVcb(fmtLen(shownLength()));
+        refreshStatus();
+        vp_->refreshToolStatus();
+        update();
+        return true;
+    }
+    return PlanarShapeTool::keyPress(e);
+}
 
 void CircleTool::reset() {
     hasCenter_ = dragging_ = false;
@@ -869,7 +891,7 @@ void CircleTool::mouseMove(const MouseEvent& e) {
     d = d - plane_.n * d.dot(plane_.n);
     radius_ = d.length();
     if (radius_ > kTol) radiusDir_ = d / radius_;
-    setVcb(fmtLen(radius_));
+    setVcb(fmtLen(shownLength()));
     update();
 }
 
@@ -899,14 +921,21 @@ bool CircleTool::vcbEnter(const QString& text) {
     int s;
     if (parseSides(text, s) || (!hasCenter_ && (s = text.trimmed().toInt()) >= 3 && s <= 999)) {
         sides_ = s;
-        if (!hasCenter_) setVcb(QString::number(sides_));
+        setVcb(hasCenter_ ? fmtLen(shownLength()) : QString::number(sides_));
         update();
         return true;
     }
     if (!hasCenter_) return false;
+    // A polygon's length: an edge or the radius as Ctrl chose, or as a suffix says for this one (50e, 50r).
+    QString t = text.trimmed();
+    bool edge = byEdge();
+    if (polygon_ && t.size() > 1 && (t.endsWith('e', Qt::CaseInsensitive) || t.endsWith('r', Qt::CaseInsensitive))) {
+        edge = t.endsWith('e', Qt::CaseInsensitive);
+        t.chop(1);
+    }
     double r;
-    if (!parseLen(text, r) || r <= kTol) return false;
-    radius_ = r;
+    if (!parseLen(t, r) || r <= kTol) return false;
+    radius_ = edge ? polygonRadius(sides_, r) : r;
     commit();
     return true;
 }
@@ -915,7 +944,8 @@ void CircleTool::buildPreview(Preview& pv) {
     if (hasCenter_ && radius_ > kTol) {
         auto pts = points();
         for (size_t i = 0; i < pts.size(); ++i) pv.line(pts[i], pts[(i + 1) % pts.size()], Color::rgb8(0, 0, 0), 1.6f);
-        pv.line(center_, center_ + radiusDir_ * radius_, Color::rgb8(80, 80, 80), 1.0f, Dash::Dashed);
+        if (byEdge()) pv.line(pts[0], pts[1], Color::rgb8(200, 0, 200), 3.0f);   // (the edge measured)
+        else pv.line(center_, center_ + radiusDir_ * radius_, Color::rgb8(80, 80, 80), 1.0f, Dash::Dashed);
         pv.polys.push_back({pts, Color::rgb8(80, 80, 200, 40)});
     } else if (!hasCenter_ && inf_.type != InferenceResult::None) {
         // Small orientation hint circle at the cursor in the target plane.

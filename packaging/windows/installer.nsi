@@ -41,6 +41,19 @@ Section "Forma" SecMain
   WriteRegStr HKCR "Forma.Model" "" "Forma Model"
   WriteRegStr HKCR "Forma.Model\DefaultIcon" "" "$INSTDIR\forma.ico"
   WriteRegStr HKCR "Forma.Model\shell\open\command" "" '"$INSTDIR\bin\forma.exe" "%1"'
+  ; their previews in Explorer: bin\forma_thumbs.dll (src/shell/WindowsThumbnails.cpp; the same CLSID there), 64-bit
+  !define THUMBS "{9571380C-3F38-4195-8895-B6CBF4CF1694}"
+  !define THUMBNAILER "{E357FCCD-A995-4576-B01F-234630154E96}"
+  SetRegView 64
+  WriteRegStr HKLM "Software\Classes\CLSID\${THUMBS}" "" "Forma file previews"
+  WriteRegStr HKLM "Software\Classes\CLSID\${THUMBS}\InprocServer32" "" "$INSTDIR\bin\forma_thumbs.dll"
+  WriteRegStr HKLM "Software\Classes\CLSID\${THUMBS}\InprocServer32" "ThreadingModel" "Apartment"
+  WriteRegStr HKLM "Software\Classes\.scena\ShellEx\${THUMBNAILER}" "" "${THUMBS}"
+  WriteRegStr HKLM "Software\Classes\.forma\ShellEx\${THUMBNAILER}" "" "${THUMBS}"
+  WriteRegStr HKLM "Software\Classes\.materia\ShellEx\${THUMBNAILER}" "" "${THUMBS}"
+  WriteRegStr HKLM "Software\Classes\.gsketch\ShellEx\${THUMBNAILER}" "" "${THUMBS}"
+  SetRegView 32
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'   ; (SHCNE_ASSOCCHANGED: Explorer looks again)
   ; Apps & features
   !define UNINST "Software\Microsoft\Windows\CurrentVersion\Uninstall\Forma"
   WriteRegStr HKLM "${UNINST}" "DisplayName" "Dev1lroot Software: Forma"
@@ -62,6 +75,14 @@ Section "Uninstall"
   DeleteRegKey HKCR ".spina"
   DeleteRegKey HKCR ".gsketch"
   DeleteRegKey HKCR "Forma.Model"
+  SetRegView 64
+  DeleteRegKey HKLM "Software\Classes\CLSID\{9571380C-3F38-4195-8895-B6CBF4CF1694}"
+  DeleteRegKey HKLM "Software\Classes\.scena\ShellEx\{E357FCCD-A995-4576-B01F-234630154E96}"
+  DeleteRegKey HKLM "Software\Classes\.forma\ShellEx\{E357FCCD-A995-4576-B01F-234630154E96}"
+  DeleteRegKey HKLM "Software\Classes\.materia\ShellEx\{E357FCCD-A995-4576-B01F-234630154E96}"
+  DeleteRegKey HKLM "Software\Classes\.gsketch\ShellEx\{E357FCCD-A995-4576-B01F-234630154E96}"
+  SetRegView 32
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
   DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Forma"
   DeleteRegKey HKLM "Software\Forma"
   RMDir /r "$INSTDIR"

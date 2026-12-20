@@ -168,7 +168,7 @@ private:
 class TerrainPanel : public QWidget {
     Q_OBJECT
 public:
-    TerrainPanel(Document* doc, Viewport* vp, const std::vector<QAction*>& tools, QWidget* parent = nullptr);
+    TerrainPanel(Document* doc, Viewport* vp, QWidget* parent = nullptr);
     void refresh();
     // The tool shown: the Surface Painter and the Water brush have settings of their own.
     void setTool(ToolId id);
@@ -191,7 +191,7 @@ private:
     QWidget* waterBox_;
     QDoubleSpinBox* waterDepth_;
     QLabel* densityLabel_;
-    QWidget* paintBox_;        // the Texture Brush: the material chosen, or a colour
+    QWidget* paintBox_;        // the Material Brush: the material chosen, or a colour
     QComboBox* paintKind_;
     QPushButton* paintColor_;
     uint64_t surfacesRevision_ = 0;

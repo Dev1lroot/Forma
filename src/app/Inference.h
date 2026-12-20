@@ -171,7 +171,8 @@ private:
     const MeshBoxes& boxesOf(const Mesh& m) const;
     const Mesh* held_ = nullptr;
     // A cache made at revision rev still serves m: unchanged, or held still while what moves is excluded.
-    bool fresh(const Mesh& m, uint64_t rev) const { return rev == m.revision || (held_ == &m && rev != 0); }
+    // (by its shape's revision: painting its faces changes none of what these caches hold)
+    bool fresh(const Mesh& m, uint64_t rev) const { return rev == m.shapeRevision() || (held_ == &m && rev != 0); }
     // The box, placed by xf, projects within tolPx of the cursor (true when
     // it reaches behind the camera: not worth working out).
     bool boxNearCursor(const Box& b, const Mat4& xf, double px, double py, double tolPx) const;

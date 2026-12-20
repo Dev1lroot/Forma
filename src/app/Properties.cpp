@@ -26,7 +26,7 @@ namespace forma {
 namespace {
 
 bool isTerraform(ToolId id) {
-    return id == ToolId::Mountain || id == ToolId::Pit || id == ToolId::Flatten || id == ToolId::TextureBrush || id == ToolId::SurfacePainter ||
+    return id == ToolId::Mountain || id == ToolId::Pit || id == ToolId::Flatten || id == ToolId::MaterialBrush || id == ToolId::SurfacePainter ||
            id == ToolId::WaterBrush;
 }
 

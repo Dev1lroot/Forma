@@ -41,12 +41,30 @@
 #include <QJsonObject>
 #include <QString>
 
+#include <atomic>
+#include <climits>
 #include <functional>
 
 namespace forma {
 
 bool saveNative(const Document& doc, const QString& path, const QJsonObject& view, QString* error = nullptr);
 bool loadNative(Document& doc, const QString& path, QJsonObject* view, QString* error = nullptr);
+
+// The same in parts, so a big world is read and written on a thread of its own while a window says how it goes:
+// readModelFile and writeScena touch no document and nothing of the GUI (any thread); adoptModel and
+// modelThumbnail (it draws) are the GUI thread's.
+bool readModelFile(const QString& path, ModelState& state, QJsonObject* view, QString* error = nullptr);
+void adoptModel(Document& doc, ModelState&& state, const QString& path);   // (what loadNative does with what it read)
+QByteArray modelThumbnail(const ModelState& state);                         // (empty: none)
+bool writeScena(const ModelState& state, const QString& path, const QJsonObject& view, const QByteArray& thumbnail, QString* error = nullptr);
+
+// How far a load or a save has come (set it, and read it from another thread while it runs).
+enum class IoStage { Reading, Model, Paint, Compressing, Writing };
+struct IoProgress {
+    std::atomic<int> stage{int(IoStage::Reading)};
+    std::atomic<int> done{0}, total{0};   // the stage's items (total 0: not counted)
+};
+void setIoProgress(IoProgress* p);   // null (the default): nothing is told
 
 // The whole model (mesh, materials, guides) as .forma JSON bytes and back;
 // also used for the system clipboard.
@@ -75,8 +93,16 @@ QByteArray modelToBody(const ModelState& state);
 QByteArray materialToMateria(const Material& m, bool thumbnail = true);
 // A picture kept in a .scena or a .materia (thumbnail.png), for the system's file previews: made when saving by the
 // app that can draw it (Forma, Materia set these), read back by `forma --thumbnail`. Without a maker, none is kept.
+// Its longer side, in pixels (file managers show up to 256, twice that on a screen of twice the density).
+constexpr int kThumbnailSize = 512;
 void setThumbnailMakers(std::function<QByteArray(const ModelState&)> model, std::function<QByteArray(const Material&)> material);
 bool embeddedThumbnail(const QByteArray& zip, QByteArray& png);
+// A file's thumbnail.png, from its zip directory alone (the rest not read): 1 it has one, 0 a zip (a .scena, a
+// .forma of version 2) without one, -1 not a zip or not readable.
+int fileThumbnailState(const QString& path);
+// Adds thumbnail.png (stored, as the system's previews read it) to a zip that has none, every other byte of the file
+// kept as it was; written whole or not at all (any thread). False, the file untouched, when it cannot.
+bool addThumbnailToFile(const QString& path, const QByteArray& png, QString* error = nullptr);
 bool materialFromMateria(const QByteArray& zip, Material& out, QString* error = nullptr);
 QByteArray modelToSpina(const ModelState& state);
 bool spinaIntoModel(const QByteArray& spinaJson, ModelState& state, QString* error = nullptr);   // (its bones on the model)
@@ -92,6 +118,7 @@ Material materialFromJson(const QJsonObject& o);
 
 // Serialises a mesh + materials subset (used for clipboard).
 QJsonObject meshToJson(const Mesh& mesh);
-bool meshFromJson(const QJsonObject& o, Mesh& mesh);
+// (materials: the model's; a mask's past them are none)
+bool meshFromJson(const QJsonObject& o, Mesh& mesh, int materials = INT_MAX);
 
 } // namespace forma

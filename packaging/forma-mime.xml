@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Forma's files (docs/FORMATS.md), for the desktop: their names, their icon, their previews (forma.thumbnailer).
+     application/x-materia is Materia's too (Materia installs the same type). -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-scena">
+    <comment>Forma scene</comment>
+    <sub-class-of type="application/zip"/>
+    <generic-icon name="forma"/>
+    <glob pattern="*.scena"/>
+  </mime-type>
+  <mime-type type="application/x-forma">
+    <comment>Forma model</comment>
+    <generic-icon name="forma"/>
+    <glob pattern="*.forma"/>
+    <glob pattern="*.gsketch"/>
+  </mime-type>
+  <mime-type type="application/x-materia">
+    <comment>Materia material</comment>
+    <sub-class-of type="application/zip"/>
+    <generic-icon name="forma"/>
+    <glob pattern="*.materia"/>
+  </mime-type>
+  <mime-type type="application/x-spina">
+    <comment>Spina skeleton</comment>
+    <generic-icon name="forma"/>
+    <glob pattern="*.spina"/>
+  </mime-type>
+</mime-info>

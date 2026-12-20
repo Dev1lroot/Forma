@@ -641,7 +641,7 @@ void MaterialsPanel::chooseItem(QListWidgetItem* item) {
     case Colors: doc_->currentMaterial = ensureInModel(colorLib_[idx]); break;
     default: doc_->currentMaterial = ensureInModel(textureLib_[idx]); break;
     }
-    // The active tool stays: the Texture Brush and others use this material too.
+    // The active tool stays: the Material Brush and others use this material too.
     refresh();
     emit materialChosen();
 }
@@ -928,21 +928,10 @@ void SunPanel::refresh() {
 // Terraform
 // ===========================================================================
 
-TerrainPanel::TerrainPanel(Document* doc, Viewport* vp, const std::vector<QAction*>& tools, QWidget* parent)
-    : QWidget(parent), doc_(doc), vp_(vp) {
+// (the terrain tools themselves are on the tool panel: here only the equipped one's settings)
+TerrainPanel::TerrainPanel(Document* doc, Viewport* vp, QWidget* parent) : QWidget(parent), doc_(doc), vp_(vp) {
     auto* lay = new QVBoxLayout(this);
     lay->setContentsMargins(8, 6, 8, 8);
-    auto* row = new QHBoxLayout();
-    for (QAction* a : tools) {
-        auto* b = new QToolButton(this);
-        b->setDefaultAction(a);
-        b->setIconSize(QSize(24, 24));
-        b->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
-        b->setAutoRaise(true);
-        row->addWidget(b);
-    }
-    row->addStretch(1);
-    lay->addLayout(row);
 
     auto* fl = new QFormLayout();
     radius_ = new QLineEdit(this);
@@ -976,7 +965,7 @@ TerrainPanel::TerrainPanel(Document* doc, Viewport* vp, const std::vector<QActio
     fl->addRow(densityLabel_, density_);
     lay->addLayout(fl);
 
-    // the Texture Brush: what it paints (on the faces' paint masks, as finely as Model Info's paint resolution)
+    // the Material Brush: what it paints (on the faces' paint masks, as finely as Model Info's paint resolution)
     paintBox_ = new QWidget(this);
     auto* pl = new QFormLayout(paintBox_);
     pl->setContentsMargins(0, 4, 0, 0);
@@ -1062,12 +1051,12 @@ TerrainPanel::TerrainPanel(Document* doc, Viewport* vp, const std::vector<QActio
 
 void TerrainPanel::setTool(ToolId id) {
     tool_ = id;
-    const bool painting = id == ToolId::TextureBrush || id == ToolId::SurfacePainter;
+    const bool painting = id == ToolId::MaterialBrush || id == ToolId::SurfacePainter;
     forceLabel_->setVisible(!painting);
     force_->setVisible(!painting);
-    densityLabel_->setVisible(id != ToolId::TextureBrush);   // (it paints the faces as they are)
-    density_->setVisible(id != ToolId::TextureBrush);
-    paintBox_->setVisible(id == ToolId::TextureBrush);
+    densityLabel_->setVisible(id != ToolId::MaterialBrush);   // (it paints the faces as they are)
+    density_->setVisible(id != ToolId::MaterialBrush);
+    paintBox_->setVisible(id == ToolId::MaterialBrush);
     surfaceBox_->setVisible(id == ToolId::SurfacePainter);
     waterBox_->setVisible(id == ToolId::WaterBrush);
     refresh();
@@ -1145,6 +1134,7 @@ void TerrainPanel::editSurfaceChosen(bool asNew) {
 }
 
 void TerrainPanel::refresh() {
+    if (updating_) return;   // (apply() is writing the settings: each write says changed, and what is shown is what it writes)
     updating_ = true;
     const TerrainBrush& b = TerrainSettings::instance().brush();
     const TerrainSettings& ts = TerrainSettings::instance();
@@ -1175,11 +1165,16 @@ void TerrainPanel::apply() {
     b.force = force_->value() / 100;
     b.hardness = hardness_->value() / 100.0;
     b.density = density_->value();
+    // (the brush first said changed, and the panel shown again from the settings put the surface chosen back to the
+    // one before it: no surface but Lawn could be chosen)
+    updating_ = true;
     TerrainSettings::instance().setBrush(b);
     if (tool_ == ToolId::SurfacePainter && surface_->currentIndex() >= 0)
         TerrainSettings::instance().setSurface(surface_->currentData().toString(), surfDensity_->value() / 100.0, surfScale_->value());
     if (tool_ == ToolId::WaterBrush) TerrainSettings::instance().setWaterDepth(waterDepth_->value());
-    if (tool_ == ToolId::TextureBrush) TerrainSettings::instance().setPaint(paintKind_->currentIndex() == 1, TerrainSettings::instance().paintColor());
+    if (tool_ == ToolId::MaterialBrush) TerrainSettings::instance().setPaint(paintKind_->currentIndex() == 1, TerrainSettings::instance().paintColor());
+    updating_ = false;
+    refresh();
     vp_->refreshToolStatus();
     vp_->update();
 }
@@ -1216,7 +1211,7 @@ void InstructorPanel::showTool(ToolId id) {
     case ToolId::Rectangle: i = {"Rectangle", "Draws a rectangular face.", "Click the first corner, then the opposite corner. Type width,height and press Enter for exact dimensions.",
         "Arrow keys choose the drawing plane: Right = perpendicular to red, Left = green, Up = blue (ground). The pink diagonal shows a square or golden section."}; break;
     case ToolId::Circle: i = {"Circle", "Draws a circle made of edges (one curve).", "Click the center, then a point on the circumference, or type the radius. Type e.g. 48s to change the number of segments.", "Arrow keys choose the plane."}; break;
-    case ToolId::Polygon: i = {"Polygon", "Draws a regular polygon.", "Click the center, then the radius. Type e.g. 8s for an octagon.", "Arrow keys choose the plane."}; break;
+    case ToolId::Polygon: i = {"Polygon", "Draws a regular polygon.", "Click the center, then a corner, or type the radius. Ctrl switches to the edge length (typed, or shown while drawing); 50e or 50r says which for one value. Type e.g. 8s for an octagon.", "Arrow keys choose the plane."}; break;
     case ToolId::Bone: i = {"Bone", "Places bones (a skeleton) and moves their parts, the same way as the 3D Curve's anchors.",
         "Click a bone's head, then its tail (or type its length); each click goes on with the next bone of the chain, hanging from the one before. Drag a bone's grips, or its body, to move them (or click, move, click). Window &gt; Bones names them, binds parts to them and sets how they swing.",
         "Shift+click a tail: a new bone from it &nbsp; Ctrl+click: remove a bone &nbsp; Arrows or X/Y/Z: lock an axis &nbsp; Type a length, a distance or &lt;x,y,z&gt; / [x,y,z] &nbsp; Esc: put it back, or end the chain"}; break;
@@ -1282,7 +1277,7 @@ void InstructorPanel::showTool(ToolId id) {
     case ToolId::WaterBrush: i = {"Water", "Digs a pond or a pool and fills it with water: a volume of water players swim in and see under, in Spatia (Jump held: up, Crouch held: down).",
         "Press and hold where the bank should be, drag to make it bigger. Its floor is Depth under where you started, its water a little under the bank. A hard brush digs a pool with steep sides, a soft one a pond.",
         "Ctrl+wheel: radius &nbsp; Alt+wheel: hardness"}; break;
-    case ToolId::TextureBrush: i = {"Texture Brush", "Paints the material chosen in the Materials panel, or a colour of its own, over any surface, on top of the textures already there: soft to blend materials into each other, hard for crisp graffiti and lettering. It never changes the faces.",
+    case ToolId::MaterialBrush: i = {"Material Brush", "Paints the material chosen in the Materials panel, or a colour of its own, over any surface, on top of the textures already there: soft to blend materials into each other, hard for crisp graffiti and lettering. It never changes the faces.",
         "Choose a material (colour or texture) in Materials, or set Paint to Colour and pick one, then press and hold on a surface and drag. The paint is as fine as the model's paint resolution (Model Info), however big the face is. Paint more of another material to mix it in; hold Ctrl, or choose the Default material, to erase.",
         "Ctrl: erase &nbsp; Ctrl+wheel: radius &nbsp; Alt+wheel: hardness &nbsp; Type a value to set the radius &nbsp; Esc: cancel the stroke"}; break;
     case ToolId::SolidUnion: i = {"Union", "Combines two solid components into one and removes the faces inside.",

@@ -60,8 +60,9 @@ public:
     explicit GameWindow(QWidget* parent = nullptr);
     ~GameWindow() override;
 
-    // Loads a saved model and places the character.
-    bool load(const QString& path, const Vec3& feet, double yaw, QString* error = nullptr);
+    // Loads a saved model and places the character (busy: a window saying how it goes, the file read on a thread of
+    // its own meanwhile).
+    bool load(const QString& path, const Vec3& feet, double yaw, QString* error = nullptr, class BusyWindow* busy = nullptr);
     Walker& walker() { return walker_; }
     const CollisionWorld& world() const { return world_; }
     const WalkerParams& walkerParams() const { return walker_.params(); }

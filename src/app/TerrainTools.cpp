@@ -20,14 +20,14 @@ namespace {
 constexpr int kTickMs = 33;
 // A click without holding still applies this much brushing.
 constexpr double kMinStroke = 1.0 / 30.0;
-// A Texture Brush click lays down a visible dab.
+// A Material Brush click lays down a visible dab.
 constexpr double kMinPaintStroke = 0.1;
 constexpr int kCircleSegments = 64;
 // Ctrl+wheel scales the radius by this factor per notch; Alt+wheel changes
 // the hardness by this much.
 constexpr double kRadiusStep = 1.1;
 constexpr double kHardnessStep = 0.05;
-constexpr double kDensityStep = 1.25; // Коэффициент изменения плотности сетки
+constexpr double kForceStep = 1.25;   // (Shift+wheel: the force, a quarter more or less a notch)
 
 } // namespace
 
@@ -93,7 +93,7 @@ void TerrainSettings::setBrush(const TerrainBrush& b) {
 }
 
 bool isTerrainTool(ToolId id) {
-    return id == ToolId::Mountain || id == ToolId::Pit || id == ToolId::Flatten || id == ToolId::TextureBrush || id == ToolId::SurfacePainter ||
+    return id == ToolId::Mountain || id == ToolId::Pit || id == ToolId::Flatten || id == ToolId::MaterialBrush || id == ToolId::SurfacePainter ||
            id == ToolId::WaterBrush;
 }
 
@@ -108,7 +108,7 @@ TerrainMode TerrainTool::mode() const {
     switch (id_) {
     case ToolId::Pit: return TerrainMode::Lower;
     case ToolId::Flatten: return TerrainMode::Flatten;
-    case ToolId::TextureBrush: return TerrainMode::Paint;
+    case ToolId::MaterialBrush: return TerrainMode::Paint;
     case ToolId::SurfacePainter: return TerrainMode::Surface;
     case ToolId::WaterBrush: return TerrainMode::Water;
     default: return TerrainMode::Raise;
@@ -127,7 +127,7 @@ QString TerrainTool::status() const {
             .arg(fmtLen(b.radius));
     if (mode() == TerrainMode::Water)
         return QStringLiteral("Press and hold where the bank is to dig a pond %1 deep and fill it with water; drag to make it bigger. "
-                              "Radius %2, hardness %3% (hard: a pool). Ctrl+wheel: radius, Alt+wheel: hardness.")
+                              "Radius %2, hardness %3% (hard: a pool). Ctrl+wheel: radius, Alt+wheel: hardness, Shift+wheel: force.")
             .arg(fmtLen(ts.waterDepth()), fmtLen(b.radius))
             .arg(std::lround(b.hardness * 100));
     if (mode() == TerrainMode::Paint) {
@@ -146,7 +146,7 @@ QString TerrainTool::status() const {
                    : mode() == TerrainMode::Lower ? QStringLiteral("sink a pit")
                                                   : QStringLiteral("flatten to the height under the cursor");
     return QStringLiteral("Press and hold on a surface to %1. Radius %2, force %3 cm/s, hardness %4%, density %5. "
-                          "Shift: vertical only. Ctrl+wheel: radius, Alt+wheel: hardness, Shift+wheel: density.")
+                          "Shift: vertical only. Ctrl+wheel: radius, Alt+wheel: hardness, Shift+wheel: force.")
         .arg(what, fmtLen(b.radius))
         .arg(b.force * 100, 0, 'g', 4)
         .arg(std::lround(b.hardness * 100))
@@ -179,7 +179,7 @@ void TerrainTool::mousePress(const MouseEvent& e) {
     Vec3 p, toViewer;
     Id f;
     if (!surfaceAt(e.x, e.y, p, f, toViewer)) return;
-    static const char* names[] = {"Mountain", "Pit", "Flatten", "Texture Brush", "Surface Painter", "Water"};
+    static const char* names[] = {"Mountain", "Pit", "Flatten", "Material Brush", "Surface Painter", "Water"};
     doc().beginOp(names[(int)mode()]);
     stroke_.emplace(mode(), TerrainSettings::instance().brush());
     stroke_->setPaintMaterial(doc().currentMaterial);
@@ -340,12 +340,10 @@ bool TerrainTool::wheel(double steps, Qt::KeyboardModifiers mods) {
         TerrainSettings& ts = TerrainSettings::instance();
         ts.setSurface(ts.surface(), std::clamp(std::round((ts.surfaceDensity() + steps * 0.05) * 20) / 20, 0.0, 1.0), ts.surfaceScale());
         setVcb(QStringLiteral("%1%").arg(std::lround(ts.surfaceDensity() * 100)));
-    } else if (shift && mode() != TerrainMode::Paint) {   // (the Texture Brush leaves the faces be)
-        // Регулировка целевой плотности / детализации сетки
-        // From automatic, start at what automatic gives.
-        const double from = b.density > 0 ? b.density : 1.0 / b.detail();
-        b.density = std::clamp(from * std::pow(kDensityStep, steps), 0.01, 10.0);
-        setVcb(fmtLen(b.density));
+    } else if (shift && mode() != TerrainMode::Paint) {   // (the Material Brush has no force: it paints as it is held)
+        // its force: how fast the brush moves the ground (the length of the upright line in the brush shows it)
+        b.force = std::clamp(b.force * std::pow(kForceStep, steps), 0.001, 100.0);
+        setVcb(QStringLiteral("%1 cm/s").arg(b.force * 100, 0, 'f', b.force < 0.1 ? 1 : 0));
     }
     
     TerrainSettings::instance().setBrush(b);
@@ -389,17 +387,21 @@ void TerrainTool::buildPreview(Preview& pv) {
     };
     ring(b.radius, Dash::None, 2.0f);
     if (b.hardness > 0.02) ring(b.radius * std::min(b.hardness, 0.95), Dash::Dashed, 1.0f);
-    // Direction tick: up for Mountain, down for Pit, a short level cross for Flatten.
+    // The upright line: its length the force, how far the ground moves in a second of holding (kept between a
+    // twentieth of the radius and three radii, so it always reads); up for Mountain, down for Pit and Water, both
+    // ways through a level cross for Flatten.
     const double len = b.radius * 0.35;
+    const double force = std::clamp(b.force, b.radius * 0.05, b.radius * 3);
     switch (mode()) {
-    case TerrainMode::Raise: pv.line(c, c + normal * len, color, 2.0f); break;
-    case TerrainMode::Lower: pv.line(c, c - normal * len, color, 2.0f); break;
+    case TerrainMode::Raise: pv.line(c, c + normal * force, color, 2.0f); break;
+    case TerrainMode::Lower: pv.line(c, c - normal * force, color, 2.0f); break;
     case TerrainMode::Paint:
     case TerrainMode::Surface: break;
-    case TerrainMode::Water: pv.line(c, c - normal * len, color, 2.0f); break;
+    case TerrainMode::Water: pv.line(c, c - normal * force, color, 2.0f); break;
     case TerrainMode::Flatten:
         pv.line(c - u * (len * 0.5), c + u * (len * 0.5), color, 2.0f);
         pv.line(c - v * (len * 0.5), c + v * (len * 0.5), color, 2.0f);
+        pv.line(c - normal * (force * 0.5), c + normal * (force * 0.5), color, 2.0f);
         break;
     }
     pv.markers.push_back({center_, Preview::MarkerKind::Plain});

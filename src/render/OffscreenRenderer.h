@@ -38,10 +38,15 @@ public:
 
     // A ball with the material on it (null image if no GPU is available).
     QImage materialBall(const Material& m, int size);
+    // The same ball with nothing behind it: ARGB, see-through round it (and through glass), for file previews.
+    QImage materialSphere(const Material& m, int size);
     // The model seen from a three-quarter view.
     QImage modelThumbnail(const ModelState& state, int size);
     // The model seen from eye towards target, with its own style (sky, sun, shadows) when given.
     QImage modelView(const ModelState& state, const Vec3& eye, const Vec3& target, int size, const RenderStyle* style = nullptr);
+    // The model as a view shows it (its eye, its field of view, its shape: size the longer side), drawn with that
+    // style, without the axes, guides and hidden things: the picture a saved file keeps.
+    QImage modelSeen(const ModelState& state, const Camera& seen, const RenderStyle& style, int size);
     // The material on a shape with real texture coordinates (procedural graphs need them), size x size.
     QImage materialPreview(const Material& m, int size, const MaterialView& view);
     // The last render drew a shader that uses _Time: render again to see it move.
@@ -55,6 +60,9 @@ private:
     OffscreenRenderer();
     bool ensure();
     QImage renderDocument(Document& doc, const Camera& cam, int size);
+    // backdrop: a checker behind what light passes through; background: the colour behind it (else the usual);
+    // plain: one shade (Monochrome), the same whatever is round it
+    QImage ball(const Material& m, int size, bool backdrop, const Color* background, bool plain);
     void shutdown();
 
     void release();   // (an OpenGL context made current no longer)

@@ -31,7 +31,7 @@ The shape alone: vertices, edges, faces (n-gons with holes), the components and 
 ```
 
 - A face's `material` is a number: the scene's material of that number (a `.forma` alone has none: drawn white).
-- `paint`: materials painted over the surface with the Texture Brush, by vertex; surfaces (`surfaceOnly` materials)
+- `paint`: materials painted over the surface with the Material Brush, by vertex; surfaces (`surfaceOnly` materials)
   painted with the Surface Painter, at a density (`weight`) and a size (`scale`, times their own: 1 when left out).
 - `collision: false`: a component only seen, walked through.
 - `baked: true`: a component Forma's Bake Materials made or remade (relief, strewn things, grass layers as faces). In
@@ -52,6 +52,8 @@ A zip:
 material.json     its settings (below); its pictures and shaders named by their paths in this zip
 textures/*.png    its pictures (any image files: see .textura)
 shaders/*.glsl    its custom surface shader, if it has one
+thumbnail.png     a ball made of it, nothing round it (see-through: ARGB, 512 px), for file managers' previews;
+                  kept as it is (not compressed); nothing needs it
 ```
 
 ```json
@@ -96,7 +98,7 @@ core/SurfaceGen: integer hashing, never the order things are drawn in, so every 
   with the ground's normal. Bake Materials makes them faces with a cut-out picture of their blades.
 - `variation`: the picture's tiles shifted at random and blended (`tiles`: no repeating), its colour varied by
   `tint` in patches of `scale` metres.
-- Painted on (the Texture Brush), a material's surface counts by its weight: relief mixes, layers and things thin out.
+- Painted on (the Material Brush), a material's surface counts by its weight: relief mixes, layers and things thin out.
 
 - `props`: what the Surface Painter plants where the surface is painted (trees, bushes, boulders, crystals): a
   generator plugin's (Forma's Draw > Nature) `kind`, `density` a hundred square metres, `size` times its own, made in
@@ -155,7 +157,9 @@ skeleton.spina        its bones (if it has any)
 materials/*.materia   its materials, in their order (a face's material number is its place in this list)
 lightmaps/*.png       its baked shadows (if baked)
 parts/*.forma         components' geometry kept apart (Bake Materials' baked components: see .forma's "baked")
-thumbnail.png         a picture of it (256 px) for file managers' previews; Forma writes it, nothing needs it
+thumbnail.png         a picture of it for file managers' previews: as Forma's view showed it when saved (512 px
+                      its longer side), kept as it is (not compressed); Forma writes it, nothing needs it. A file
+                      without one gets it when Forma opens it: added after the last entry, the others untouched
 ```
 
 ```json

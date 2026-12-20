@@ -152,11 +152,16 @@ public:
     void mouseMove(const MouseEvent& e) override;
     void mouseRelease(const MouseEvent& e) override;
     bool vcbEnter(const QString& text) override;
+    bool keyPress(QKeyEvent* e) override;
     void buildPreview(Preview& pv) override;
 
 private:
     std::vector<Vec3> points() const;
     void commit();
+    // Polygon: sized by an edge (Ctrl switches; kept for the next polygon) instead of the radius to the corners.
+    bool byEdge() const { return polygon_ && byEdge_; }
+    double shownLength() const;   // what the Measurements box says: the edge or the radius
+    static inline bool byEdge_ = false;
     bool polygon_;
     int sides_;
     bool hasCenter_ = false, dragging_ = false;

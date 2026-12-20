@@ -21,7 +21,7 @@ class Viewport;
 enum class ToolId {
     Select, Eraser, Paint, Line, Freehand, Rectangle, Circle, Polygon, Arc,
     PushPull, Move, Rotate, Scale, Offset, FollowMe, Tape, Orbit, Pan, Zoom, ZoomWindow,
-    Mountain, Pit, Flatten, TextureBrush,
+    Mountain, Pit, Flatten, MaterialBrush,
     SolidUnion, SolidIntersect, SolidSubtract, SolidTrim, SolidSplit,
     PlaceCharacter, Bend, TexturePosition,
     PlacePointLight, PlaceSpotLight, PlaceDirectionalLight, PlaceCamera,

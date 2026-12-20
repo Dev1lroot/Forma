@@ -772,6 +772,7 @@ void Api::addBuiltins() {
             const PrimitiveFields f = primitiveFields((PrimitiveKind)k);
             QJsonArray ps;
             if (f.radius) ps.append("radius");
+            if (primitiveEdgePerRadius(PrimitiveParams{(PrimitiveKind)k}) > 0) ps.append("edge");
             if (f.radius2) ps.append("radius2");
             if (f.width) ps.append("width");
             if (f.depth) ps.append("depth");
@@ -784,9 +785,10 @@ void Api::addBuiltins() {
         }
         return QJsonValue(a);
     });
-    ed("primitive.add", "{kind, radius?, radius2?, width?, depth?, height?, segments?, rings?, frequency?, smooth?, "
+    ed("primitive.add", "{kind, radius? | edge?, radius2?, width?, depth?, height?, segments?, rings?, frequency?, smooth?, "
                         "component?:name, material?, + a transform (translate/rotate/scale/matrix)}",
-       "Adds a primitive standing on z=0 at the origin, then transformed. With component: as an instance (answers its id); "
+       "Adds a primitive standing on z=0 at the origin, then transformed. edge, instead of radius, sizes a Platonic solid "
+       "by its edge length, a cylinder or cone by its base polygon's edge. With component: as an instance (answers its id); "
        "else into the geometry being edited (answers the new faces).",
        [&d](const QJsonObject& p, QString* err) {
            PrimitiveParams pp;
@@ -800,6 +802,10 @@ void Api::addBuiltins() {
            pp.rings = p["rings"].toInt(pp.rings);
            pp.frequency = p["frequency"].toInt(pp.frequency);
            pp.smooth = p["smooth"].toBool(pp.smooth);
+           if (p.contains("edge")) {
+               if (!(primitiveEdgePerRadius(pp) > 0)) return *err = "edge: only for the Platonic solids, cylinder and cone", QJsonValue();
+               pp.radius = primitiveRadiusForEdge(pp, p["edge"].toDouble());
+           }
            Mesh prim;
            std::string e;
            if (!buildPrimitive(pp, prim, &e)) return *err = QString::fromStdString(e), QJsonValue();

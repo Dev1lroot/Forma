@@ -7,7 +7,7 @@ bottom. Screenshots help.
 - [ ] Menus (File Edit View Camera Draw Tools Window Help)
 - [ ] Top toolbars (Standard, Views, Styles, Camera), left two-column tool set
 - [ ] No Default Tray: Hierarchy (left), Properties, Materials, Instructor (right) open at the start; Window > Environment (Sun + Styles) and Window > Animator; every panel can be closed, moved, docked elsewhere and reopened from the Window menu; layout remembered after a restart
-- [ ] Properties: Select tool + a face / edge / component shows their info (component: Game Properties… button); a light or camera shows its editor (colour, brightness, range, cone, position…); Mountain/Pit/Flatten/Texture Brush show the brush settings; the light tools show the next light's colour/brightness/range/cone
+- [ ] Properties: Select tool + a face / edge / component shows their info (component: Game Properties… button); a light or camera shows its editor (colour, brightness, range, cone, position…); Mountain/Pit/Flatten/Material Brush show the brush settings; the light tools show the next light's colour/brightness/range/cone
 - [ ] Window > Settings: font size (System, or points) and toolbar icon size change everything live; Cancel restores; OK keeps after a restart
 - [ ] Status bar hint text, Measurements box on the right
 - [ ] Sky/ground background, red/green/blue axes, edges/profiles, face colours
@@ -110,7 +110,7 @@ bottom. Screenshots help.
 - [ ] A normal map on a flat wall: lit bumps move with the Sun; DirectX tick flips them; Height shifts with the view; Opacity map cuts holes
 - [ ] Position Texture on a PBR material, also one with only a normal map; save, reopen, Game Mode; export glTF to Blender: maps connected
 - [ ] Shader tab: Use custom shader gives the template; type an error: red line number, the model unchanged; fix it; `_Time` animates; properties give sliders and colours
-- [ ] Texture Brush with a PBR material
+- [ ] Material Brush with a PBR material
 
 ## Browsers (separate windows)
 - [ ] Window > Material Browser: resize, Size slider, search, categories; pictures appear without freezing; click paints; **real mouse drag onto a face**; drag onto a component says to open it; double-click opens the editor; Save to Library, Add Texture Folder

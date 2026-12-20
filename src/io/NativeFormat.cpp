@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "NativeFormat.h"
 
+#include "core/Parallel.h"
+
 #include <cstring>
 #include "PrintExport.h"
 #include "PrintImport.h"
@@ -16,10 +18,15 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSaveFile>
+#include <QtEndian>
+
+#include <zlib.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <functional>
+#include <thread>
 #include <map>
 #include <set>
 
@@ -112,7 +119,15 @@ struct PackOut {
     }
 };
 thread_local PackOut* gPackOut = nullptr;
+std::atomic<IoProgress*> gProgress{nullptr};
+void progressStage(IoStage s, int total = 0) {
+    if (IoProgress* p = gProgress.load()) p->total = total, p->done = 0, p->stage = int(s);
+}
+void progressStep() {
+    if (IoProgress* p = gProgress.load()) ++p->done;
+}
 thread_local const std::map<QString, QByteArray>* gPackIn = nullptr;
+thread_local MaskBudget* gMaskBudget = nullptr;   // (the model being read: what its paint may still take)
 
 QJsonObject textureToJson(const Texture& tex) {
     QJsonObject t;
@@ -428,37 +443,33 @@ Material materialFromJson(const QJsonObject& o) {
 }
 
 namespace {
-// A face's Texture Brush paint (PaintMask.h): its frame, its materials, its tiles' places, and the tiles as pictures
-// (each holding up to kMaskPictureTiles of them, kMaskPictureAcross a row, in the tiles' order; a tile is a column of
-// its materials' channels above its colour: 64 x 128), each in a package masks/ (a picture at most 2048 x 4096).
-constexpr int kMaskPictureAcross = 32, kMaskPictureTiles = 1024;
+// A face's Material Brush paint (core/PaintMask.h, "in a file": the pictures' layout, what is kept as read, the
+// budget, all Animus'), each picture in a package's masks/.
+// A mask's pictures, as PNG (maskToJson names them): made on their own, so a mesh's are made all at once
+std::vector<QByteArray> maskPictures(const FaceMask& mk) {
+    std::vector<QByteArray> out;
+    for (size_t p = 0; p < maskPictureCount(mk.tiles.size()); ++p) {
+        int w, h;
+        const std::vector<uint8_t> rgba = maskPicture(mk, p, w, h);
+        const QImage img(rgba.data(), w, h, w * 4, QImage::Format_RGBA8888);
+        QByteArray png;
+        QBuffer buf(&png);
+        buf.open(QIODevice::WriteOnly);
+        img.save(&buf, "PNG");
+        out.push_back(std::move(png));
+    }
+    return out;
+}
 
-QJsonObject maskToJson(const FaceMask& mk) {
+QJsonObject maskToJson(const FaceMask& mk, const std::vector<QByteArray>& pngs) {
     QJsonObject o;
     o["origin"] = vec(mk.origin);
     o["u"] = vec(mk.u);
     o["v"] = vec(mk.v);
     o["mats"] = QJsonArray{mk.mats[0], mk.mats[1], mk.mats[2], mk.mats[3]};
     QJsonArray keys, pictures;
-    std::vector<const MaskTile*> tiles;
-    for (const auto& [key, t] : mk.tiles) keys.append(QJsonArray{key.first, key.second}), tiles.push_back(t.get());
-    for (size_t first = 0; first < tiles.size(); first += kMaskPictureTiles) {
-        const int n = (int)std::min<size_t>(kMaskPictureTiles, tiles.size() - first);
-        const int across = std::min(n, kMaskPictureAcross), down = (n + kMaskPictureAcross - 1) / kMaskPictureAcross;
-        QImage img(kMaskTile * across, 2 * kMaskTile * down, QImage::Format_RGBA8888);
-        img.fill(Qt::transparent);
-        for (int i = 0; i < n; ++i) {
-            const MaskTile& t = *tiles[first + size_t(i)];
-            const int x = (i % kMaskPictureAcross) * kMaskTile, y = (i / kMaskPictureAcross) * 2 * kMaskTile;
-            for (int r = 0; r < kMaskTile; ++r) {
-                std::memcpy(img.scanLine(y + r) + size_t(x) * 4, t.cover.data() + size_t(r) * kMaskTile * 4, kMaskTile * 4);
-                std::memcpy(img.scanLine(y + kMaskTile + r) + size_t(x) * 4, t.color.data() + size_t(r) * kMaskTile * 4, kMaskTile * 4);
-            }
-        }
-        QByteArray png;
-        QBuffer buf(&png);
-        buf.open(QIODevice::WriteOnly);
-        img.save(&buf, "PNG");
+    for (const auto& [key, t] : mk.tiles) keys.append(QJsonArray{key.first, key.second});
+    for (const QByteArray& png : pngs) {
         if (gPackOut) pictures.append(QJsonObject{{"file", gPackOut->add(QStringLiteral("masks"), png, QStringLiteral(".png"))}});
         else pictures.append(QJsonObject{{"data", QString::fromLatin1(png.toBase64())}});
     }
@@ -467,51 +478,56 @@ QJsonObject maskToJson(const FaceMask& mk) {
     return o;
 }
 
-std::shared_ptr<const FaceMask> maskFromJson(const QJsonObject& o) {
-    auto mk = std::make_shared<FaceMask>();
-    mk->origin = vec(o["origin"]);
-    mk->u = vec(o["u"]);
-    mk->v = vec(o["v"]);
-    if (mk->u.length() < 1e-6 || mk->v.length() < 1e-6) return nullptr;
-    const QJsonArray mats = o["mats"].toArray();
-    for (int i = 0; i < kMaskSlots && i < mats.size(); ++i) mk->mats[i] = mats[i].toInt(-1);
-    const QJsonArray keys = o["tiles"].toArray(), pictures = o["pictures"].toArray();
-    if (pictures.size() != (keys.size() + kMaskPictureTiles - 1) / kMaskPictureTiles) return nullptr;
+// (pack: the package's files, as gPackIn; given, as this runs on threads of its own). Not yet compacted, nor
+// taken from the budget: finishedMask.
+std::shared_ptr<FaceMask> maskFromJson(const QJsonObject& o, const std::map<QString, QByteArray>* pack, int materials) {
+    std::array<int, kMaskSlots> mats{-1, -1, -1, -1};
+    const QJsonArray ma = o["mats"].toArray();
+    for (int i = 0; i < kMaskSlots && i < ma.size(); ++i) mats[i] = ma[i].toInt(-1);
+    auto mk = maskFromFrame(vec(o["origin"]), vec(o["u"]), vec(o["v"]), mats, materials);
+    if (!mk) return nullptr;
+    const QJsonArray ka = o["tiles"].toArray(), pictures = o["pictures"].toArray();
+    if (size_t(pictures.size()) != maskPictureCount(size_t(ka.size()))) return nullptr;
+    std::vector<MaskTileKey> keys;
+    keys.reserve(size_t(ka.size()));
+    for (const auto& kj : ka) {
+        const QJsonArray k = kj.toArray();
+        keys.push_back(k.size() == 2 && k[0].isDouble() && k[1].isDouble() ? MaskTileKey{k[0].toInt(), k[1].toInt()} : kNoMaskKey);
+    }
     for (int p = 0; p < pictures.size(); ++p) {
         const QJsonObject po = pictures[p].toObject();
         QByteArray png;
         if (po.contains("data")) png = QByteArray::fromBase64(po["data"].toString().toLatin1());
-        else if (gPackIn) {
-            auto it = gPackIn->find(po["file"].toString());
-            if (it == gPackIn->end()) return nullptr;
+        else if (pack) {
+            auto it = pack->find(po["file"].toString());
+            if (it == pack->end()) return nullptr;
             png = it->second;
         }
         QImage img;
         if (!img.loadFromData(png, "PNG")) return nullptr;
         img = img.convertToFormat(QImage::Format_RGBA8888);
-        const int first = p * kMaskPictureTiles, n = std::min<int>(kMaskPictureTiles, keys.size() - first);
-        const int across = std::min(n, kMaskPictureAcross), down = (n + kMaskPictureAcross - 1) / kMaskPictureAcross;
-        if (img.width() != kMaskTile * across || img.height() != 2 * kMaskTile * down) return nullptr;
-        for (int i = 0; i < n; ++i) {
-            const QJsonArray k = keys[first + i].toArray();
-            if (k.size() != 2) continue;
-            auto t = std::make_shared<MaskTile>();
-            const int x = (i % kMaskPictureAcross) * kMaskTile, y = (i / kMaskPictureAcross) * 2 * kMaskTile;
-            for (int r = 0; r < kMaskTile; ++r) {
-                std::memcpy(t->cover.data() + size_t(r) * kMaskTile * 4, img.constScanLine(y + r) + size_t(x) * 4, kMaskTile * 4);
-                std::memcpy(t->color.data() + size_t(r) * kMaskTile * 4, img.constScanLine(y + kMaskTile + r) + size_t(x) * 4, kMaskTile * 4);
-            }
-            t->revision = 1;
-            mk->tiles[{k[0].toInt(), k[1].toInt()}] = std::move(t);
-        }
+        if (!readMaskPicture(*mk, keys, size_t(p), img.constBits(), img.width(), img.height(), size_t(img.bytesPerLine()))) return nullptr;
     }
-    return mk->tiles.empty() ? nullptr : mk;
+    return mk;
 }
 } // namespace
 
 QJsonObject meshToJson(const Mesh& meshIn) {
     Mesh mesh = meshIn;
     mesh.compact();
+    // the faces' paint as pictures, all made at once
+    std::vector<const FaceMask*> masks;
+    for (const Face& f : mesh.faces)
+        if (f.alive && f.mask && !f.mask->tiles.empty()) masks.push_back(f.mask.get());
+    std::vector<std::vector<QByteArray>> pngs(masks.size());
+    if (!masks.empty()) progressStage(IoStage::Paint, (int)masks.size());
+    parallelFor(masks.size(), [&](size_t i) {
+        pngs[i] = maskPictures(*masks[i]);
+        progressStep();
+    });
+    if (!masks.empty()) progressStage(IoStage::Model);
+    std::map<const FaceMask*, size_t> pngOf;
+    for (size_t i = 0; i < masks.size(); ++i) pngOf[masks[i]] = i;
     QJsonObject root;
     QJsonArray verts, edges, faces;
     QJsonArray paint;
@@ -542,7 +558,7 @@ QJsonObject meshToJson(const Mesh& meshIn) {
         if (f.hidden) o["hidden"] = true;
         o["front"] = sideToJson(f.front);
         o["back"] = sideToJson(f.back);
-        if (f.mask && !f.mask->tiles.empty()) o["mask"] = maskToJson(*f.mask);
+        if (f.mask && !f.mask->tiles.empty()) o["mask"] = maskToJson(*f.mask, pngs[pngOf.at(f.mask.get())]);
         faces.append(o);
     }
     root["vertices"] = verts;
@@ -553,7 +569,7 @@ QJsonObject meshToJson(const Mesh& meshIn) {
     return root;
 }
 
-bool meshFromJson(const QJsonObject& root, Mesh& mesh) {
+bool meshFromJson(const QJsonObject& root, Mesh& mesh, int materials) {
     mesh = Mesh();
     for (const auto& v : root["vertices"].toArray()) {
         Vertex vx;
@@ -584,6 +600,7 @@ bool meshFromJson(const QJsonObject& root, Mesh& mesh) {
         e.curve = o.value("curve").toInt(kNone);
         mesh.edges.push_back(e);
     }
+    std::vector<std::pair<Id, QJsonObject>> maskJson;   // (the faces' paint, read after them)
     for (const auto& fj : root["faces"].toArray()) {
         QJsonObject o = fj.toObject();
         Face f;
@@ -598,9 +615,28 @@ bool meshFromJson(const QJsonObject& root, Mesh& mesh) {
         f.hidden = o["hidden"].toBool();
         f.front = sideFromJson(o["front"].toObject());
         f.back = sideFromJson(o["back"].toObject());
-        if (o["mask"].isObject()) f.mask = maskFromJson(o["mask"].toObject());
+        if (o["mask"].isObject()) maskJson.push_back({(Id)mesh.faces.size(), o["mask"].toObject()});
         mesh.faces.push_back(std::move(f));
     }
+    // the faces' paint: its pictures read all at once, each mask made as small as it can be as it is read (masks
+    // painted before the Material Brush kept to its faces hold several times the tiles they need)
+    const std::map<QString, QByteArray>* pack = gPackIn;
+    if (!maskJson.empty()) progressStage(IoStage::Paint, (int)maskJson.size());
+    MaskBudget own;   // (the model's, when one is being read: all its meshes' paint together)
+    MaskBudget& budget = gMaskBudget ? *gMaskBudget : own;
+    parallelFor(maskJson.size(), [&](size_t i) {
+        Face& f = mesh.faces[maskJson[i].first];
+        auto mk = budget.left.load() > 0 ? maskFromJson(maskJson[i].second, pack, materials) : nullptr;
+        progressStep();
+        if (!mk) return;
+        std::vector<Vec3> corners;
+        for (Id v : f.outer)
+            if (v >= 0 && v < nv) corners.push_back(mesh.vertices[v].p);
+        if (corners.size() != f.outer.size()) corners.clear();
+        f.mask = finishedMask(mk, corners, budget);
+    });
+    if (own.over) qWarning("model: its Material Brush paint is more than %zu MB: what did not fit is left out", kMaxMaskBytes >> 20);
+    if (!maskJson.empty()) progressStage(IoStage::Model);
     mesh.compact(); // rebuilds lookup tables
     // Make sure every face loop edge exists, and normals are valid.
     for (Id f = 0; f < (Id)mesh.faces.size(); ++f) {
@@ -1020,7 +1056,8 @@ namespace {
 
 const char* const kBodyKeys[] = {"vertices", "edges", "faces", "paint", "nextCurve", "components", "instances", "geometryLocked", "units", "up"};
 
-QByteArray zipOf(const std::vector<std::pair<QString, QByteArray>>& files) { return makeZip(files); }
+// (the thumbnail kept as it is: the system's file previews read it without unpacking, docs/FORMATS.md)
+QByteArray zipOf(const std::vector<std::pair<QString, QByteArray>>& files) { return makeZip(files, {QStringLiteral("thumbnail.png")}); }
 
 // the files a part of the JSON names ("file", "shaderFile")
 void namedFiles(const QJsonValue& v, QStringList& out, int depth = 0) {
@@ -1094,7 +1131,19 @@ bool materiaJson(const QByteArray& zip, QJsonObject& out, QString* error) {
 // what stays in the body of a component kept in a part file of its own: what it is, not its geometry
 const QStringList kPartKeepsInBody = {"name", "uid", "extra", "prefab", "states", "baked", "file"};
 
+namespace {
+QByteArray scenaBytes(const ModelState& state, const QJsonObject& view, const QByteArray& thumbnail);
+}
+
 QByteArray modelToScena(const ModelState& state, const QJsonObject& view, bool thumbnail) {
+    return scenaBytes(state, view, thumbnail ? modelThumbnail(state) : QByteArray());
+}
+
+QByteArray modelThumbnail(const ModelState& state) { return gModelThumb ? gModelThumb(state) : QByteArray(); }
+
+namespace {
+QByteArray scenaBytes(const ModelState& state, const QJsonObject& view, const QByteArray& thumbnail) {
+    progressStage(IoStage::Model);
     PackOut pack;
     gPackOut = &pack;
     QJsonObject full = QJsonDocument::fromJson(modelToJson(state, view)).object();
@@ -1161,10 +1210,11 @@ QByteArray modelToScena(const ModelState& state, const QJsonObject& view, bool t
     for (const auto& [n, b] : pack.files)
         if (n.startsWith(QStringLiteral("lightmaps/")) || n.startsWith(QStringLiteral("masks/"))) files.push_back({n, b});
     files.insert(files.begin(), {QStringLiteral("scene.json"), QJsonDocument(scene).toJson(QJsonDocument::Compact)});
-    if (thumbnail && gModelThumb)
-        if (const QByteArray png = gModelThumb(state); !png.isEmpty()) files.push_back({QStringLiteral("thumbnail.png"), png});
+    if (!thumbnail.isEmpty()) files.push_back({QStringLiteral("thumbnail.png"), thumbnail});
+    progressStage(IoStage::Compressing);
     return zipOf(files);
 }
+} // namespace
 
 bool scenaToJson(const QByteArray& zip, QByteArray& out, QString* error) {
     std::map<QString, QByteArray> files;
@@ -1255,7 +1305,7 @@ bool scenaToJson(const QByteArray& zip, QByteArray& out, QString* error) {
         bake["pages"] = pages;
         full["bake"] = bake;
     }
-    {   // the faces' Texture Brush paint (masks/): back in each face
+    {   // the faces' Material Brush paint (masks/): back in each face
         auto inline_ = [&](QJsonObject& mesh) {
             QJsonArray faces = mesh["faces"].toArray();
             bool any = false;
@@ -1351,6 +1401,103 @@ bool embeddedThumbnail(const QByteArray& zip, QByteArray& png) {
     return true;
 }
 
+namespace {
+quint16 le16(const QByteArray& b, qint64 at) { return quint16(quint8(b[at]) | quint8(b[at + 1]) << 8); }
+quint32 le32(const QByteArray& b, qint64 at) {
+    return quint32(quint8(b[at])) | quint32(quint8(b[at + 1])) << 8 | quint32(quint8(b[at + 2])) << 16 | quint32(quint8(b[at + 3])) << 24;
+}
+// A zip's end record and central directory (no zip64: Forma's files stay under 4 GiB)
+struct ZipDir {
+    qint64 size = 0, eocd = -1;   // (eocd: where its end record starts in the file)
+    quint32 entries = 0, cdSize = 0, cdAt = 0;
+    QByteArray cd;
+    bool has(const QByteArray& name) const {
+        for (qint64 p = 0; p + 46 <= cd.size();) {
+            if (le32(cd, p) != 0x02014b50) return false;
+            const quint16 n = le16(cd, p + 28), x = le16(cd, p + 30), c = le16(cd, p + 32);
+            if (cd.mid(p + 46, n) == name) return true;
+            p += 46 + qint64(n) + x + c;
+        }
+        return false;
+    }
+};
+bool readZipDir(QFile& f, ZipDir& z) {
+    z.size = f.size();
+    if (z.size < 22) return false;
+    const qint64 tail = std::min<qint64>(z.size, 65557);
+    if (!f.seek(z.size - tail)) return false;
+    const QByteArray end = f.read(tail);
+    for (qint64 i = end.size() - 22; i >= 0; --i)
+        if (le32(end, i) == 0x06054b50) {
+            z.eocd = z.size - tail + i;
+            z.entries = le16(end, i + 10);
+            z.cdSize = le32(end, i + 12);
+            z.cdAt = le32(end, i + 16);
+            break;
+        }
+    if (z.eocd < 0 || z.entries == 0xFFFF || z.cdAt == 0xFFFFFFFFu || qint64(z.cdAt) + z.cdSize > z.eocd || !f.seek(z.cdAt)) return false;
+    z.cd = f.read(z.cdSize);
+    return z.cd.size() == qint64(z.cdSize);
+}
+} // namespace
+
+int fileThumbnailState(const QString& path) {
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly) || f.peek(4) != QByteArrayLiteral("PK\x03\x04")) return -1;
+    ZipDir z;
+    if (!readZipDir(f, z)) return -1;
+    return z.has(QByteArrayLiteral("thumbnail.png")) ? 1 : 0;
+}
+
+bool addThumbnailToFile(const QString& path, const QByteArray& png, QString* error) {
+    auto fail = [&](const QString& why) {
+        if (error) *error = why;
+        return false;
+    };
+    if (png.isEmpty()) return fail(QStringLiteral("no picture"));
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return fail(f.errorString());
+    if (f.peek(4) != QByteArrayLiteral("PK\x03\x04")) return fail(QStringLiteral("not a zip"));
+    ZipDir z;
+    if (!readZipDir(f, z)) return fail(QStringLiteral("not a zip Forma can add to"));
+    if (z.has(QByteArrayLiteral("thumbnail.png"))) return true;
+    if (qint64(z.cdAt) + 30 + 13 + png.size() + z.cdSize + 46 + 13 + 22 > 0xFFFFFFFFLL) return fail(QStringLiteral("too big"));
+    // Its entries as they are, then the picture, then the directory with it added.
+    if (!f.seek(0)) return fail(f.errorString());
+    const QByteArray entries = f.read(z.cdAt);
+    if (entries.size() != qint64(z.cdAt)) return fail(f.errorString());
+    f.close();
+    const QByteArray name("thumbnail.png");
+    const quint32 crc = quint32(::crc32(0L, reinterpret_cast<const Bytef*>(png.constData()), uInt(png.size())));
+    QByteArray local, central;
+    auto u16 = [](QByteArray& b, quint16 v) { v = qToLittleEndian(v); b.append(reinterpret_cast<const char*>(&v), 2); };
+    auto u32 = [](QByteArray& b, quint32 v) { v = qToLittleEndian(v); b.append(reinterpret_cast<const char*>(&v), 4); };
+    u32(local, 0x04034b50); u16(local, 20); u16(local, 0); u16(local, 0); u16(local, 0); u16(local, 0x21);
+    u32(local, crc); u32(local, quint32(png.size())); u32(local, quint32(png.size()));
+    u16(local, quint16(name.size())); u16(local, 0);
+    local += name;
+    u32(central, 0x02014b50); u16(central, 20); u16(central, 20); u16(central, 0); u16(central, 0); u16(central, 0); u16(central, 0x21);
+    u32(central, crc); u32(central, quint32(png.size())); u32(central, quint32(png.size()));
+    u16(central, quint16(name.size())); u16(central, 0); u16(central, 0); u16(central, 0); u16(central, 0); u32(central, 0);
+    u32(central, z.cdAt);   // (where the picture's entry starts: where the directory was)
+    central += name;
+    const quint32 cdAt = z.cdAt + quint32(local.size() + png.size());
+    QByteArray end;
+    u32(end, 0x06054b50); u16(end, 0); u16(end, 0);
+    u16(end, quint16(z.entries + 1)); u16(end, quint16(z.entries + 1));
+    u32(end, quint32(z.cd.size() + central.size())); u32(end, cdAt); u16(end, 0);
+    QSaveFile out(path);
+    if (!out.open(QIODevice::WriteOnly)) return fail(out.errorString());
+    out.write(entries);
+    out.write(local);
+    out.write(png);
+    out.write(z.cd);
+    out.write(central);
+    out.write(end);
+    if (!out.commit()) return fail(out.errorString());
+    return true;
+}
+
 bool materialFromMateria(const QByteArray& zip, Material& out, QString* error) {
     QJsonObject j;
     if (!materiaJson(zip, j, error)) return false;
@@ -1395,18 +1542,26 @@ bool spinaIntoModel(const QByteArray& spinaJson, ModelState& st, QString* error)
 }
 
 bool saveNative(const Document& doc, const QString& path, const QJsonObject& view, QString* error) {
+    return writeScena(doc.state, path, view, modelThumbnail(doc.state), error);
+}
+
+bool writeScena(const ModelState& state, const QString& path, const QJsonObject& view, const QByteArray& thumbnail, QString* error) {
     QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly)) {
         if (error) *error = f.errorString();
         return false;
     }
-    f.write(modelToScena(doc.state, view, true));   // (a .scena: its body, materials, bones and the rest, each as FORMATS.md says)
+    const QByteArray bytes = scenaBytes(state, view, thumbnail);   // (a .scena: its body, materials, bones and the rest, each as FORMATS.md says)
+    progressStage(IoStage::Writing);
+    f.write(bytes);
     if (!f.commit()) {
         if (error) *error = f.errorString();
         return false;
     }
     return true;
 }
+
+void setIoProgress(IoProgress* p) { gProgress = p; }
 
 bool modelFromJson(const QByteArray& json, ModelState& st, QJsonObject* view, QString* error) {
     QJsonParseError pe;
@@ -1422,7 +1577,17 @@ bool modelFromJson(const QByteArray& json, ModelState& st, QJsonObject* view, QS
         return false;
     }
     st = ModelState();
-    meshFromJson(root, st.mesh);
+    const int materials = (int)root["materials"].toArray().size();
+    MaskBudget budget;   // (the whole model's paint)
+    struct Using {
+        MaskBudget* b;
+        Using(MaskBudget* b) : b(b) { gMaskBudget = b; }
+        ~Using() {
+            gMaskBudget = nullptr;
+            if (b->over) qWarning("model: its Material Brush paint is more than %zu MB: what did not fit is left out", kMaxMaskBytes >> 20);
+        }
+    } using_(&budget);
+    meshFromJson(root, st.mesh, materials);
     st.extra = extraFromJson(root["extra"]);
     st.geometryLocked = root["geometryLocked"].toBool();
     st.maskDensity = std::clamp(root["maskDensity"].toDouble(kMaskDensity), 4.0, 1024.0);
@@ -1437,7 +1602,7 @@ bool modelFromJson(const QByteArray& json, ModelState& st, QJsonObject* view, QS
         QJsonObject o = cj.toObject();
         defSkeletons.push_back(o["skeleton"].toObject());
         ComponentDef d;
-        meshFromJson(o, d.mesh);
+        meshFromJson(o, d.mesh, materials);
         d.name = o["name"].toString().toStdString();
         d.uid = o["uid"].toString().toStdString();
         d.prefab = o["prefab"].toString().toStdString();
@@ -1638,14 +1803,25 @@ bool modelFromJson(const QByteArray& json, ModelState& st, QJsonObject* view, QS
 }
 
 bool loadNative(Document& doc, const QString& path, QJsonObject* view, QString* error) {
+    ModelState st;
+    if (!readModelFile(path, st, view, error)) return false;
+    adoptModel(doc, std::move(st), path);
+    return true;
+}
+
+bool readModelFile(const QString& path, ModelState& st, QJsonObject* view, QString* error) {
+    progressStage(IoStage::Reading);
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) {
         if (error) *error = f.errorString();
         return false;
     }
-    ModelState st;
     const QByteArray bytes = f.readAll();
-    if (!modelFromBytes(bytes, st, view, error)) return false;
+    progressStage(IoStage::Model);
+    return modelFromBytes(bytes, st, view, error);
+}
+
+void adoptModel(Document& doc, ModelState&& st, const QString& path) {
     doc.state = std::move(st);
     doc.selection.clear();
     doc.filePath = path.toStdString();
@@ -1653,7 +1829,6 @@ bool loadNative(Document& doc, const QString& path, QJsonObject* view, QString* 
     doc.currentMaterial = kNone;
     ++doc.materialsRevision;
     doc.clearHistory();
-    return true;
 }
 
 namespace {
@@ -1736,6 +1911,7 @@ void styleFromJson(const QJsonObject& st, RenderStyle& s) {
     s.sunAltitude = st["sunAltitude"].toDouble(s.sunAltitude);
     s.sunIntensity = st["sunIntensity"].toDouble(s.sunIntensity);
     s.skyColor = colorFrom(st["skyColor"], s.skyColor);
+    if (RenderStyle::formerDefaultSky(s.skyColor)) s.skyColor = RenderStyle::defaultSkyColor();
     s.groundColor = colorFrom(st["groundColor"], s.groundColor);
     s.background = colorFrom(st["background"], s.background);
     s.frontColor = colorFrom(st["frontColor"], s.frontColor);
