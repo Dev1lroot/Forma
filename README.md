@@ -34,6 +34,15 @@ code, formats or artwork); models are stored as open, documented JSON.
 **[API: drive Forma from scripts and agents →](API.md)** ·
 **[Downloads (Linux AppImage, Windows) →](https://github.com/Dev1lroot/Forma/releases)**
 
+## New in 0.5.1
+
+- **Make Gears from Selected:** draw round parts where they belong, select them, and they
+  become meshing gears, a worm and its wheel, or a gear-driven lead screw, with straight or
+  slanted teeth ([GEARS.md](GEARS.md)).
+- **Live previews** of parametric parts in the view, where they will be placed.
+- **Primitives by edge length**, propellers and impellers, global illumination, autosave
+  with crash recovery, file previews in Dolphin, X-ray without backs of faces.
+
 ## New in 0.5.0 (beta)
 
 - **Render menu:** capture the view or a placed camera as an image; draw the model's

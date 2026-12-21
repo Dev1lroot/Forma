@@ -2,6 +2,7 @@
 #include "MainWindow.h"
 
 #include "BusyWindow.h"
+#include "GearUpDialog.h"
 #include "ShapePreview.h"
 #include "core/TextureMapping.h"
 #include "io/Api.h"
@@ -355,6 +356,9 @@ void MainWindow::buildActions() {
         ->setStatusTip(QStringLiteral("A straight gear rack that meshes with spur gears of the same module and pressure angle."));
     act("part_bevel", "part_bevel", QStringLiteral("&Bevel Gear…"), QKeySequence(), [this] { insertPart(PartFamily::BevelGear); })
         ->setStatusTip(QStringLiteral("A bevel gear for shafts at right angles (45° teeth for a 1:1 pair), alone or with its mate."));
+    act("gearup", "fx_gear", QStringLiteral("Make Gears from &Selected…"), QKeySequence(), [this] { makeGearsFromSelected(); })
+        ->setStatusTip(QStringLiteral("Select round parts that touch (discs, rods, tubes): they become gears that mesh, a worm and "
+                                      "its wheel, or a lead screw. Choose the tooth size, and what each part becomes."));
     act("traceimage", "traceimage", QStringLiteral("&Trace Image…"), QKeySequence(), [this] { traceImage(); })
         ->setStatusTip(QStringLiteral("Turn the alpha cutout or the dark/light shapes of a face's image into outline geometry."));
     act("exportgltf", "", QStringLiteral("glTF 2.0 (*.gltf)…"), QKeySequence(), [this] { exportGltf(); });
@@ -814,6 +818,8 @@ void MainWindow::buildMenus() {
     for (const char* k : {"part_propeller", "part_impeller"}) engineering->addAction(acts_[k]);
     QMenu* mechanical = draw->addMenu(Icons::get("fx_gear"), QStringLiteral("&Mechanical"));
     for (const char* k : {"part_gear", "part_rack", "part_bevel"}) mechanical->addAction(acts_[k]);
+    mechanical->addSeparator();
+    mechanical->addAction(acts_["gearup"]);
     // Generators from plugins (plugin/GeneratorPlugin.h), each in the submenu it names (Draw > Nature > ...)
     {
         std::map<QString, QMenu*> subs;
@@ -3412,6 +3418,12 @@ private:
 };
 } // namespace
 
+void MainWindow::makeGearsFromSelected() {
+    viewport_->cancelTool();
+    QString said;
+    if (makeGearsDialog(this, doc_, viewport_, &said)) statusBar()->showMessage(said, 15000);
+}
+
 void MainWindow::insertPart(PartFamily family) {
     viewport_->cancelTool();
     PartChoice part;
@@ -3969,6 +3981,7 @@ void MainWindow::contextMenu(const QPoint& globalPos, const PickResult& pick) {
         menu.addAction(acts_["saveprefab"]);
         menu.addAction(acts_["makeunique"]);
         menu.addAction(acts_["explode"]);
+        menu.addAction(acts_["gearup"]);
         QMenu* solids = menu.addMenu(Icons::get("solid_union"), QStringLiteral("Solid Tools"));
         for (ToolId id : kSolidTools) solids->addAction(toolActions_[id]);
         menu.addSeparator();

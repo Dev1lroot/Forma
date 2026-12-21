@@ -146,6 +146,9 @@ component named after it (e.g. *Hex Bolt M6 × 30*).
   bore and optional backlash. Pitch Ø = module × teeth, addendum 1 × module,
   dedendum 1.25 × module. With fewer teeth than 2 / sin²(pressure angle) (17 at 20°)
   the dialog notes that a cut gear would be undercut; the undercut is not modelled.
+  **Teeth slant** makes it helical (+ right hand, − left hand; transverse module, so
+  it is as big as a straight one); fitted to a helical gear it takes its slant, the
+  other hand.
 * **Mechanical → Gear Rack…**: a straight rack of a number of teeth, to mesh with
   spur gears of the same module and pressure angle.
 
@@ -179,6 +182,29 @@ Gears placed by earlier versions are recognised by their names (taken as 20°).
   as one component (Explode it to move them separately). With a bevel gear selected,
   **Fit to** makes its mate and places it on the selected gear, the two shafts at
   right angles and the cones' tips together.
+
+* **Mechanical → Make Gears from Selected…** (also on the right-click menu): select
+  round parts you drew (components, each a plain cylinder or tube: discs, rods,
+  shafts), side by side on parallel axes with their sides touching. They become spur
+  gears of one tooth size that mesh. Each keeps its size (its outside becomes the
+  pitch circle, rounded to whole teeth), its hole and its colours. Long parts get
+  teeth only where they meet another gear, unless *Teeth all along each part* is on.
+  Choose the **tooth size** (the list marks the ones that fit with nothing moved)
+  and the **tooth depth** (100 % standard, less for stub teeth). The gears show in
+  the model as you choose, and **Try it** turns them at their true speeds. The part
+  with the most teeth stays put; the others move at most a little to the exact
+  distance and turn so every tooth sits in a gap. The dialog lists each part's teeth
+  and speed, and says why it leaves a part alone. Engineering settings: any module,
+  pressure angle, backlash, flank pieces, how near counts as touching. Scripts:
+  `gear.plan`, `gear.fromParts` (see GEARS.md).
+  Each selected part has a **Becomes** choice: *Automatic* (gears side by side; a
+  rod across a disc's rim at right angles becomes a **worm** and the disc its
+  **wheel**, one turn of the worm per tooth), *Gear*, *Worm*, *Worm wheel*, **Lead
+  screw** (a trapezoidal ISO 2904 thread all along, gear teeth where gears meet it:
+  a nut travels one lead per turn; a rod alone can be made one) or *Leave as it is*.
+  **Teeth slant** gives gears side by side helical teeth, neighbours of opposite
+  hands. Engineering settings add worm starts, lead screw pitch and starts, and
+  left-hand threads.
 
 Threads are cut with the Screw Thread algorithm in the ISO 60° basic profile (depth
 5H/8 = 0.541 × pitch). A screw's crest is at the nominal diameter; a nut's hole is

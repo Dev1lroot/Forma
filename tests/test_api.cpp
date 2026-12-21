@@ -114,6 +114,79 @@ int main(int argc, char** argv) {
         call(api, "history.jump", {{"index", 999}}, &err);
         CHECK(!err.isEmpty());
 
+        // gears from touching round parts: a 40 mm disc and a 20 mm rod beside it, as a script would make them
+        {
+            const int disc = call(api, "primitive.add", {{"kind", "cylinder"}, {"radius", 0.02}, {"height", 0.005}, {"segments", 48},
+                                                        {"component", "Disc"}, {"translate", pt(0, 10, 0)}}).toInt();
+            const int rod = call(api, "primitive.add", {{"kind", "cylinder"}, {"radius", 0.01}, {"height", 0.05}, {"segments", 32},
+                                                       {"component", "Rod"}, {"translate", pt(0.0302, 10, -0.02)}}).toInt();
+            const QJsonObject plan = call(api, "gear.plan", {{"instances", QJsonArray{disc, rod}}}).toObject();
+            CHECK(plan["module"].toDouble() > 0);
+            CHECK(!plan["fitting"].toArray().isEmpty() || !plan["possible"].toArray().isEmpty());
+            const size_t steps0 = d.undoStackSize();
+            const QJsonObject made = call(api, "gear.fromParts", {{"instances", QJsonArray{disc, rod}}, {"module", 0.001}}).toObject();
+            CHECK(d.undoStackSize() == steps0 + 1);
+            const QJsonArray parts = made["parts"].toArray();
+            CHECK(parts.size() == 2 && parts[0].toObject()["teeth"].toInt() == 40 && parts[1].toObject()["teeth"].toInt() == 20);
+            CHECK(std::fabs(parts[1].toObject()["speed"].toDouble() + 2) < 1e-9);   // twice as fast, the other way
+            // (0.2 mm too far: it moved in)
+            CHECK(std::fabs(QJsonArray(parts[1].toObject()["moved"].toArray())[0].toDouble() + 0.0002) < 1e-9);
+            CHECK(parts[1].toObject()["teethAlong"].toArray().size() == 1);      // the rod: teeth only by the disc
+            const Id rodDef = d.state.instances[rod].def;
+            CHECK(QString::fromStdString(d.state.defs[rodDef].extra).contains("formaGear"));
+            // not round: said so, nothing done
+            QString gerr;
+            const size_t steps1 = d.undoStackSize();
+            call(api, "gear.fromParts", {{"instances", QJsonArray{0, 1}}}, &gerr);
+            CHECK(gerr.contains("not a plain cylinder") && d.undoStackSize() == steps1);
+        }
+
+        // GEARS.md's script, as it is there
+        {
+            const QJsonObject r = call(api, "script.eval", {{"code", QString::fromUtf8(R"js(
+// A 25 mm disc and two 7 mm rods beside it, standing up (axes along Z), sides touching
+const cog = forma.primitive.add({kind: "cylinder", radius: 0.0125, height: 0.005, segments: 48, component: "Cog",
+                                 translate: [0, 0.2, 0]});
+const rodL = forma.primitive.add({kind: "cylinder", radius: 0.0035, height: 0.052, component: "Rod",
+                                  translate: [-0.016, 0.2, -0.0235]});
+const rodR = forma.primitive.add({kind: "cylinder", radius: 0.0035, height: 0.052, component: "Rod",
+                                  translate: [0.016, 0.2, -0.0235]});
+const parts = [cog, rodL, rodR];
+const plan = forma.gear.plan({instances: parts});
+log("tooth sizes that fit as placed:", plan.fitting);
+const made = forma.gear.fromParts({instances: parts, module: 0.0005});
+for (const p of made.parts) log(p.name, p.teeth, "teeth, speed", p.speed);
+)js")}}).toObject();
+            const QString out = r["log"].toVariant().toStringList().join('\n') + r["log"].toString();
+            std::printf("  gears script: %s\n", qPrintable(QString(QJsonDocument(r).toJson(QJsonDocument::Compact)).left(400)));
+            CHECK(out.contains("[0.0005,0.0008,0.001]") && out.contains("Cog 50 teeth") && out.contains("14 teeth, speed -3.57"));
+        }
+
+        // GEARS.md's roles script: a worm across a wheel, and a rod beside a gear made a lead screw
+        {
+            const QJsonObject r = call(api, "script.eval", {{"code", QString::fromUtf8(R"js(
+// A 30 mm wheel standing up (axis Z) and a 10 mm rod lying across its rim (axis X, 20 mm from the wheel's centre)
+const wheel = forma.primitive.add({kind: "cylinder", radius: 0.015, height: 0.006, segments: 48, component: "Wheel",
+                                   translate: [0, 0.4, -0.003]});
+const worm = forma.primitive.add({kind: "cylinder", radius: 0.005, height: 0.04, segments: 32, component: "Worm",
+                                  rotate: {axis: [0, 1, 0], angle: 90}, translate: [-0.02, 0.42, 0]});
+// A 24 mm gear and an 8 mm rod beside it, standing up: the rod is to drive a nut along it
+const gear = forma.primitive.add({kind: "cylinder", radius: 0.012, height: 0.008, segments: 48, component: "Gear",
+                                  translate: [0.1, 0.4, 0]});
+const rod = forma.primitive.add({kind: "cylinder", radius: 0.004, height: 0.06, segments: 32, component: "Lead",
+                                 translate: [0.084, 0.4, -0.02]});
+const made = forma.gear.fromParts({instances: [wheel, worm, gear, rod], module: 0.001, helix: 20,
+                                   roles: {[rod]: "leadscrew"}});
+for (const p of made.parts) log(p.name, p.role, p.teeth, "teeth, speed", p.speed.toFixed(4));
+for (const n of made.notes) log(n);
+)js")}}).toObject();
+            const QString out = r["log"].toVariant().toStringList().join('\n') + r["log"].toString();
+            std::printf("  roles script: %s\n", qPrintable(QString(out).left(3000)));
+            CHECK(out.contains("Wheel wheel 30 teeth") && out.contains("Worm worm 0 teeth") && out.contains("Gear gear 24 teeth") &&
+                  out.contains("Lead leadscrew 8 teeth, speed -3.0000"));
+            CHECK(out.contains("once every 30 turns") && out.contains("travels 1.5 mm per turn"));
+        }
+
         // materials
         const int m = call(api, "material.add", {{"name", "Red"}, {"color", "#ff0000"}}).toInt();
         CHECK(call(api, "material.paint", {{"faces", QJsonArray{f}}, {"material", "Red"}}).toInt() == 1);

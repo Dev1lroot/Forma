@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(Forma VERSION 0.5.0 LANGUAGES CXX)
+project(Forma VERSION 0.5.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -54,6 +54,7 @@ add_library(forma_io SHARED
   src/io/SurfaceLibrary.h src/io/SurfaceLibrary.cpp
   src/io/EntityScript.h src/io/EntityScript.cpp
   src/io/Api.h src/io/Api.cpp
+  src/io/GearTag.h src/io/GearTag.cpp
   src/io/Session.h src/io/Session.cpp
 )
 target_compile_definitions(forma_io PRIVATE FORMA_IO_BUILDING)   # (see Session.h)
@@ -99,7 +100,7 @@ add_executable(forma
   src/app/Viewport.h src/app/Viewport.cpp
   src/app/Icons.h src/app/Icons.cpp
   src/app/Panels.h src/app/Panels.cpp
-  src/app/MainWindow.h src/app/MainWindow.cpp src/app/BusyWindow.h src/app/BusyWindow.cpp src/app/ShapePreview.h src/app/ShapePreview.cpp src/app/DockTitle.h src/app/DockTitle.cpp src/app/BakeDialog.h src/app/BakeDialog.cpp src/app/BakeMaterialsDialog.h src/app/BakeMaterialsDialog.cpp
+  src/app/MainWindow.h src/app/MainWindow.cpp src/app/BusyWindow.h src/app/BusyWindow.cpp src/app/ShapePreview.h src/app/ShapePreview.cpp src/app/GearUpDialog.h src/app/GearUpDialog.cpp src/app/DockTitle.h src/app/DockTitle.cpp src/app/BakeDialog.h src/app/BakeDialog.cpp src/app/BakeMaterialsDialog.h src/app/BakeMaterialsDialog.cpp
   src/app/Plugins.h src/app/Plugins.cpp
   src/app/Collab.cpp
   src/app/RenderMenu.cpp
@@ -264,5 +265,13 @@ if(FORMA_BUILD_TESTS)
     add_executable(forma_packing_tests tests/test_packing.cpp)
     target_link_libraries(forma_packing_tests PRIVATE forma_packing_solver animus)
     add_test(NAME packing COMMAND forma_packing_tests)
+  endif()
+  # Windows has no rpath: the tests here find Animus' DLL (built in animus/) on their PATH.
+  if(WIN32)
+    foreach(t io api valve obm skp packing)
+      if(TEST ${t})
+        set_tests_properties(${t} PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${CMAKE_BINARY_DIR}/animus")
+      endif()
+    endforeach()
   endif()
 endif()

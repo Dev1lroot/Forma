@@ -56,12 +56,19 @@
 #include "Properties.h"
 #include <QCheckBox>
 #include <QComboBox>
+#include <functional>
 #include "Animator.h"
 #include "BoneTool.h"
 #include "BonesPanel.h"
 #include "io/Api.h"
 #include "WeightTool.h"
 #include "SceneTools.h"
+#include "core/GearAdapt.h"
+#include "core/Primitives.h"
+#include "io/GearTag.h"
+#include <QRegularExpression>
+#include <QSlider>
+#include <QSpinBox>
 #include <QMenu>
 #include <QLabel>
 #include <QMenuBar>
@@ -831,7 +838,9 @@ int runSelfTest(MainWindow& w) {
             QImage aliased = vp->grabFramebuffer();
             d.check(!doc.style.antialiasing && diffCount(base, aliased, nullptr) > 100, "antialiasing can be switched off");
             aa->trigger();
-            d.check(diffCount(base, vp->grabFramebuffer(), nullptr) == 0, "toggling both back restores the frame");
+            // (a few pixels may differ under some software renderers: at most 0.1 %)
+            d.check(diffCount(base, vp->grabFramebuffer(), nullptr) <= base.width() * base.height() / 1000,
+                    "toggling both back restores the frame");
         }
     }
 
@@ -2021,13 +2030,16 @@ int runSelfTest(MainWindow& w) {
         vp->camera().setStandardView(Vec3(0.3, 0.4, -1), Vec3(0, 0, 1));
         vp->camera().zoomExtents(Vec3(300, 0, 0), Vec3(310, 10, 1));
         d.pump();
-        auto hold = [&](const Vec3& at, int ms, bool escape = false, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+        // Held at least ms; with `until`, on until it is true (at most 8 s): a slow renderer (software GL in CI)
+        // gives the brush fewer, capped steps in the same time.
+        auto hold = [&](const Vec3& at, int ms, bool escape = false, Qt::KeyboardModifiers mods = Qt::NoModifier,
+                        const std::function<bool()>& until = nullptr) {
             QPointF p = d.screen(at);
             d.move(p, Qt::NoButton, mods);
             d.send(QEvent::MouseButtonPress, p, Qt::LeftButton, Qt::LeftButton, mods);
             QElapsedTimer t;
             t.start();
-            while (t.elapsed() < ms) QApplication::processEvents(QEventLoop::AllEvents, 10);
+            while (t.elapsed() < ms || (until && t.elapsed() < 8000 && !until())) QApplication::processEvents(QEventLoop::AllEvents, 10);
             if (escape) d.key(Qt::Key_Escape);
             d.send(QEvent::MouseButtonRelease, p, Qt::LeftButton, Qt::NoButton, mods);
             d.pump();
@@ -2046,7 +2058,11 @@ int runSelfTest(MainWindow& w) {
 
         vp->setTool(ToolId::Mountain);
         int facesBefore = d.mesh().aliveFaceCount();
-        hold(Vec3(305, 5, 0), 300);
+        hold(Vec3(305, 5, 0), 300, false, Qt::NoModifier, [&] {
+            double l, h;
+            zRange(l, h);
+            return h > 0.15;
+        });
         zRange(lo, hi);
         d.check(hi > 0.15 && hi < 1.5 && doc.undoName() == "Mountain", "holding Mountain raises the plane over time");
         d.check(d.mesh().aliveFaceCount() > facesBefore + 100, "mountain subdivides the plane into a fine triangle mesh");
@@ -2062,7 +2078,11 @@ int runSelfTest(MainWindow& w) {
         d.check(std::fabs(hi2 - hi) < 1e-9 && doc.undoName() == "Mountain", "Esc cancels a Mountain stroke");
 
         vp->setTool(ToolId::Pit);
-        hold(Vec3(302, 8, 0), 200);
+        hold(Vec3(302, 8, 0), 200, false, Qt::NoModifier, [&] {
+            double l, h;
+            zRange(l, h);
+            return l < -0.1;
+        });
         zRange(lo, hi);
         d.check(lo < -0.1 && doc.undoName() == "Pit", "holding Pit sinks the plane");
 
@@ -2139,12 +2159,8 @@ int runSelfTest(MainWindow& w) {
             std::vector<Vec3> pos;
             for (const Vertex& v : d.mesh().vertices) pos.push_back(v.p);
             const size_t facesBefore = std::count_if(d.mesh().faces.begin(), d.mesh().faces.end(), [](const Face& F) { return F.alive; });
-            d.move(QPointF(5, 5)); // no brush ring over the sampled pixel
-            hold(at, 400);
-            d.move(QPointF(5, 5));
-            bool still = true;
-            for (size_t i = 0; i < pos.size(); ++i) still = still && d.mesh().vertices[i].p.nearlyEquals(pos[i], 1e-12);
             // (painted on the faces' masks: what the face under the spot shows there)
+            auto painted = [&] {
             float w = 0;
             for (const Face& F : d.mesh().faces) {
                 if (!F.alive || !F.mask) continue;
@@ -2161,6 +2177,14 @@ int runSelfTest(MainWindow& w) {
                 const int lx = tx - key.first * kMaskTile, ly = ty - key.second * kMaskTile;
                 w = std::max(w, it->second->cover(size_t(ly * kMaskTile + lx), slot) / 255.0f);
             }
+            return w;
+            };
+            d.move(QPointF(5, 5)); // no brush ring over the sampled pixel
+            hold(at, 400, false, Qt::NoModifier, [&] { return painted() > 0.6f; });
+            d.move(QPointF(5, 5));
+            bool still = true;
+            for (size_t i = 0; i < pos.size(); ++i) still = still && d.mesh().vertices[i].p.nearlyEquals(pos[i], 1e-12);
+            const float w = painted();
             const size_t faces = std::count_if(d.mesh().faces.begin(), d.mesh().faces.end(), [](const Face& F) { return F.alive; });
             d.check(still && w > 0.6 && doc.undoName() == "Material Brush", "Material Brush paints the chosen material without moving geometry");
             d.check(pos.size() == d.mesh().vertices.size() && faces == facesBefore, "the Material Brush adds no faces");
@@ -2179,14 +2203,23 @@ int runSelfTest(MainWindow& w) {
             b.hardness = 1;
             b.radius = 0.8;
             TerrainSettings::instance().setBrush(b);
+            // (the colour by the spot while the brush is held: a few pixels off the cursor, well inside the ring)
+            auto colourAt = [&] {
+                vp->update();
+                return vp->grabFramebuffer().pixelColor(px2.toPoint() + QPoint(4, 4));
+            };
+            auto isGreen = [](const QColor& c) { return c.green() > c.red() + 80 && c.green() > c.blue() + 80; };
             d.move(QPointF(5, 5));
-            hold(at2, 400);
+            hold(at2, 400, false, Qt::NoModifier, [&] { return isGreen(colourAt()); });
             d.move(QPointF(5, 5));
             vp->update();
             const QColor green = vp->grabFramebuffer().pixelColor(px2.toPoint());
             d.check(green.green() > green.red() + 80 && green.green() > green.blue() + 80, "the Material Brush paints a colour of its own");
             d.check(doc.undoName() == "Material Brush" && pos.size() == d.mesh().vertices.size(), "painting a colour adds no geometry");
-            hold(at2, 900, false, Qt::ControlModifier);
+            hold(at2, 900, false, Qt::ControlModifier, [&] {
+                const QColor c = colourAt();
+                return c.green() < std::max(c.red(), c.blue()) + 30;
+            });
             d.move(QPointF(5, 5));
             vp->update();
             const QColor wiped = vp->grabFramebuffer().pixelColor(px2.toPoint());
@@ -3418,8 +3451,9 @@ int runSelfTest(MainWindow& w) {
                 for (QAction* a : m->actions()) n += !a->isSeparator();
                 return n;
             };
-            d.check(engineering && entries(engineering) == 5 && mechanical && entries(mechanical) == 3,
-                    "Draw has Engineering (screw, nut, washer, propeller, impeller) and Mechanical (gear, rack, bevel gear) menus");
+            d.check(engineering && entries(engineering) == 5 && mechanical && entries(mechanical) == 4,
+                    "Draw has Engineering (screw, nut, washer, propeller, impeller) and Mechanical (gear, rack, bevel gear, "
+                    "Make Gears from Selected) menus");
             const size_t n = doc.state.instances.size(), defs = doc.state.defs.size();
             PartChoice part;
             part.fastener.kind = FastenerKind::HexNut;
@@ -5257,6 +5291,116 @@ int runSelfTest(MainWindow& w) {
     }
 
 
+    // --- Make Gears from Selected: a disc and a rod beside it become meshing gears --------------
+    {
+        doc.reset();
+        doc.style = RenderStyle();
+        auto cylinder = [&](const char* name, double r, double h, int sides, const Mat4& xf) {
+            PrimitiveParams p;
+            p.kind = PrimitiveKind::Cylinder;
+            p.radius = r;
+            p.height = h;
+            p.segments = sides;
+            ComponentDef def;
+            def.name = name;
+            buildPrimitive(p, def.mesh);
+            doc.state.defs.push_back(std::move(def));
+            Instance in;
+            in.def = (Id)doc.state.defs.size() - 1;
+            in.xf = xf;
+            doc.state.instances.push_back(in);
+            return (Id)doc.state.instances.size() - 1;
+        };
+        const Id disc = cylinder("Cog", 0.0125, 0.005, 24, Mat4::translation({0, 0, 0.02}));
+        const Id rod = cylinder("Rod", 0.0035, 0.05, 24, Mat4::translation({0.016, 0, 0}));
+        doc.selection.clear();
+        doc.selection.instances = {disc, rod};
+        doc.notifySelection();
+        vp->zoomExtents();
+        const int plainFaces = doc.state.defs[0].mesh.aliveFaceCount();
+        const size_t steps = doc.undoStackSize();
+        QAction* gearUp = w.findChild<QAction*>(QStringLiteral("gearup"));
+        d.check(gearUp != nullptr, "Draw > Mechanical has Make Gears from Selected");
+        QString summary, notes;
+        int shownFaces = 0;
+        bool shownInOp = false, turned = false;
+        auto inDialog = [&](bool ok) {
+            QTimer::singleShot(0, &w, [&, ok] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg || dlg->objectName() != QLatin1String("GearUpDialog")) return;
+                if (auto* l = dlg->findChild<QLabel*>(QStringLiteral("gearUpSummary"))) summary = l->text();
+                for (QLabel* l : dlg->findChildren<QLabel*>())
+                    if (l->objectName().startsWith(QLatin1String("gearUpBecomes_"))) summary += QStringLiteral(" | ") + l->text();
+                if (auto* l = dlg->findChild<QLabel*>(QStringLiteral("gearUpNotes"))) notes = l->text();
+                shownInOp = doc.inOp();
+                shownFaces = doc.state.defs[0].mesh.aliveFaceCount();
+                const Mat4 before = doc.state.instances[rod].xf;
+                if (auto* t = dlg->findChild<QSlider*>(QStringLiteral("gearUpTurn"))) t->setValue(30);
+                turned = (doc.state.instances[rod].xf.transformDir({1, 0, 0}) - before.transformDir({1, 0, 0})).length() > 0.1;
+                if (auto* t = dlg->findChild<QSlider*>(QStringLiteral("gearUpTurn"))) t->setValue(0);
+                if (auto* dp = dlg->findChild<QSpinBox*>(QStringLiteral("gearUpDepth"))) dp->setValue(80);
+                dlg->findChild<QDialogButtonBox*>()->button(ok ? QDialogButtonBox::Ok : QDialogButtonBox::Cancel)->click();
+            });
+            if (gearUp) gearUp->trigger();
+            d.pump();
+        };
+        inDialog(false);
+        std::printf("  make gears: %s | %s\n", qPrintable(QString(summary).remove(QRegularExpression("<[^>]*>"))), qPrintable(notes));
+        d.check(summary.contains(QStringLiteral("50 teeth")) && summary.contains(QStringLiteral("14 teeth")) &&
+                    summary.contains(QStringLiteral("3.57× as fast")),
+                "the dialog says what each part becomes and how fast it turns (0.5 mm teeth fit as placed)");
+        d.check(shownInOp && shownFaces > plainFaces * 10, "while it is open the gears are shown in the model");
+        d.check(turned, "Try it turns them in the view");
+        d.check(!doc.inOp() && doc.undoStackSize() == steps && doc.state.defs[0].mesh.aliveFaceCount() == plainFaces,
+                "Cancel leaves the parts as they were");
+        inDialog(true);
+        GearParams tag;
+        d.check(!doc.inOp() && doc.undoStackSize() == steps + 1 && doc.undoName() == "Make Gears" &&
+                    isSolid(doc.state.defs[0].mesh) && isSolid(doc.state.defs[1].mesh) &&
+                    gearFromComponent(doc.state.defs[1].extra, doc.state.defs[1].name, tag) && tag.teeth == 14 &&
+                    std::fabs(tag.toothDepth - 0.8) < 1e-9,
+                "Make Gears makes them, closed solids that remember their teeth, as one undo step");
+        doc.undo();
+        d.check(doc.state.defs[0].mesh.aliveFaceCount() == plainFaces, "and Undo takes them back");
+
+        // One rod alone, given the lead screw role in the dialog: a threaded rod.
+        doc.reset();
+        const Id lone = cylinder("Rod", 0.004, 0.04, 32, Mat4());
+        doc.selection.clear();
+        doc.selection.instances = {lone};
+        doc.notifySelection();
+        QString said;
+        bool hadRole = false;
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dlg || dlg->objectName() != QLatin1String("GearUpDialog")) return;
+            if (auto* role = dlg->findChild<QComboBox*>(QStringLiteral("gearUpRole_%1").arg(lone))) {
+                hadRole = true;
+                role->setCurrentIndex(role->findData(int(GearRole::LeadScrew)));
+            }
+            // (it plans again a moment after a change)
+            for (QElapsedTimer t; !t.isValid() || t.elapsed() < 300;) {
+                if (!t.isValid()) t.start();
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+            }
+            if (auto* l = dlg->findChild<QLabel*>(QStringLiteral("gearUpBecomes_%1").arg(lone))) said = l->text();
+            dlg->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        });
+        if (gearUp) gearUp->trigger();
+        d.pump();
+        std::printf("  lead screw: %s\n", qPrintable(said));
+        double rMin = 1, rMax = 0;
+        for (const Vertex& v : doc.state.defs[0].mesh.vertices) {
+            const double r = std::hypot(v.p.x, v.p.y);
+            rMin = std::min(rMin, r);
+            rMax = std::max(rMax, r);
+        }
+        d.check(hadRole && said.contains(QStringLiteral("Tr 8×1.5")) && isSolid(doc.state.defs[0].mesh) &&
+                    std::fabs(rMax - 0.004) < 1e-6 && std::fabs(rMin - 0.00325) < 1e-6,
+                "a rod alone, made a lead screw: a closed Tr 8×1.5 thread, crests at its side, 0.75 mm deep");
+        doc.reset();
+    }
+
     // --- X-ray / back edges: snapping to what is behind faces --------------------
     {
         doc.reset();
@@ -5326,7 +5470,7 @@ int runSelfTest(MainWindow& w) {
 
     // --- Plugins: a browser with vendor and license, each one toggleable --------
     {
-        d.check(QApplication::applicationVersion() == QLatin1String("0.5.0"), "version 0.5.0");
+        d.check(QApplication::applicationVersion() == QLatin1String(FORMA_VERSION), "version " FORMA_VERSION);
         QStringList names;
         bool details = true;
         for (const PluginInfo& p : Plugins::installed()) {

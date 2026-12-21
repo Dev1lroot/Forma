@@ -205,6 +205,7 @@ private:
     void showEntityProperties();
     void addCameraFromView();
     void makeUnique();
+    void makeGearsFromSelected();   // Draw > Mechanical > Make Gears from Selected (GearUpDialog.h)
     void explode();
     void editComponent();
     void traceImage();

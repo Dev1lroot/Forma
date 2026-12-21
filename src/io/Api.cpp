@@ -5,6 +5,8 @@
 #include "core/Blueprint.h"
 #include "core/TextureMapping.h"
 #include "core/Components.h"
+#include "core/GearAdapt.h"
+#include "io/GearTag.h"
 #include "core/Primitives.h"
 #include "io/DrawingExport.h"
 #include "io/GltfExport.h"
@@ -53,6 +55,73 @@ bool toIds(const QJsonValue& v, std::set<Id>& out) {
         out.insert((Id)x.toInt());
     }
     return true;
+}
+
+// Make Gears from Selected (core/GearAdapt.h): options and the plan, as JSON.
+bool gearOptions(const QJsonObject& p, const Document& d, std::set<Id>& insts, GearUpOptions& o, QString* err) {
+    if (!toIds(p["instances"], insts)) return *err = "instances: an array of ids", false;
+    if (insts.empty()) insts = d.selection.instances;
+    o.module = p["module"].toDouble(0);
+    o.depth = p["depth"].toDouble(1);
+    o.wholeLength = p["wholeLength"].toBool(false);
+    o.pressureAngle = p["pressureAngle"].toDouble(20);
+    o.backlash = p["backlash"].toDouble(0);
+    o.flankSteps = p["flankSteps"].toInt(6);
+    o.reach = p["reach"].toDouble(0.3);
+    o.helixAngle = p["helix"].toDouble(0);
+    o.wormStarts = p["wormStarts"].toInt(1);
+    o.leftHand = p["leftHand"].toBool(false);
+    o.leadPitch = p["leadPitch"].toDouble(0);
+    o.leadStarts = p["leadStarts"].toInt(1);
+    // roles: {"<instance id>": "worm" | "wheel" | "leadscrew" | "gear" | "leave" | "auto"}
+    const QJsonObject roles = p["roles"].toObject();
+    for (auto it = roles.begin(); it != roles.end(); ++it) {
+        bool ok = false;
+        const Id i = it.key().toInt(&ok);
+        GearRole r;
+        if (!ok || !gearRoleFromName(it.value().toString().toStdString(), r))
+            return *err = "roles: {\"<instance id>\": \"auto\"|\"gear\"|\"worm\"|\"wheel\"|\"leadscrew\"|\"leave\"}", false;
+        o.roles[i] = r;
+    }
+    return true;
+}
+
+QJsonObject gearPlanJson(const GearUpPlan& plan) {
+    QJsonArray parts, notes, fitting, possible;
+    for (const GearUpPart& P : plan.parts) {
+        QJsonObject o{{"instance", P.instance}, {"name", QString::fromStdString(P.name)}};
+        if (!P.round) o["skipped"] = QString::fromStdString(P.why);
+        else if (P.role == GearRole::Leave && P.group < 0)
+            o["skipped"] = P.asked == GearRole::Leave ? QStringLiteral("left as asked") : QStringLiteral("touches none of the others");
+        else {
+            QJsonArray bands;
+            for (const GearUpBand& b : P.bands) {
+                QJsonObject j{{"from", b.z0}, {"to", b.z1}, {"kind", b.worm ? "worm" : "teeth"}};
+                if (!b.worm) j["helix"] = b.helix;
+                bands.append(j);
+            }
+            o["role"] = gearRoleName(P.role);
+            o["teeth"] = P.teeth;
+            if (P.starts) {
+                o["starts"] = P.starts;
+                o["pitch"] = P.pitch;
+                o["lead"] = P.lead;
+            }
+            if (P.role == GearRole::Worm) o["leadAngle"] = P.leadAngle;
+            o["pitchDiameter"] = 2 * P.pitchRadius;
+            o["group"] = P.group;
+            o["staysPut"] = P.anchor;
+            o["speed"] = P.speed;
+            o["moved"] = fromVec(P.move);
+            o["turned"] = P.turn;
+            o["teethAlong"] = bands; // in its component's length; teeth and worm threads (a lead screw: thread elsewhere)
+        }
+        parts.append(o);
+    }
+    for (const std::string& n : plan.notes) notes.append(QString::fromStdString(n));
+    for (double m : plan.fitting) fitting.append(m);
+    for (double m : plan.possible) possible.append(m);
+    return {{"module", plan.module}, {"parts", parts}, {"notes", notes}, {"fitting", fitting}, {"possible", possible}};
 }
 
 QJsonArray fromIds(const std::set<Id>& s) {
@@ -849,6 +918,38 @@ void Api::addBuiltins() {
             if (d.state.instances[i].alive) a.append(instanceJson(d.state, i));
         return QJsonValue(a);
     });
+    ro("gear.plan", "{instances?, roles?, module?, depth?=1, helix?=0, wholeLength?=false, wormStarts?=1, leadPitch?, leadStarts?=1, leftHand?=false, pressureAngle?=20, backlash?=0, reach?=0.3}",
+       "What gear.fromParts would do, changing nothing: the tooth size it picks (meters), the sizes that fit with nothing "
+       "moved (fitting) or at all (possible), each part's role, teeth, speed (turns per turn of the part that stays put, "
+       "about its own axis) and move, and notes in plain words.",
+       [&d](const QJsonObject& p, QString* err) {
+           std::set<Id> insts;
+           GearUpOptions o;
+           if (!gearOptions(p, d, insts, o, err)) return QJsonValue();
+           GearUpPlan plan;
+           std::string e;
+           if (!planGears(d.state, insts, o, plan, &e)) return *err = QString::fromStdString(e), QJsonValue();
+           return QJsonValue(gearPlanJson(plan));
+       });
+    ed("gear.fromParts", "{instances?, roles?, module?, depth?=1, helix?=0, wholeLength?=false, wormStarts?=1, leadPitch?, leadStarts?=1, leftHand?=false, pressureAngle?=20, backlash?=0, flankSteps?=6, reach?=0.3}",
+       "Make Gears from Selected: the round parts (instances, else the selected ones) that touch become gears that mesh, "
+       "teeth only where they meet unless wholeLength. A rod at right angles to a disc's rim becomes a worm and the disc "
+       "its wheel. roles: {id: auto|gear|worm|wheel|leadscrew|leave}; a lead screw gets a trapezoidal thread (ISO 2904 "
+       "pitch for its diameter, or leadPitch) except where gears meet it. helix: slanted teeth, degrees. module 0 or "
+       "absent: the best tooth size; depth: share of the standard tooth. Answers what gear.plan does.",
+       [&d](const QJsonObject& p, QString* err) {
+           std::set<Id> insts;
+           GearUpOptions o;
+           if (!gearOptions(p, d, insts, o, err)) return QJsonValue();
+           GearUpPlan plan;
+           std::string e;
+           if (!planGears(d.state, insts, o, plan, &e) || !applyGears(d.state, plan, &e)) return *err = QString::fromStdString(e), QJsonValue();
+           std::set<Id> tagged;
+           for (const GearUpPart& P : plan.parts)
+               if (P.group >= 0 && P.gear.teeth > 0 && tagged.insert(P.def).second)
+                   d.state.defs[P.def].extra = withGearTag(d.state.defs[P.def].extra, P.gear);
+           return QJsonValue(gearPlanJson(plan));
+       });
     ed("component.make", "{faces?, edges?, instances?, name?}", "Makes a component of geometry (faces bring their edges); answers the instance.",
        [&d](const QJsonObject& p, QString* err) {
            Selection s;

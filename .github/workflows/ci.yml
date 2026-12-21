@@ -107,6 +107,7 @@ jobs:
           # program. Only for the test; the package uses the system's driver.
           pacman -Ql mingw-w64-ucrt-x86_64-mesa | grep -i '\.dll$' || true
           cp /ucrt64/bin/opengl32.dll build/opengl32sw.dll
+          cp build/animus/*.dll build/   # (Animus' DLL beside the program: Windows has no rpath)
           for d in /ucrt64/bin/libgallium_wgl.dll /ucrt64/bin/libglapi.dll; do [ -f "$d" ] && cp "$d" build/; done
           ./build/forma.exe --gl-probe
           ./build/forma.exe --selftest

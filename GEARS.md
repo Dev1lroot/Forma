@@ -1,12 +1,15 @@
 # Gears in Forma
 
-Forma makes real, standard gears that mesh with each other: involute spur gears,
-gear racks and bevel gears. You can make them without knowing gear engineering:
+Forma makes real, standard gears that mesh with each other: involute spur gears
+(straight or slanted), gear racks, bevel gears, worms and their wheels, and gear-driven
+lead screws. You can make them without knowing gear engineering:
 choose a tooth size and how big the gear should be, and the program works out the
 rest and places gears already meshing. The engineering settings (module, number of
 teeth, pressure angle, backlash) are one click away when you need them.
 
 * [The one rule: same tooth size](#the-one-rule-same-tooth-size)
+* [The easy way: make gears from parts you drew](#the-easy-way-make-gears-from-parts-you-drew)
+  * [What each part becomes: gears, worms, lead screws](#what-each-part-becomes-gears-worms-lead-screws)
 * [Quick start](#quick-start)
 * [Junctions](#junctions)
   * [Parallel shafts: two spur gears](#parallel-shafts-two-spur-gears)
@@ -36,6 +39,236 @@ almost always 20°).
 That is all Forma needs from you. Pick a module once for a project (1 mm is
 a good size for small 3D-printed mechanisms, 1.5–2 mm for sturdier ones), and only
 change sizes.
+
+## The easy way: make gears from parts you drew
+
+![A disc turning two rods](docs/media/gears_adapt_turn.gif)
+
+You don't have to know gears to make them. Draw the round parts where you want them, select them, and Forma
+turns them into gears that mesh. Here a 25 mm disc turns two 7 mm rods beside it, for example two lead
+screws driven together by one motor.
+
+**1. Draw the parts.** Make each one a plain round part: draw a circle and push/pull it into a disc or a
+rod. A hole through the middle is fine. Make each part a **component** (select it, right-click → **Make
+Component…**). Put them where they belong: **on parallel axes, their sides touching**. They don't have to be exact.
+Parts up to about a third of the smaller one's radius off still count as touching, and are moved to the
+exact distance.
+
+| | |
+|---|---|
+| ![The parts as drawn](docs/media/gears_adapt_1_parts.png) | ![Selected](docs/media/gears_adapt_2_selected.png) |
+| As drawn: a disc between two rods. | **2. Select them all** (click, Shift+click, or drag a box). |
+
+**3. Draw → Mechanical → Make Gears from Selected…** (also on the right-click menu of selected
+components).
+
+![The dialog, the gears shown in the model](docs/media/gears_adapt_3_dialog.png)
+
+**4. Choose the tooth size** from the list, and that's all. The gears appear in the model as you choose:
+
+* **Tooth size:** the sizes marked **fits where they are** make every pair mesh with nothing moved.
+  The others move parts a little, never more than the list says. *(suggested)* marks the size Forma would
+  pick: the largest that fits and still gives every gear at least 12 teeth.
+* **Tooth depth:** 100 % is the standard tooth. Shallower teeth (70–80 %) are stronger and print more
+  easily; they hold a little less firmly. Gears that mesh share the depth.
+* **Becomes:** what each part turns into, *Automatic* unless you choose: a gear, a worm, a worm wheel,
+  a lead screw, or left as it is. See [What each part becomes](#what-each-part-becomes-gears-worms-lead-screws).
+* **Teeth slant:** straight teeth, or slanted (helical) ones on gears side by side.
+* **Teeth all along each part:** off, a long part such as a rod gets teeth **only where it meets
+  another gear**, and stays round elsewhere. That suits a shaft. On, the whole part is toothed (a
+  pinion rod). A lead screw is threaded wherever it has no teeth.
+* **Try it, turn:** drag it to turn the gears in the view, each at its true speed, and watch them roll
+  on each other. Nothing stays turned.
+* The list under it tells, for each part: its teeth, its size, and how fast it turns compared with the
+  part that stays put. Notes in orange say what to know: a part that moves, a part that touches nothing
+  (left as it is), a small gear with weak teeth.
+
+**5. Make Gears.** It is one undo step.
+
+![The result, close up](docs/media/gears_adapt_5_result.png)
+
+What happens to each part:
+
+* **It keeps its size.** Its outside becomes the *pitch circle*, where gears roll on each other. It is
+  rounded to whole teeth: teeth stand out by one tooth size and go in by 1.25. The disc above became a
+  50-tooth gear of 0.5 mm teeth, 25 mm across, and each rod a 14-tooth gear, 7 mm across.
+* **One part stays put**, the one with the most teeth. The others move straight towards or away from it,
+  if they need to, and turn about their own axis so every tooth sits in a gap.
+* **The hole stays**, and so do its colours and its name. Copies of a component change together. Parts
+  you didn't select that use the same component get the teeth too, as the notes say. Use **Make
+  Unique** first to keep them plain.
+* **It remembers its teeth.** Spur Gear… and Gear Rack… can be **fitted** to it later, and they mesh.
+* **Speeds** follow the teeth: the rods turn 50 / 14 = 3.57 times as fast as the disc, the other way.
+  (`speed` from a script is about each part's own axis.)
+
+Parts that can't become gears are left alone, and the dialog says why. A part that isn't a plain
+cylinder or tube (it has bevels, steps or other parts inside it) is one. So is a part touching nothing,
+or on an axis at an angle to the others other than a right angle (at a right angle, a rod across a disc's
+rim becomes a worm; for two gears whose axes meet, use Bevel Gear…).
+
+**Choosing a tooth size for printing.** Small parts get few teeth when the teeth are big. A 7 mm rod has 7
+teeth of 1 mm, but 14 of 0.5 mm. Under 17 teeth they get thin at the root, which is fine for light loads.
+On an FDM printer, 0.8–1 mm teeth print cleanly. Smaller ones need a fine nozzle or a resin printer, or
+bigger parts. Set the **depth** to 80 % and give 0.1–0.2 mm of **backlash** (engineering settings) so
+printed gears don't bind.
+
+### What each part becomes: gears, worms, lead screws
+
+![A worm turning its wheel](docs/media/gears_roles_worm_turn.gif) ![A gear turning a lead screw, the carriage climbing](docs/media/gears_roles_lead_turn.gif)
+
+The dialog lists every selected part with a **Becomes** choice, and says next to it what the part turns into.
+**Automatic** suits most: parts side by side become gears; a rod lying across a disc's rim, at right angles,
+becomes a **worm** and the disc its **wheel**. Pick a role yourself when Automatic isn't what you mean:
+
+| Becomes | What it is | Use it for |
+|---|---|---|
+| **Automatic** | A gear; at right angles, the slimmer part is the worm and the other its wheel | Almost everything |
+| **Gear** | Teeth where it meets other gears (a worm wheel where a worm meets it) | |
+| **Worm (threaded rod)** | A thread that turns a wheel at right angles to it: **one turn of the worm, one tooth of the wheel** | A big slow-down in one step: a joint of a robot arm, a winch, a turntable |
+| **Worm wheel** | The wheel a worm turns, its teeth slanted to sit in the worm's thread | |
+| **Lead screw (actuator rod)** | A trapezoidal thread all along, gear teeth where gears meet it | Turning into moving: a nut or carriage on it travels along as it turns |
+| **Leave as it is** | Not changed | A part you selected only to keep the others company |
+
+**A worm and its wheel.** Draw the wheel as a disc and the worm as a rod lying across the disc's rim, its
+side on the rim, at right angles. Select both, and Make Gears from Selected: nothing else to choose.
+
+| | | |
+|---|---|---|
+| ![The parts](docs/media/gears_roles_1_worm_parts.png) | ![The dialog](docs/media/gears_roles_2_worm_dialog.png) | ![The worm and its wheel](docs/media/gears_roles_3_worm.png) |
+| A 30 mm disc, a 10 mm rod across its rim. | The dialog: *Automatic* made the rod the worm. | 0.8 mm teeth: a 38-tooth wheel, a worm of 2.51 mm pitch. |
+
+* The wheel turns **once every *teeth ÷ starts* turns** of the worm: 38 here. More starts (engineering
+  settings) turn it faster.
+* The suggested tooth size keeps the worm at least 8 tooth sizes across, so its thread isn't too deep
+  for it.
+* A single-start worm with a thread slant under 5° **holds the wheel still when stopped**: the wheel
+  can't turn the worm back. The notes say when yours does. That is why robot arms and lifts use worms.
+* The worm is threaded wherever the wheel's teeth reach (and a pitch more), and stays round elsewhere,
+  unless *Teeth all along each part* is on. Its thread is the rack of the gear teeth wound round the rod:
+  2.25 tooth sizes deep, 20° flanks, π × tooth size apart, the rod's side at its middle.
+* The wheel's teeth slant as the worm's thread does, the same hand. It is a slanted gear, not a throated
+  worm wheel. It touches the worm at a point rather than along a line: fine for printed parts and light
+  loads.
+
+**A gear turning a lead screw.** Draw the rod beside the gear, as for any two gears, and set the rod to
+**Lead screw (actuator rod)**. It gets gear teeth where the gear meets it, and a **trapezoidal thread
+everywhere else** (30°, ISO 2904): Tr 8×1.5 on an 8 mm rod, Tr 10×2, Tr 12×3… on bigger ones. Thread a
+nut or a carriage to match with the Screw Thread tool: select the inside of its hole, the Trapezoid
+profile, the same pitch, *Carve into it*. A rod selected on its own can be made a lead screw too.
+
+| | |
+|---|---|
+| ![The dialog, the rod set to Lead screw](docs/media/gears_roles_4_leadscrew_dialog.png) | ![The gear and the lead screw](docs/media/gears_roles_5_leadscrew.png) |
+| The rod set to *Lead screw*, the teeth slanted 20°. | 0.5 mm teeth: a 48-tooth gear, a 16-tooth band on a Tr 8×1.5 lead screw. |
+
+* A nut on it travels **one lead per turn**: the pitch × the starts (engineering settings). The notes
+  say how far. Here the rod turns 3 times per turn of the gear, so the carriage climbs 4.5 mm per turn of
+  the gear.
+* The disc and the two rods at the top of this section are two lead screws driven together: set both
+  rods to *Lead screw*. A 7 mm rod gets Tr 7×1.5.
+
+**Slanted (helical) teeth.** *Teeth slant* gives gears side by side slanted teeth: quieter, smoother and
+stronger than straight ones, as each tooth comes into mesh gradually. Neighbours slant opposite ways, a
+right-hand gear against a left-hand one, and Forma does that for you. 15° to 30° is usual. Slanted teeth
+push each gear along its shaft as they turn, so hold the gears there. Three gears in a ring can't all
+have slanted teeth: the notes say so. A worm wheel always slants as its worm, whatever this says.
+
+### Engineering settings
+
+![The engineering settings](docs/media/gears_adapt_4_engineering.png)
+
+Tick **Engineering settings** for everything else:
+
+* **Module:** any tooth size, standard or not (the list then shows *Other*).
+* **Pressure angle** (20° standard, 14.5°, 25°) and **backlash**, taken off each tooth at the pitch circle.
+* **Flank pieces:** how smooth each involute flank is.
+* **Touching within:** how far apart (or into each other) two parts' sides may be, as a share of the
+  smaller radius, and still count as touching.
+* **Worm starts:** threads side by side on a worm (1–8). The wheel turns that many teeth per turn.
+* **Lead screw pitch** (*ISO 2904 for its size* unless set) and **lead screw starts**: the lead is
+  their product. A 3D printer's Tr 8×8 is 4 starts of 2 mm.
+* **Left-hand threads:** worms and lead screws threaded the other way (the worm wheel's teeth follow).
+
+The teeth are true involutes, the same as Spur Gear… makes. A tooth depth under 100 % scales the addendum
+(1 m) and the dedendum (1.25 m) together, as for stub teeth. Teeth that are only on part of a long part go
+one tooth size past the gear it meets at each end.
+
+### From a script
+
+The same in the Script Console (**Collaborate → Script Console**) or with `forma-api eval gears.js`
+(lengths in metres):
+
+```js
+// A 25 mm disc and two 7 mm rods beside it, standing up (axes along Z), sides touching
+const cog = forma.primitive.add({kind: "cylinder", radius: 0.0125, height: 0.005, segments: 48, component: "Cog",
+                                 translate: [0, 0.2, 0]});
+const rodL = forma.primitive.add({kind: "cylinder", radius: 0.0035, height: 0.052, component: "Rod",
+                                  translate: [-0.016, 0.2, -0.0235]});
+const rodR = forma.primitive.add({kind: "cylinder", radius: 0.0035, height: 0.052, component: "Rod",
+                                  translate: [0.016, 0.2, -0.0235]});
+const parts = [cog, rodL, rodR];
+const plan = forma.gear.plan({instances: parts});
+log("tooth sizes that fit as placed:", plan.fitting);
+const made = forma.gear.fromParts({instances: parts, module: 0.0005});
+for (const p of made.parts) log(p.name, p.teeth, "teeth, speed", p.speed);
+```
+
+```
+tooth sizes that fit as placed: [0.0005,0.0008,0.001]
+Cog 50 teeth, speed 1
+Rod 14 teeth, speed -3.5714285714285716
+Rod 14 teeth, speed -3.5714285714285716
+```
+
+Or from Python, on what is selected in the running Forma:
+
+```python
+from forma_api import Forma
+f = Forma()
+parts = f.selection.get()["instances"]
+print(f.gear.plan(instances=parts)["fitting"])          # tooth sizes that fit as placed, metres
+f.gear.fromParts(instances=parts, module=0.0008, depth=0.8, backlash=0.0001)
+```
+
+Roles, slanted teeth, a worm and a lead screw:
+
+```js
+// A 30 mm wheel standing up (axis Z) and a 10 mm rod lying across its rim (axis X, 20 mm from the wheel's centre)
+const wheel = forma.primitive.add({kind: "cylinder", radius: 0.015, height: 0.006, segments: 48, component: "Wheel",
+                                   translate: [0, 0.4, -0.003]});
+const worm = forma.primitive.add({kind: "cylinder", radius: 0.005, height: 0.04, segments: 32, component: "Worm",
+                                  rotate: {axis: [0, 1, 0], angle: 90}, translate: [-0.02, 0.42, 0]});
+// A 24 mm gear and an 8 mm rod beside it, standing up: the rod is to drive a nut along it
+const gear = forma.primitive.add({kind: "cylinder", radius: 0.012, height: 0.008, segments: 48, component: "Gear",
+                                  translate: [0.1, 0.4, 0]});
+const rod = forma.primitive.add({kind: "cylinder", radius: 0.004, height: 0.06, segments: 32, component: "Lead",
+                                 translate: [0.084, 0.4, -0.02]});
+const made = forma.gear.fromParts({instances: [wheel, worm, gear, rod], module: 0.001, helix: 20,
+                                   roles: {[rod]: "leadscrew"}});
+for (const p of made.parts) log(p.name, p.role, p.teeth, "teeth, speed", p.speed.toFixed(4));
+for (const n of made.notes) log(n);
+```
+
+```
+Wheel wheel 30 teeth, speed 1.0000
+Worm worm 0 teeth, speed 30.0000
+Gear gear 24 teeth, speed 1.0000
+Lead leadscrew 8 teeth, speed -3.0000
+The worm Worm turns Wheel once every 30 turns.
+Lead is a lead screw (Tr 8×1.5): a nut on it travels 1.5 mm per turn.
+Lead gets 8 teeth: under 17 they are thin at the root. Smaller teeth (more of them) are stronger.
+```
+
+`gear.plan` changes nothing and answers what `gear.fromParts` would do. Its answer has the tooth size it
+picks (`module`, metres), the sizes that fit as placed (`fitting`) or at all (`possible`), and `notes`. For
+each part it gives `role` (`gear`, `worm`, `wheel` or `leadscrew`), `teeth`, `pitchDiameter`, `speed`
+(turns per turn of the part that stays put, about the part's own axis), `moved`, and `teethAlong`: where
+along the part the teeth (`kind: "teeth"`, with their `helix`) and worm threads (`kind: "worm"`) go. Worms
+and lead screws also give `starts`, `pitch` and `lead` (metres), a worm its `leadAngle`. `gear.fromParts`
+takes `instances` (else the selection), `roles` (`{id: "auto"|"gear"|"worm"|"wheel"|"leadscrew"|"leave"}`),
+`module` (0: the suggested one), `depth`, `helix` (degrees), `wholeLength`, `wormStarts`, `leadPitch`,
+`leadStarts`, `leftHand`, `pressureAngle`, `backlash`, `flankSteps` and `reach`. It does the same as the
+dialog, as one undo step.
 
 ## Quick start
 
@@ -225,6 +458,21 @@ number of pieces per involute flank.
   gears are placed at the exact centre distance, so the backlash shows as a gap.
 * **Undercut:** with fewer than 2 / sin² α teeth (17 at 20°), a hobbed gear would
   be undercut. The dialog warns, and the undercut is not modelled.
+* **Helical (slanted) gears:** Spur Gear…'s *Teeth slant* (+ right hand, − left
+  hand; fitting to a gear takes its slant, the other hand). The module and the
+  tooth outline are those of the end face (transverse), so a helical gear is as big
+  as a straight one of the same module and teeth, and meshes at the same centre
+  distance. The pressure angle is across the teeth (normal): the end face's is
+  atan(tan α / cos β). The teeth turn tan β / r per unit of length along the axis.
+  The normal module is m · cos β.
+* **Worms** (Make Gears from Selected): axial pitch π m, lead = starts × π m, lead
+  angle γ = atan(starts · m / d) at the rod's diameter d, which is the worm's pitch
+  diameter. Tip d + 2 m, root d − 2.5 m, flanks at the pressure angle in the axial
+  section. Its wheel is a helical gear of helix γ, the worm's hand, with the
+  pressure angle set so its end face matches the worm's axial section. Centre
+  distance d / 2 + m · z / 2. Ratio z / starts.
+* **Lead screws:** ISO 2904 trapezoidal profile (30°, depth half the pitch, crest
+  at the rod's diameter), the pitch for the diameter from its table unless set.
 * **Bevel gears** use Tredgold's approximation: on the back cone each tooth is the
   tooth of a virtual spur gear of z / cos δ teeth. Every tooth line runs to the
   cone apex, so teeth scale evenly from the large end to the small end. Module and
@@ -247,11 +495,20 @@ number of pieces per involute flank.
 ## Limits
 
 * Bevel gears are for shafts at exactly 90°. Spiral bevel, hypoid and crossed
-  helical gears are not available yet, nor helical spur gears, worm drives or
-  internal (ring) gears with involute teeth. Gear Notches on a hole makes internal
-  teeth with straight (rack-shaped) flanks, which is fine for light duty only.
+  helical gears are not available yet, nor internal (ring) gears with involute
+  teeth. Gear Notches on a hole makes internal teeth with straight (rack-shaped)
+  flanks, which is fine for light duty only. Racks have straight teeth only.
+* Worm drives come from Make Gears from Selected. The worm wheel is a slanted
+  (helical) gear, not a throated one cut by a hob: it touches the worm at a point,
+  so it suits printed parts and light loads. The worm is cylindrical.
 * Meshing placement puts the new gear on one side (+X of the selected gear's own
   axes). Rotate it around the selected gear's axis by whole teeth to move it
   elsewhere.
 * A gear that was scaled after placing is not offered for meshing placement: its
   teeth no longer match its recorded module.
+* Make Gears from Selected makes spur and helical gears on parallel axes, worms and
+  their wheels at right angles, and lead screws, from plain cylinders and tubes. It
+  does not make bevel gears for parts at an angle, racks from flat parts, internal
+  gears from a part inside a ring, or the thread inside a nut (use the Screw Thread
+  tool on its hole). A loop of gears that can't all mesh (a
+  closed ring of an odd number, say) is made, but the notes say which pair won't mesh.

@@ -11,6 +11,7 @@
 #include "MainWindow.h"
 #include "Viewport.h"
 #include "core/GearNotch.h"
+#include "core/GearAdapt.h"
 #include "core/MechParts.h"
 #include "core/ScrewThread.h"
 #include "core/Slicer.h"
@@ -24,8 +25,15 @@
 #include "GameMode.h"
 #include "io/NativeFormat.h"
 #include "io/ArchMaterials.h"
+#include "io/GearTag.h"
 #include <QTemporaryDir>
 #include <QDialog>
+#include <QComboBox>
+#include <QSpinBox>
+#include <QAction>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QSpinBox>
 #include <QTimer>
 
 #include <QApplication>
@@ -516,6 +524,335 @@ void gearShots(Viewport* vp, Document& doc, const QDir& dir) {
     doc.reset();
 }
 
+// Make Gears from Selected (GEARS.md "The easy way"): a disc between two rods, as drawn; selected; the dialog,
+// its gears shown in the model; the result close up; and turning at their speeds. At life size (millimetres).
+// A tube (or a rod, with no hole) along Z: a circle pushed/pulled, as a component placed at xf.
+Id roundPart(Document& doc, const char* name, double r, double hole, double len, int sides, Id mat, const Mat4& xf) {
+    Mesh m;
+    std::vector<Id> o0, o1, i0, i1;
+    for (int k = 0; k < sides; ++k) {
+        const double a = 2 * kPi * k / sides;
+        o0.push_back(m.addVertex({r * std::cos(a), r * std::sin(a), 0}));
+        o1.push_back(m.addVertex({r * std::cos(a), r * std::sin(a), len}));
+        if (hole > 0) {
+            i0.push_back(m.addVertex({hole * std::cos(a), hole * std::sin(a), 0}));
+            i1.push_back(m.addVertex({hole * std::cos(a), hole * std::sin(a), len}));
+        }
+    }
+    m.addFaceRaw(o0, hole > 0 ? std::vector<std::vector<Id>>{i0} : std::vector<std::vector<Id>>{}, {0, 0, -1});
+    m.addFaceRaw(o1, hole > 0 ? std::vector<std::vector<Id>>{i1} : std::vector<std::vector<Id>>{}, {0, 0, 1});
+    std::vector<std::pair<Id, Id>> soft;
+    for (int k = 0; k < sides; ++k) {
+        const int j = (k + 1) % sides;
+        const double a = 2 * kPi * (k + 0.5) / sides;
+        m.addFaceRaw({o0[k], o0[j], o1[j], o1[k]}, {}, {std::cos(a), std::sin(a), 0});
+        soft.push_back({o0[k], o1[k]});
+        if (hole > 0) {
+            m.addFaceRaw({i0[k], i0[j], i1[j], i1[k]}, {}, {-std::cos(a), -std::sin(a), 0});
+            soft.push_back({i0[k], i1[k]});
+        }
+    }
+    for (auto [a, b] : soft)
+        if (Id e = m.findEdge(a, b); e != kNone) m.edges[e].soft = m.edges[e].smooth = true;
+    paintAll(m, mat);
+    m.touch();
+    ComponentDef d;
+    d.name = name;
+    d.mesh = std::move(m);
+    doc.state.defs.push_back(std::move(d));
+    Instance in;
+    in.def = (Id)doc.state.defs.size() - 1;
+    in.xf = xf;
+    doc.state.instances.push_back(in);
+    return (Id)doc.state.instances.size() - 1;
+}
+
+void gearUpShots(MainWindow& w, Viewport* vp, Document& doc, const QDir& dir) {
+    auto frame = [&](const QString& name) {
+        vp->update();
+        pump(60);
+        save(vp->grabFramebuffer(), dir.filePath(name + QStringLiteral(".png")));
+    };
+    doc.reset();
+    doc.style = RenderStyle();
+    doc.style.sun = true;
+    doc.style.shadows = true;
+    doc.style.ambientOcclusion = true;
+    doc.style.sunAzimuth = 230;
+    doc.style.sunAltitude = 50;
+    doc.style.showAxes = false;
+    const Id brass = addColor(doc, "Brass", Color::rgb8(214, 172, 72)), steel = addColor(doc, "Steel", Color::rgb8(120, 150, 190));
+    const double mm = 0.001;
+    auto round = [&](const char* name, double r, double hole, double len, int sides, Id mat, const Mat4& xf) {
+        return roundPart(doc, name, r, hole, len, sides, mat, xf);
+    };
+    // Axes along Y, 26.5 mm up: the disc (25 mm, a 5 mm hole, 5 mm thick) between two 7 mm rods 52 mm long.
+    const Mat4 alongY = Mat4::rotation({1, 0, 0}, -kPi / 2);
+    const double h = 26.5 * mm;
+    const Id cog = round("Cog", 12.5 * mm, 2.5 * mm, 5 * mm, 48, brass, Mat4::translation({0, 0, h}) * alongY);
+    const Id left = round("Rod", 3.5 * mm, 0, 52 * mm, 24, steel, Mat4::translation({-16 * mm, -23.5 * mm, h}) * alongY);
+    round("Rod", 3.5 * mm, 0, 52 * mm, 24, steel, Mat4::translation({16 * mm, -23.5 * mm, h}) * alongY);
+    // (the two rods: one component, placed twice)
+    doc.state.instances.back().def = doc.state.instances[left].def;
+    doc.state.defs.pop_back();
+    ++doc.materialsRevision;
+    doc.notifyChanged();
+    auto view = [&](const Vec3& eye, const Vec3& target) {
+        Camera& c = vp->camera();
+        c.perspective = true;
+        c.target = target;
+        c.eye = target + eye;
+        vp->update();
+        pump(120);
+    };
+    const Vec3 middle(0, 2 * mm, h);
+    view(Vec3(-60, -85, 55) * mm, middle);
+    frame(QStringLiteral("gears_adapt_1_parts"));
+    doc.selection.clear();
+    for (Id i = 0; i < (Id)doc.state.instances.size(); ++i) doc.selection.instances.insert(i);
+    doc.notifySelection();
+    frame(QStringLiteral("gears_adapt_2_selected"));
+
+    // The dialog over the window, its gears in the model.
+    QAction* act = w.findChild<QAction*>(QStringLiteral("gearup"));
+    QTimer::singleShot(700, &w, [&] {
+        auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!dlg) return;
+        if (auto* pro = dlg->findChild<QCheckBox*>(QStringLiteral("gearUpEngineering"))) pro->setChecked(false);
+        dlg->adjustSize();
+        // (over the panels on the right: the gears in the view stay in sight)
+        dlg->move(w.mapToGlobal(QPoint(w.width() - dlg->width() - 12, 96)));
+        pump(300);
+        QImage shot = w.grab().toImage();
+        {
+            // (the window's grab leaves the 3D view out while a dialog is up: its own frame goes in)
+            QPainter p(&shot);
+            const QImage view = vp->grabFramebuffer();
+            p.drawImage(QRect(vp->mapToGlobal(QPoint(0, 0)) - w.mapToGlobal(QPoint(0, 0)), vp->size()), view);
+            const QPoint at = dlg->mapToGlobal(QPoint(0, 0)) - w.mapToGlobal(QPoint(0, 0));
+            p.drawImage(at, dlg->grab().toImage());
+            p.setPen(QPen(QColor(90, 90, 90), 1));
+            p.drawRect(QRect(at, dlg->size()).adjusted(0, 0, -1, -1));
+        }
+        save(shot, dir.filePath(QStringLiteral("gears_adapt_3_dialog.png")));
+        if (auto* pro = dlg->findChild<QCheckBox*>(QStringLiteral("gearUpEngineering"))) pro->setChecked(true);
+        pump(200);
+        save(dlg->grab().toImage(), dir.filePath(QStringLiteral("gears_adapt_4_engineering.png")));
+        if (auto* pro = dlg->findChild<QCheckBox*>(QStringLiteral("gearUpEngineering"))) pro->setChecked(false);
+        dlg->accept();
+    });
+    if (act) act->trigger();
+    pump(100);
+    doc.selection.clear();
+    doc.notifySelection();
+    // Close up, looking along the axes: every tooth in a gap.
+    view(Vec3(-22, -105, 38) * mm, Vec3(0, -2 * mm, h));
+    frame(QStringLiteral("gears_adapt_5_result"));
+    // Turning: the disc two of its teeth a loop, the rods at their speeds (each about its own axis).
+    {
+        // (the speeds from the teeth the gears now remember)
+        int zc = 0, zr = 0;
+        GearParams g;
+        if (gearFromComponent(doc.state.defs[doc.state.instances[cog].def].extra, "", g)) zc = g.teeth;
+        if (gearFromComponent(doc.state.defs[doc.state.instances[left].def].extra, "", g)) zr = g.teeth;
+        std::vector<Mat4> base;
+        for (const Instance& in : doc.state.instances) base.push_back(in.xf);
+        view(Vec3(-60, -85, 55) * mm * 0.9, middle);
+        const int N = 36;
+        for (int i = 0; zc && zr && i < N; ++i) {
+            const double t = 2 * 2 * kPi / zc * i / N;
+            for (Id k = 0; k < (Id)doc.state.instances.size(); ++k) {
+                const Vec3 c = base[k].transformPoint({0, 0, 0});
+                const double a = k == cog ? t : -t * zc / zr;
+                doc.state.instances[k].xf = Mat4::translation(c) * Mat4::rotation({0, 1, 0}, a) * Mat4::translation(c * -1.0) * base[k];
+            }
+            doc.notifyChanged();
+            frame(QStringLiteral("gears_adapt_turn_%1").arg(i, 3, 10, QLatin1Char('0')));
+        }
+    }
+    doc.reset();
+}
+
+// Make Gears from Selected, roles (GEARS.md): a rod across a wheel's rim becomes a worm and its wheel; a rod beside a
+// gear, made a lead screw, drives a carriage along it.
+void gearRoleShots(MainWindow& w, Viewport* vp, Document& doc, const QDir& dir) {
+    auto frame = [&](const QString& name) {
+        vp->update();
+        pump(60);
+        save(vp->grabFramebuffer(), dir.filePath(name + QStringLiteral(".png")));
+    };
+    auto view = [&](const Vec3& eye, const Vec3& target) {
+        Camera& c = vp->camera();
+        c.perspective = true;
+        c.target = target;
+        c.eye = target + eye;
+        vp->update();
+        pump(120);
+    };
+    auto setup = [&] {
+        doc.reset();
+        doc.style = RenderStyle();
+        doc.style.sun = true;
+        doc.style.shadows = true;
+        doc.style.ambientOcclusion = true;
+        doc.style.sunAzimuth = 230;
+        doc.style.sunAltitude = 50;
+        doc.style.showAxes = false;
+    };
+    // The dialog over the window (its parts in the model), then what `then` does in it, then Make Gears.
+    QAction* act = w.findChild<QAction*>(QStringLiteral("gearup"));
+    auto dialogShot = [&](const QString& name, const std::function<void(QDialog*)>& then) {
+        QTimer::singleShot(700, &w, [&, name, then] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dlg) return;
+            if (auto* pro = dlg->findChild<QCheckBox*>(QStringLiteral("gearUpEngineering"))) pro->setChecked(false);
+            if (then) then(dlg);
+            pump(400);
+            dlg->adjustSize();
+            dlg->move(w.mapToGlobal(QPoint(w.width() - dlg->width() - 12, 96)));
+            pump(300);
+            QImage shot = w.grab().toImage();
+            {
+                QPainter p(&shot);
+                p.drawImage(QRect(vp->mapToGlobal(QPoint(0, 0)) - w.mapToGlobal(QPoint(0, 0)), vp->size()), vp->grabFramebuffer());
+                const QPoint at = dlg->mapToGlobal(QPoint(0, 0)) - w.mapToGlobal(QPoint(0, 0));
+                p.drawImage(at, dlg->grab().toImage());
+                p.setPen(QPen(QColor(90, 90, 90), 1));
+                p.drawRect(QRect(at, dlg->size()).adjusted(0, 0, -1, -1));
+            }
+            save(shot, dir.filePath(name + QStringLiteral(".png")));
+            dlg->accept();
+        });
+        if (act) act->trigger();
+        pump(100);
+    };
+    const double mm = 0.001;
+    // Each part turned at its planned speed (t: turns of the part that stays put, in radians), from where it was made.
+    auto turnAll = [&](const GearUpPlan& plan, const std::vector<Mat4>& base, double t) {
+        for (const GearUpPart& P : plan.parts) {
+            if (P.group < 0) continue;
+            const Vec3 c = P.base + P.move;
+            doc.state.instances[P.instance].xf =
+                Mat4::translation(c) * Mat4::rotation(P.axis, t * P.speed) * Mat4::translation(c * -1.0) * base[P.instance];
+        }
+    };
+    auto speedOf = [](const GearUpPlan& plan, Id inst) {
+        for (const GearUpPart& P : plan.parts)
+            if (P.instance == inst) return P.speed;
+        return 1.0;
+    };
+
+    // ---- a worm and its wheel ----------------------------------------------------------------------------------
+    setup();
+    Id brass = addColor(doc, "Brass", Color::rgb8(214, 172, 72)), steel = addColor(doc, "Steel", Color::rgb8(120, 150, 190));
+    const double h = 22 * mm;
+    // The wheel standing up (axis along Y), 30 mm across; the rod (10 mm, 44 long) lying along X on its rim, by eye.
+    const Mat4 alongY = Mat4::rotation({1, 0, 0}, -kPi / 2), alongX = Mat4::rotation({0, 1, 0}, kPi / 2);
+    const Id wheel = roundPart(doc, "Wheel", 15 * mm, 2.5 * mm, 6 * mm, 64, brass, Mat4::translation({0, -3 * mm, h}) * alongY);
+    const Id worm = roundPart(doc, "Worm", 5 * mm, 0, 44 * mm, 32, steel, Mat4::translation({-22 * mm, 0, h + 20.2 * mm}) * alongX);
+    ++doc.materialsRevision;
+    doc.notifyChanged();
+    const Vec3 mid(0, 0, h + 8 * mm);
+    view(Vec3(-50, -80, 40) * mm, mid);
+    doc.selection.clear();
+    doc.selection.instances = {wheel, worm};
+    doc.notifySelection();
+    frame(QStringLiteral("gears_roles_1_worm_parts"));
+    GearUpPlan wormPlan; // (what the dialog makes, with its first settings)
+    planGears(doc.state, {wheel, worm}, GearUpOptions(), wormPlan);
+    dialogShot(QStringLiteral("gears_roles_2_worm_dialog"), nullptr);
+    doc.selection.clear();
+    doc.notifySelection();
+    view(Vec3(-34, -62, 26) * mm, Vec3(0, 0, h + 14 * mm));
+    frame(QStringLiteral("gears_roles_3_worm"));
+    {
+        // Turning: the worm a whole turn, the wheel one tooth.
+        std::vector<Mat4> base;
+        for (const Instance& in : doc.state.instances) base.push_back(in.xf);
+        const int N = 36;
+        for (int i = 0; i < N; ++i) {
+            turnAll(wormPlan, base, 2 * kPi * i / N / std::fabs(speedOf(wormPlan, worm)));
+            doc.notifyChanged();
+            frame(QStringLiteral("gears_roles_worm_turn_%1").arg(i, 3, 10, QLatin1Char('0')));
+        }
+    }
+
+    // ---- a gear turning a lead screw, a carriage on it -----------------------------------------------------------
+    setup();
+    brass = addColor(doc, "Brass", Color::rgb8(214, 172, 72));
+    steel = addColor(doc, "Steel", Color::rgb8(120, 150, 190));
+    const Id blue = addColor(doc, "Carriage", Color::rgb8(70, 110, 170));
+    // Standing up: a 24 mm gear at the bottom, an 8 mm rod 70 long beside it; a carriage (a block with a hole) on it.
+    const Id gear = roundPart(doc, "Gear", 12 * mm, 2.5 * mm, 8 * mm, 64, brass, Mat4::translation({0, 0, 4 * mm}));
+    const Id rod = roundPart(doc, "Rod", 4 * mm, 0, 70 * mm, 32, steel, Mat4::translation({16 * mm, 0, 2 * mm}));
+    Id carriage = kNone;
+    {
+        Mesh m;
+        m.drawPolyline({{-7 * mm, -7 * mm, 0}, {7 * mm, -7 * mm, 0}, {7 * mm, 7 * mm, 0}, {-7 * mm, 7 * mm, 0}}, true);
+        std::vector<Vec3> c;
+        for (int k = 0; k < 32; ++k) c.push_back({4.2 * mm * std::cos(2 * kPi * k / 32), 4.2 * mm * std::sin(2 * kPi * k / 32), 0});
+        m.drawPolyline(c, true);
+        for (Id f = 0; f < (Id)m.faces.size(); ++f)
+            if (m.faces[f].alive && !m.faces[f].holes.empty()) {
+                m.pushPull(f, 8 * mm);
+                break;
+            }
+        for (Id f = 0; f < (Id)m.faces.size(); ++f) // (the disc left in the hole)
+            if (m.faces[f].alive && m.faces[f].holes.empty() && m.faces[f].outer.size() == 32) m.eraseFace(f);
+        paintAll(m, blue);
+        m.touch();
+        ComponentDef d;
+        d.name = "Carriage";
+        d.mesh = std::move(m);
+        doc.state.defs.push_back(std::move(d));
+        Instance in;
+        in.def = (Id)doc.state.defs.size() - 1;
+        in.xf = Mat4::translation({16 * mm, 0, 46 * mm});
+        doc.state.instances.push_back(in);
+        carriage = (Id)doc.state.instances.size() - 1;
+    }
+    ++doc.materialsRevision;
+    doc.notifyChanged();
+    const Vec3 mid2(8 * mm, 0, 30 * mm);
+    view(Vec3(-75, -95, 45) * mm, mid2);
+    doc.selection.clear();
+    doc.selection.instances = {gear, rod};
+    doc.notifySelection();
+    GearUpPlan leadPlan;
+    {
+        GearUpOptions o;
+        o.helixAngle = 20;
+        o.roles[rod] = GearRole::LeadScrew;
+        planGears(doc.state, {gear, rod}, o, leadPlan);
+    }
+    dialogShot(QStringLiteral("gears_roles_4_leadscrew_dialog"), [&](QDialog* dlg) {
+        if (auto* role = dlg->findChild<QComboBox*>(QStringLiteral("gearUpRole_%1").arg(rod)))
+            role->setCurrentIndex(role->findData(int(GearRole::LeadScrew)));
+        if (auto* hx = dlg->findChild<QSpinBox*>(QStringLiteral("gearUpHelix"))) hx->setValue(20);
+    });
+    doc.selection.clear();
+    doc.notifySelection();
+    view(Vec3(-36, -62, 14) * mm, Vec3(10 * mm, 0, 22 * mm));
+    frame(QStringLiteral("gears_roles_5_leadscrew"));
+    {
+        // Turning: the rod three turns, the gear (three times its teeth) one: the carriage 3 leads (4.5 mm) up.
+        std::vector<Mat4> base;
+        for (const Instance& in : doc.state.instances) base.push_back(in.xf);
+        view(Vec3(-75, -95, 45) * mm * 0.85, mid2);
+        const int N = 36;
+        const double rodSpeed = speedOf(leadPlan, rod);
+        for (int i = 0; i < N; ++i) {
+            const double turns = 3.0 * i / N; // of the rod
+            turnAll(leadPlan, base, 2 * kPi * turns / std::fabs(rodSpeed));
+            // (a right-hand thread turning the right-hand way about +Z pushes a held nut down: it climbs the other way)
+            doc.state.instances[carriage].xf = Mat4::translation({0, 0, -(rodSpeed > 0 ? 1 : -1) * 1.5 * mm * turns}) * base[carriage];
+            doc.notifyChanged();
+            frame(QStringLiteral("gears_roles_lead_turn_%1").arg(i, 3, 10, QLatin1Char('0')));
+        }
+    }
+    doc.reset();
+}
+
 } // namespace
 
 int runScreenshots(MainWindow& w, const QString& dirPath) {
@@ -615,9 +952,18 @@ int runScreenshots(MainWindow& w, const QString& dirPath) {
         doc.modified = false;
         return 0;
     }
+    // GS_SHOTS=gearup: only the pictures of Make Gears from Selected (GEARS.md, The easy way, and roles).
+    if (qEnvironmentVariable("GS_SHOTS") == QLatin1String("gearup")) {
+        gearUpShots(w, vp, doc, dir);
+        gearRoleShots(w, vp, doc, dir);
+        doc.modified = false;
+        return 0;
+    }
     // GS_SHOTS=gears: only the pictures of GEARS.md.
     if (qEnvironmentVariable("GS_SHOTS") == QLatin1String("gears")) {
         gearShots(vp, doc, dir);
+        gearUpShots(w, vp, doc, dir);
+        gearRoleShots(w, vp, doc, dir);
         doc.modified = false;
         return 0;
     }
@@ -1486,6 +1832,8 @@ int runScreenshots(MainWindow& w, const QString& dirPath) {
     }
 
     gearShots(vp, doc, dir);
+    gearUpShots(w, vp, doc, dir);
+    gearRoleShots(w, vp, doc, dir);
     doc.reset();
     doc.modified = false;
     return 0;

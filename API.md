@@ -50,6 +50,7 @@ Method groups:
 | `op.*` | begin, commit, cancel |
 | `mesh.*` | get, line, polygon, add, pushPull, transform, setVertices, erase, reverse, soften |
 | `primitive.*` | kinds, add |
+| `gear.*` | plan, fromParts (Make Gears from Selected: round parts that touch become meshing gears, slanted or straight, worms and their wheels, lead screws; `roles`, `helix`; see GEARS.md) |
 | `component.*`, `instance.*` | list, make, transform, clone, erase, set, open, close |
 | `material.*` | list, add, paint |
 | `selection.*` | get, set |

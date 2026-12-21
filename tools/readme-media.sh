@@ -3,7 +3,8 @@
 # Renders the README pictures on a private virtual X server (nothing shows on
 # the desktop) and assembles the animated GIFs into docs/.
 # Usage: tools/readme-media.sh [build-dir]   (needs python3 with Pillow)
-# GS_SHOTS=gears tools/readme-media.sh renders only the pictures of GEARS.md.
+# GS_SHOTS=gears tools/readme-media.sh renders only the pictures of GEARS.md;
+# GS_SHOTS=gearup only those of its "Make Gears from Selected" section.
 set -e
 BUILD_DIR="${1:-build}"
 FRAMES="$(mktemp -d)"

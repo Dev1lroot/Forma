@@ -13,6 +13,27 @@ See the [README](https://github.com/Dev1lroot/Forma#readme) and the
   desktop shortcut, opens .scena and .forma files); or unpack `Forma-*-windows-x64.zip`
   anywhere and run `bin\forma.exe`. Needs a graphics driver with OpenGL 3.3.
 
+### New in 0.5.1
+- **Make Gears from Selected** (Draw > Mechanical, or right-click): draw plain round parts (discs, rods, tubes)
+  where they belong, select them, and they become gears that mesh: each keeps its size, the tooth size is
+  chosen from a list of the ones that fit, and they show in the view as you choose. Each part can be given a
+  role: a gear, a **worm** and its **worm wheel** (a rod across a disc's rim at right angles), or a **lead
+  screw** (an actuator rod: a trapezoidal ISO 2904 thread, turned by the gears it meets). **Slanted (helical)
+  teeth** there and in Spur Gear. A guide with pictures in [GEARS.md](https://github.com/Dev1lroot/Forma/blob/main/GEARS.md);
+  scripts: `gear.plan`, `gear.fromParts`.
+- **Live previews in the view:** Primitive, Screw, Nut, Washer, the gears, Propeller and Impeller show the part
+  where it will be placed while their dialog is open, rebuilt as you change a value.
+- **Primitives by edge length:** Platonic solids, cylinders and cones can be sized by their edge instead of
+  their radius; the Polygon tool too (Ctrl, or type `50e`).
+- **Propellers and impellers** (Draw > Mechanical).
+- **Global illumination and light probes** in the views (View > Render).
+- **Autosave** every 5 minutes to a separate copy, and **Recover Autosave** after a crash.
+- **Thumbnails:** files opened without a preview get one; previews in Dolphin and KDE file dialogs.
+- **X-ray** no longer draws the backs of faces.
+- Fixed: a freeze (shown as a crash) moving the Circle tool over a high-poly model; snapping lag; the Texture
+  and Material Brush on slow renderers.
+- Forma now draws, builds meshes and shades with **Animus**, the engine shared with Spatia.
+
 ### New in 0.5.0
 - **Render menu:** Capture View saves the 3D view as an image; Capture from Camera saves what a camera placed in
   the model sees. Vector Picture draws the model's edges in parallel projection (hidden ones dashed, faces filled

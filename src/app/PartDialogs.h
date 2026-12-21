@@ -5,6 +5,7 @@
 
 #include "core/MechParts.h"
 #include "core/Rotors.h"
+#include "io/GearTag.h"
 
 #include <string>
 #include <vector>
@@ -54,10 +55,6 @@ struct GearRef {
 bool runPartDialog(QWidget* parent, PartFamily family, PartChoice& out, const std::vector<GearRef>& gears = {},
                    class ShapeView* view = nullptr);
 
-// A gear's parameters kept with its component (ComponentDef::extra, JSON),
-// so a later gear can be fitted to it. gearFromComponent also reads the names
-// Forma gives gears ("Spur Gear m1 z20", "Gear Rack m2 × 10").
-std::string withGearTag(const std::string& extra, const GearParams& p);
-bool gearFromComponent(const std::string& extra, const std::string& name, GearParams& out);
+// (withGearTag, gearFromComponent: io/GearTag.h)
 
 } // namespace forma
