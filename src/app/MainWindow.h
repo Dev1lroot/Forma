@@ -110,6 +110,8 @@ private:
     void autosave();
     void clearAutosave();   // (its copy is not needed: saved, or the changes discarded)
     void waitForAutosave();
+    // A part from a dialog goes here (its base centre) instead of following the cursor: where it was shown
+    std::optional<Vec3> placeAt_;
     QByteArray viewThumbnail();   // the file's picture: the model as the main view shows it (PNG)
     // An opened .scena (or zipped .forma) without a picture gets one (on a thread of its own: the file rewritten)
     void giveFileThumbnail(const QString& path);

@@ -45,11 +45,14 @@ struct GearRef {
     std::string name;
     GearParams params;
     Id instance = kNone; // a selected placement of it: the new gear can go right next to it
+    Mat4 xf;             // that placement's (where the new gear is shown, meshing, while the dialog is open)
 };
 
 // Shows the dialog for the family (remembering the last choices). `gears`
-// are the model's gears offered to fit to. Returns false when cancelled.
-bool runPartDialog(QWidget* parent, PartFamily family, PartChoice& out, const std::vector<GearRef>& gears = {});
+// are the model's gears offered to fit to; `view` shows the part while the dialog is open, where Place puts it
+// (ShapePreview.h). Returns false when cancelled.
+bool runPartDialog(QWidget* parent, PartFamily family, PartChoice& out, const std::vector<GearRef>& gears = {},
+                   class ShapeView* view = nullptr);
 
 // A gear's parameters kept with its component (ComponentDef::extra, JSON),
 // so a later gear can be fitted to it. gearFromComponent also reads the names

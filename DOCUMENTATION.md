@@ -84,17 +84,27 @@ surface's outline edges too.
 ![Primitives](docs/media/primitives.png)
 
 Box, sphere, geodesic sphere, cylinder, cone or frustum, torus, and the five Platonic
-solids. The dialog shows the face count live; the result follows the cursor until you
-click, as one component. **Size by** chooses the radius or the edge length for the
+solids. The dialog shows the face count live and the shape in the view where it goes;
+**Place** leaves it there as one component. **Size by** chooses the radius or the edge length for the
 Platonic solids (e.g. a dodecahedron with 30 mm edges) and for a cylinder's or cone's
 base polygon (its edge, for the segments chosen); the dialog shows the other of the two.
+
+The dialogs that make parametric geometry (Primitive, Screw, Nut, Washer, Spur Gear, Gear
+Rack, Bevel Gear, Propeller, Impeller) show what **Place** will make in the view itself,
+where it goes: on the surface under the cursor (under the middle of the view when the
+command came from the menu), at its real size among what is there, or meshing with the
+selected gear when it is fitted to one; the dialog stands aside, by the view's top right
+corner. It is built again a moment after each change (on a thread of its own: a big gear
+or a fine thread takes a moment, typing stays smooth; the shape before stays till the new
+one is there). **Place** leaves it right there, selected (Move takes it elsewhere), as one
+undo step; **Cancel** takes it away. A bevel gear made as a pair shows both, meshing.
 
 ### Standard parts (Draw → Engineering, Draw → Mechanical)
 
 Ready-made parts to standard sizes, generated from their dimensions (nothing is a
 stored model). Pick a size and the dialog shows the part's name, standard, main
-dimensions and face count; **Place** puts it on the cursor as one component named
-after it (e.g. *Hex Bolt M6 × 30*), and a click sets it down.
+dimensions and face count; **Place** leaves it where the view showed it, as one
+component named after it (e.g. *Hex Bolt M6 × 30*).
 
 * **Engineering → Screw / Bolt…**: hex bolt (ISO 4017, fully threaded), socket head
   cap screw (ISO 4762), countersunk socket screw (ISO 10642, 90° head; its length is
@@ -248,7 +258,9 @@ a face's image with handles.
 Inference snaps the cursor to endpoints, midpoints, edges, faces, the axes, parallel
 and perpendicular directions, guides, and the lines where faces cut through each other;
 components and, inside an open component, the geometry around it snap too. With
-X-ray or back edges on, what is behind faces snaps as well.
+X-ray or back edges on, what is behind faces snaps as well. X-ray draws faces
+see-through from the front only: the back of a face (the red side, an inside seen through
+the front) is not drawn at all, nor picked; the edges behind still show.
 
 **Length snapping** (Window → Model Info, or Properties while drawing): off, to the
 display precision (0.1 mm at one decimal), or every step you choose (1 m, 10 cm,
@@ -563,7 +575,7 @@ precision and length snapping.
 * **Primitives** (Draw → Primitive…) builds a box, sphere, geodesic sphere,
   cylinder, cone/frustum, torus or a Platonic solid (tetrahedron, octahedron,
   dodecahedron, icosahedron) as a closed component of n-gons (the dodecahedron
-  keeps its pentagons) that follows the cursor until a click places it. Sizes are
+  keeps its pentagons) shown in the view where it goes while the dialog is open, and left there by Place. Sizes are
   in the model's units, by radius or, for the Platonic solids and a cylinder's or cone's
   base, by edge length; curved surfaces get soft, smooth-shaded edges. Explode it to
   merge it with loose geometry.

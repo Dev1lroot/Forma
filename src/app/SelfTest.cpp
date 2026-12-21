@@ -75,6 +75,7 @@
 #include "core/Components.h"
 #include "core/Primitives.h"
 #include "PartDialogs.h"
+#include "ShapePreview.h"
 #include "core/Solids.h"
 #include "io/ImageUtil.h"
 #include "io/NativeFormat.h"
@@ -3444,6 +3445,9 @@ int runSelfTest(MainWindow& w) {
             // Through the dialog: a socket cap screw M4 × 16.
             QAction* screwAct = w.findChild<QAction*>(QStringLiteral("part_screw"));
             QString shownInfo;
+            int previewFaces = 0;
+            bool previewOpen = false;
+            Vec3 previewBase;
             QTimer::singleShot(0, &w, [&] {
                 auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
                 if (!dlg) return;
@@ -3453,6 +3457,18 @@ int runSelfTest(MainWindow& w) {
                 if (type) type->setCurrentIndex(type->findData(int(FastenerKind::SocketCap)));
                 if (size) size->setCurrentIndex(metricSizeIndex("M4"));
                 if (length) length->setEditText(QStringLiteral("16"));
+                if (auto* shape = dlg->findChild<ShapePreview*>()) {
+                    shape->finish();   // (built on a thread: waited for)
+                    // The screw is in the model already, in the view, where Place puts it (a step not kept).
+                    previewOpen = doc.inOp();
+                    for (Id i = 0; i < (Id)doc.state.instances.size(); ++i) {
+                        const Instance& in = doc.state.instances[i];
+                        if (!in.alive || in.def < 0 || doc.state.defs[in.def].name != "Preview") continue;
+                        previewFaces = doc.state.defs[in.def].mesh.aliveFaceCount();
+                        Vec3 mn, mx;
+                        if (instanceBounds(doc.state, i, mn, mx)) previewBase = Vec3((mn.x + mx.x) / 2, (mn.y + mx.y) / 2, mn.z);
+                    }
+                }
                 if (auto* info = dlg->findChild<QLabel*>(QStringLiteral("partInfo"))) shownInfo = info->text();
                 dlg->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
             });
@@ -3461,12 +3477,21 @@ int runSelfTest(MainWindow& w) {
             std::printf("  part dialog: '%s'\n", qPrintable(shownInfo));
             d.check(shownInfo.contains(QStringLiteral("Socket Cap Screw M4 × 16")) && shownInfo.contains(QStringLiteral("ISO 4762")),
                     "the screw dialog shows the part it will make");
-            d.check(doc.inOp() && doc.state.instances.size() == n + 3, "Place attaches the screw to the cursor");
-            d.move(at);
-            d.click(at);
-            d.pump();
-            d.check(!doc.inOp() && doc.undoName() == "Add Socket Cap Screw M4 × 16" && isSolid(doc.state.defs.back().mesh),
-                    "a click places the screw");
+            std::printf("  part preview: %d faces in the view\n", previewFaces);
+            d.check(previewOpen && previewFaces > 1000, "while the dialog is open the screw is shown in the view (the live preview)");
+            {
+                const Id placed = (Id)doc.state.instances.size() - 1;
+                Vec3 mn, mx;
+                const bool hasBox = instanceBounds(doc.state, placed, mn, mx);
+                bool previewLeft = false;
+                for (const ComponentDef& def : doc.state.defs) previewLeft |= def.name == "Preview";
+                d.check(!doc.inOp() && doc.state.instances.size() == n + 3 && doc.undoName() == "Add Socket Cap Screw M4 × 16" &&
+                            isSolid(doc.state.defs.back().mesh) && !previewLeft,
+                        "Place puts the screw in the model as one undo step, nothing of the preview left");
+                d.check(hasBox && (Vec3((mn.x + mx.x) / 2, (mn.y + mx.y) / 2, mn.z) - previewBase).length() < 1e-9 &&
+                            doc.selection.instances.count(placed),
+                        "it is placed where it was shown, and selected");
+            }
             // A propeller from its parameters, and an impeller through its dialog.
             {
                 PartChoice rotor;
@@ -3512,12 +3537,8 @@ int runSelfTest(MainWindow& w) {
                 d.check(typeShown && scaled, "the impeller dialog shows its fields; sizes follow the diameter");
                 d.check(shownInfo.contains(QStringLiteral("Semi-open Impeller 5×Ø200")) && shownInfo.contains(QStringLiteral("backward-curved")),
                         "the impeller dialog says what it will make");
-                d.check(doc.inOp(), "Place attaches the impeller to the cursor");
-                d.move(at + QPointF(-160, 0));
-                d.click(at + QPointF(-160, 0));
-                d.pump();
                 d.check(!doc.inOp() && doc.undoName() == "Add Semi-open Impeller 5×Ø200" && isSolid(doc.state.defs.back().mesh),
-                        "a click places the impeller");
+                        "Place puts the impeller where it was shown");
             }
             // A second gear fitted to the first (selected): chosen by size, put
             // right next to it, meshing.
@@ -3547,6 +3568,7 @@ int runSelfTest(MainWindow& w) {
                     moduleLocked = !module->isEnabled();
                 }
                 if (diameter) diameter->setValue(42); // 40 teeth of module 1 are 42 mm across the tips
+                if (auto* shape = dlg->findChild<ShapePreview*>()) shape->finish();   // (built on a thread: waited for)
                 if (auto* info = dlg->findChild<QLabel*>(QStringLiteral("partInfo"))) shownInfo = info->text();
                 dlg->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
             });
@@ -5258,6 +5280,40 @@ int runSelfTest(MainWindow& w) {
         doc.style.xray = true;
         const InferenceResult xr = vp->inference().infer(at.x(), at.y(), o);
         d.check(xr.type == InferenceResult::Endpoint && xr.p.nearlyEquals(hidden), "with X-ray it does");
+        // X-ray draws no face's back at all: the box turned inside out (every back outwards) shows its red backs
+        // normally, and nothing of them with X-ray (only its edges).
+        {
+            for (Id f = 0; f < (Id)m.faces.size(); ++f)
+                if (m.faces[f].alive) m.reverseFace(f);
+            m.touch();
+            doc.style.showAxes = false;
+            auto reddish = [&] {
+                vp->update();
+                d.pump();
+                const QImage fb = vp->grabFramebuffer();
+                int n = 0;
+                for (int y = 0; y < fb.height(); y += 3)
+                    for (int x = 0; x < fb.width(); x += 3) {
+                        const QColor c = fb.pixelColor(x, y);
+                        if (c.red() > c.green() + 50 && c.red() > c.blue() + 50) ++n;
+                    }
+                return n;
+            };
+            doc.style.xray = false;
+            const int shown = reddish();
+            doc.style.xray = true;
+            const int seeThrough = reddish();
+            std::printf("    backs seen: %d reddish samples, with X-ray %d\n", shown, seeThrough);
+            d.check(shown > 500 && seeThrough < 5, "X-ray: the backs of faces are not drawn at all");
+            const QPointF top = d.screen(Vec3(1, 1, 2));
+            const Id picked = vp->inference().pickFace(top.x(), top.y());
+            d.check(picked == kNone || m.faces[picked].normal.dot(vp->camera().ray(top.x(), top.y()).dir) < 0,
+                    "nor picked: what is picked through them faces the eye");
+            for (Id f = 0; f < (Id)m.faces.size(); ++f)
+                if (m.faces[f].alive) m.reverseFace(f);
+            m.touch();
+            doc.style.showAxes = true;
+        }
         doc.style.xray = false;
         doc.style.backEdges = true;
         const InferenceResult be = vp->inference().infer(at.x(), at.y(), o);

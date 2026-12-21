@@ -2,6 +2,7 @@
 #include "MainWindow.h"
 
 #include "BusyWindow.h"
+#include "ShapePreview.h"
 #include "core/TextureMapping.h"
 #include "io/Api.h"
 #include "io/Session.h"
@@ -3153,6 +3154,14 @@ bool MainWindow::attachToCursor(Id inst) {
         doc_.cancelOp();
         return false;
     }
+    if (placeAt_) {   // (from a dialog that showed it in the view: put where it was shown)
+        Instance& in = doc_.state.instances[inst];
+        in.xf = Mat4::translation(*placeAt_ - Vec3((mn.x + mx.x) * 0.5, (mn.y + mx.y) * 0.5, mn.z)) * in.xf;
+        doc_.commitOp();
+        doc_.notifySelection();
+        viewport_->update();
+        return true;
+    }
     QPoint local = viewport_->mapFromGlobal(QCursor::pos());
     if (!viewport_->rect().contains(local)) local = viewport_->rect().center();
     auto* move = dynamic_cast<MoveTool*>(viewport_->tool());
@@ -3218,8 +3227,9 @@ bool MainWindow::startMeshPlacement(Mesh mesh, const std::string& name, const st
         return true;
     }
     if (!attachToCursor((Id)doc_.state.instances.size() - 1)) return false;
-    statusLabel_->setText(QStringLiteral("Click to place the %1. Explode it to merge it with the model's geometry.")
-                              .arg(QString::fromStdString(name)));
+    statusLabel_->setText((placeAt_ ? QStringLiteral("Placed the %1 where it was shown (selected: Move takes it elsewhere). ")
+                                    : QStringLiteral("Click to place the %1. ")).arg(QString::fromStdString(name)) +
+                          QStringLiteral("Explode it to merge it with the model's geometry."));
     return true;
 }
 
@@ -3282,8 +3292,9 @@ bool MainWindow::startPartPlacement(const PartChoice& part) {
         top.parent = st.activeDef();
         st.instances.push_back(top);
         if (!attachToCursor((Id)st.instances.size() - 1)) return false;
-        statusLabel_->setText(QStringLiteral("Click to place the %1. Explode it to move the gears on their own.")
-                                  .arg(QString::fromStdString(pairName)));
+        statusLabel_->setText((placeAt_ ? QStringLiteral("Placed the %1 where it was shown (selected: Move takes it elsewhere). ")
+                                        : QStringLiteral("Click to place the %1. ")).arg(QString::fromStdString(pairName)) +
+                              QStringLiteral("Explode it to move the gears on their own."));
         return true;
     }
     const Id with = part.meshWith;
@@ -3320,6 +3331,7 @@ std::vector<GearRef> MainWindow::gearsInModel() const {
         if (std::fabs(sx - 1) > 1e-6 || std::fabs(sy - 1) > 1e-6 || std::fabs(sz - 1) > 1e-6) continue;
         g.name = st.defs[in.def].name;
         g.instance = i;
+        g.xf = in.xf;
         out.push_back(g);
         listed.insert(in.def);
     }
@@ -3335,11 +3347,82 @@ std::vector<GearRef> MainWindow::gearsInModel() const {
     return out;
 }
 
+namespace {
+// The part a dialog makes, shown in the model while the dialog is open, where Place puts it: on the surface under the
+// cursor (under the middle of the view when the cursor is elsewhere, as after choosing it from the menu). It is a
+// component in a step of its own that is never kept: drawn as it will be, among what is there, at its real size.
+class ViewShape : public ShapeView {
+public:
+    ViewShape(Document& doc, Viewport* vp) : doc_(doc), vp_(vp) {
+        QPoint at = vp->mapFromGlobal(QCursor::pos());
+        if (!vp->rect().contains(at)) at = vp->rect().center();
+        if (!vp->surfacePointAt(at.x(), at.y(), spot_)) spot_ = vp->camera().target;
+    }
+    ~ViewShape() override { clear(); }
+    const Vec3& spot() const { return spot_; }
+    void clear() {
+        if (!open_) return;
+        open_ = false;
+        doc_.cancelOp();
+        vp_->update();
+    }
+    void showShape(const Mesh* mesh, const std::optional<Mat4>& at) override {
+        if (!mesh) return clear();
+        if (!open_) {
+            doc_.beginOp("Preview");
+            ComponentDef def;
+            def.name = "Preview";
+            def.uid = newComponentUid();
+            doc_.state.defs.push_back(std::move(def));
+            def_ = (Id)doc_.state.defs.size() - 1;
+            Instance in;
+            in.def = def_;
+            in.parent = doc_.state.activeDef();
+            doc_.state.instances.push_back(in);
+            inst_ = (Id)doc_.state.instances.size() - 1;
+            open_ = true;
+        }
+        ComponentDef& d = doc_.state.defs[def_];
+        d.mesh = *mesh;
+        d.mesh.touch();
+        Mat4 xf;
+        if (at) xf = *at;
+        else {   // (its base centre on the spot, as Place puts it)
+            Vec3 mn, mx;
+            bool any = false;
+            mesh->bounds(mn, mx, any);
+            if (any) xf = Mat4::translation(spot_ - Vec3((mn.x + mx.x) * 0.5, (mn.y + mx.y) * 0.5, mn.z));
+        }
+        doc_.state.instances[inst_].xf = xf;
+        vp_->update();
+    }
+    QRect dialogPlace(const QSize& size) const override {
+        // (by the view's top right corner: the middle, where the part usually is, left in sight)
+        const QRect v(vp_->mapToGlobal(QPoint(0, 0)), vp_->size());
+        if (v.width() < size.width() * 2) return {};
+        return QRect(QPoint(v.right() - size.width() - 16, v.top() + 16), size);
+    }
+
+private:
+    Document& doc_;
+    Viewport* vp_;
+    Vec3 spot_;
+    bool open_ = false;
+    Id def_ = kNone, inst_ = kNone;
+};
+} // namespace
+
 void MainWindow::insertPart(PartFamily family) {
     viewport_->cancelTool();
     PartChoice part;
     const bool gear = family == PartFamily::SpurGear || family == PartFamily::Rack || family == PartFamily::BevelGear;
-    if (runPartDialog(this, family, part, gear ? gearsInModel() : std::vector<GearRef>{})) startPartPlacement(part);
+    ViewShape shown(doc_, viewport_);
+    const bool ok = runPartDialog(this, family, part, gear ? gearsInModel() : std::vector<GearRef>{}, &shown);
+    shown.clear();
+    if (!ok) return;
+    placeAt_ = shown.spot();   // (where it was shown)
+    startPartPlacement(part);
+    placeAt_.reset();
 }
 
 void MainWindow::insertPrimitive() {
@@ -3352,6 +3435,8 @@ void MainWindow::insertPrimitive() {
     QDialog dlg(this);
     dlg.setWindowTitle(QStringLiteral("Primitive"));
     auto* fl = new QFormLayout(&dlg);
+    ViewShape shown(doc_, viewport_);
+    auto* shape = new ShapePreview(dlg, &shown);   // (the primitive shown in the view, where Place puts it)
     auto* kind = new QComboBox(&dlg);
     kind->setObjectName(QStringLiteral("primitiveKind"));
     for (int k = 0; k < kPrimitiveKindCount; ++k) kind->addItem(QString::fromUtf8(primitiveName(PrimitiveKind(k))), k);
@@ -3411,8 +3496,7 @@ void MainWindow::insertPrimitive() {
     auto* bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
     bb->button(QDialogButtonBox::Ok)->setText(QStringLiteral("Place"));
     fl->addRow(bb);
-    connect(bb, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
-    connect(bb, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    shape->guardAccept(bb);
 
     bool shownAsEdge = false;   // what the first field holds now: an edge (else the radius)
     auto params = [&] {
@@ -3464,20 +3548,21 @@ void MainWindow::insertPrimitive() {
         fl->setRowVisible(rings, f.rings);
         fl->setRowVisible(frequency, f.frequency);
         fl->setRowVisible(smooth, f.smooth);
-        Mesh m;
-        std::string err;
-        const bool ok = buildPrimitive(p, m, &err);
         QString size;   // (the other of the two: the radius of an edge given, or the edge of a radius)
         auto len = [&](double m) {
             return QString::number(m / unitM, 'f', unit == LengthUnit::Meters ? 4 : 3) + QStringLiteral(" ") + QString::fromUtf8(Units::suffix(unit));
         };
-        if (ok && edgeSizes)
+        if (edgeSizes)
             size = shownAsEdge ? QStringLiteral(", radius %1").arg(len(p.radius))
                                : QStringLiteral(", %1 %2").arg(platonic ? QStringLiteral("edges") : QStringLiteral("base edges"),
                                                                 len(p.radius * primitiveEdgePerRadius(p)));
-        info->setText(ok ? QStringLiteral("%1 faces, %2 edges%3").arg(m.aliveFaceCount()).arg(m.aliveEdgeCount()).arg(size)
-                         : QString::fromStdString(err));
-        bb->button(QDialogButtonBox::Ok)->setEnabled(ok);
+        // (built on the preview's thread: what it says comes when the shape does)
+        shape->request([p](Mesh& m, std::string& err) { return buildPrimitive(p, m, &err); },
+                       [info, bb, size](bool ok, const std::string& err, const Mesh& m) {
+                           info->setText(ok ? QStringLiteral("%1 faces, %2 edges%3").arg(m.aliveFaceCount()).arg(m.aliveEdgeCount()).arg(size)
+                                            : QString::fromStdString(err));
+                           bb->button(QDialogButtonBox::Ok)->setEnabled(ok);
+                       });
         dlg.adjustSize();
     };
     connect(kind, &QComboBox::currentIndexChanged, &dlg, refresh);
@@ -3487,7 +3572,10 @@ void MainWindow::insertPrimitive() {
     connect(smooth, &QCheckBox::toggled, &dlg, refresh);
     refresh();
 
-    if (dlg.exec() != QDialog::Accepted) return;
+    const bool accepted = dlg.exec() == QDialog::Accepted;
+    delete shape;   // (nothing more shown)
+    shown.clear();
+    if (!accepted) return;
     const PrimitiveParams p = params();
     settings.setValue("kind", int(p.kind));
     settings.setValue("radius", p.radius);
@@ -3500,7 +3588,9 @@ void MainWindow::insertPrimitive() {
     settings.setValue("frequency", p.frequency);
     settings.setValue("smooth", p.smooth);
     settings.setValue("sizeBy", sizeBy->currentIndex());
+    placeAt_ = shown.spot();   // (where it was shown)
     startPrimitivePlacement(p);
+    placeAt_.reset();
 }
 
 bool MainWindow::recordState(const QString& name) {

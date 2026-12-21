@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "PartDialogs.h"
+#include "ShapePreview.h"
+
+#include "core/Components.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -80,7 +83,7 @@ QDialogButtonBox* placeButtons(QDialog& dlg) {
     return bb;
 }
 
-bool fastenerDialog(QWidget* parent, PartFamily family, FastenerParams& out) {
+bool fastenerDialog(QWidget* parent, PartFamily family, FastenerParams& out, ShapeView* view) {
     QSettings settings;
     settings.beginGroup(family == PartFamily::Screw ? QStringLiteral("part_screw")
                         : family == PartFamily::Nut ? QStringLiteral("part_nut")
@@ -90,6 +93,7 @@ bool fastenerDialog(QWidget* parent, PartFamily family, FastenerParams& out) {
     dlg.setWindowTitle(family == PartFamily::Screw ? QStringLiteral("Screw") : family == PartFamily::Nut ? QStringLiteral("Nut")
                                                                                                          : QStringLiteral("Washer"));
     auto* fl = new QFormLayout(&dlg);
+    auto* shape = new ShapePreview(dlg, view);   // (the shape shown in the view, where Place puts it)
 
     std::vector<FastenerKind> kinds;
     if (family == PartFamily::Screw)
@@ -132,6 +136,7 @@ bool fastenerDialog(QWidget* parent, PartFamily family, FastenerParams& out) {
     info->setMinimumWidth(340);
     fl->addRow(info);
     auto* bb = placeButtons(dlg);
+    shape->guardAccept(bb);
     fl->addRow(bb);
     pitch->addItem(QString(), false);
     pitch->addItem(QString(), true);
@@ -171,19 +176,27 @@ bool fastenerDialog(QWidget* parent, PartFamily family, FastenerParams& out) {
         case FastenerKind::SquareNut: dims = QStringLiteral("%1 square × %2 high").arg(mm(s.sqS), mm(s.sqM)); break;
         case FastenerKind::Washer: dims = QStringLiteral("Ø %1 / %2 × %3").arg(mm(s.washD1), mm(s.washD2), mm(s.washH)); break;
         }
-        Mesh m;
-        std::string name, err;
-        const bool ok = !(hasLength && std::isnan(length->value())) && buildFastener(p, m, &name, &err);
-        if (ok)
-            info->setText(QStringLiteral("<b>%1</b> — %2<br>%3%4<br>%5 faces")
-                              .arg(QString::fromStdString(name), QString::fromUtf8(fastenerStandard(p.kind)), dims,
-                                   hasThread ? QStringLiteral(", pitch %1 mm, thread depth %2 mm")
-                                                   .arg(mm(p.finePitch ? s.finePitch : s.pitch))
-                                                   .arg(metricThreadDepth(p.finePitch ? s.finePitch : s.pitch), 0, 'f', 3)
-                                             : QString())
-                              .arg(m.aliveFaceCount()));
-        else info->setText(err.empty() ? QStringLiteral("Type a length in millimetres.") : QString::fromStdString(err));
-        bb->button(QDialogButtonBox::Ok)->setEnabled(ok);
+        // (built on the preview's thread: what it says comes when the shape does)
+        const bool noLength = hasLength && std::isnan(length->value());
+        auto name = std::make_shared<std::string>();
+        shape->request(
+            [p, noLength, name](Mesh& m, std::string& err) {
+                if (noLength) return err = "Type a length in millimetres.", false;
+                return buildFastener(p, m, name.get(), &err);
+            },
+            [&, p, dims, hasThread, name](bool ok, const std::string& err, const Mesh& m) {
+                const MetricSize& s = metricSizes()[p.size];
+                if (ok)
+                    info->setText(QStringLiteral("<b>%1</b> — %2<br>%3%4<br>%5 faces")
+                                      .arg(QString::fromStdString(*name), QString::fromUtf8(fastenerStandard(p.kind)), dims,
+                                           hasThread ? QStringLiteral(", pitch %1 mm, thread depth %2 mm")
+                                                           .arg(mm(p.finePitch ? s.finePitch : s.pitch))
+                                                           .arg(metricThreadDepth(p.finePitch ? s.finePitch : s.pitch), 0, 'f', 3)
+                                                     : QString())
+                                      .arg(m.aliveFaceCount()));
+                else info->setText(QString::fromStdString(err));
+                bb->button(QDialogButtonBox::Ok)->setEnabled(ok);
+            });
         dlg.adjustSize();
     };
     QObject::connect(kind, &QComboBox::currentIndexChanged, &dlg, refresh);
@@ -206,7 +219,7 @@ bool fastenerDialog(QWidget* parent, PartFamily family, FastenerParams& out) {
     return true;
 }
 
-bool gearDialog(QWidget* parent, PartFamily family, PartChoice& choice, const std::vector<GearRef>& allGears) {
+bool gearDialog(QWidget* parent, PartFamily family, PartChoice& choice, const std::vector<GearRef>& allGears, ShapeView* view) {
     const bool rack = family == PartFamily::Rack;
     // A rack meshes with spur gears only.
     std::vector<GearRef> gears;
@@ -218,6 +231,7 @@ bool gearDialog(QWidget* parent, PartFamily family, PartChoice& choice, const st
     dlg.setObjectName(QStringLiteral("PartDialog"));
     dlg.setWindowTitle(rack ? QStringLiteral("Gear Rack") : QStringLiteral("Spur Gear"));
     auto* fl = new QFormLayout(&dlg);
+    auto* shape = new ShapePreview(dlg, view);   // (the shape shown in the view, where Place puts it)
 
     // ---- what it fits ------------------------------------------------------------
     auto* fit = new QComboBox(&dlg);
@@ -288,6 +302,7 @@ bool gearDialog(QWidget* parent, PartFamily family, PartChoice& choice, const st
     info->setMinimumWidth(360);
     fl->addRow(info);
     auto* bb = placeButtons(dlg);
+    shape->guardAccept(bb);
     fl->addRow(bb);
 
     auto target = [&]() -> const GearRef* { return fit->currentIndex() > 0 ? &gears[fit->currentIndex() - 1] : nullptr; };
@@ -333,10 +348,26 @@ bool gearDialog(QWidget* parent, PartFamily family, PartChoice& choice, const st
             module->setValue(t->params.module * 1000);
             angle->setValue(t->params.pressureAngle);
         }
-        Mesh m;
-        std::string name, err;
-        GearInfo gi;
-        const bool ok = !std::isnan(p.module) && !std::isnan(p.pressureAngle) && buildGear(p, m, &name, &gi, &err);
+        // (built on the preview's thread: what it says comes when the shape does)
+        struct Made {
+            std::string name;
+            GearInfo gi;
+        };
+        auto made = std::make_shared<Made>();
+        // (shown meshing with the selected gear when it goes there, as Place puts it)
+        std::optional<Mat4> at;
+        if (const GearRef* t = target(); t && t->instance != kNone && beside->isChecked() && !std::isnan(p.module)) {
+            Mat4 rel;
+            if (gearMeshPlacement(t->params, p, rel)) at = t->xf * rel;
+        }
+        shape->request(
+            [p, made](Mesh& m, std::string& err) {
+                if (std::isnan(p.module) || std::isnan(p.pressureAngle)) return err = "Type a number.", false;
+                return buildGear(p, m, &made->name, &made->gi, &err);
+            },
+            [&, p, made](bool ok, const std::string& err, const Mesh& m) {
+        const std::string& name = made->name;
+        const GearInfo& gi = made->gi;
         QString text;
         if (!ok) text = err.empty() ? QStringLiteral("Type a number.") : QString::fromStdString(err);
         else if (rack)
@@ -387,6 +418,8 @@ bool gearDialog(QWidget* parent, PartFamily family, PartChoice& choice, const st
         }
         info->setText(text);
         bb->button(QDialogButtonBox::Ok)->setEnabled(ok);
+            },
+            at);
         dlg.adjustSize();
     };
     // Switching modes keeps the gear: the size follows the teeth and back.
@@ -440,7 +473,7 @@ bool gearDialog(QWidget* parent, PartFamily family, PartChoice& choice, const st
     return true;
 }
 
-bool bevelDialog(QWidget* parent, PartChoice& choice, const std::vector<GearRef>& allGears) {
+bool bevelDialog(QWidget* parent, PartChoice& choice, const std::vector<GearRef>& allGears, ShapeView* view) {
     std::vector<GearRef> gears;
     for (const GearRef& g : allGears)
         if (g.params.kind == GearKind::Bevel) gears.push_back(g);
@@ -450,6 +483,7 @@ bool bevelDialog(QWidget* parent, PartChoice& choice, const std::vector<GearRef>
     dlg.setObjectName(QStringLiteral("PartDialog"));
     dlg.setWindowTitle(QStringLiteral("Bevel Gear"));
     auto* fl = new QFormLayout(&dlg);
+    auto* shape = new ShapePreview(dlg, view);   // (the shape shown in the view, where Place puts it)
     auto* fit = new QComboBox(&dlg);
     fit->setObjectName(QStringLiteral("gearFitTo"));
     fit->addItem(QStringLiteral("Nothing: a new pair"));
@@ -517,6 +551,7 @@ bool bevelDialog(QWidget* parent, PartChoice& choice, const std::vector<GearRef>
     info->setMinimumWidth(380);
     fl->addRow(info);
     auto* bb = placeButtons(dlg);
+    shape->guardAccept(bb);
     fl->addRow(bb);
 
     auto target = [&]() -> const GearRef* { return fit->currentIndex() > 0 ? &gears[fit->currentIndex() - 1] : nullptr; };
@@ -564,44 +599,56 @@ bool bevelDialog(QWidget* parent, PartChoice& choice, const std::vector<GearRef>
             angle->setValue(t->params.pressureAngle);
         }
         const GearParams p = params();
-        Mesh m;
-        std::string name, err;
-        GearInfo gi;
-        const bool ok = !std::isnan(p.module) && !std::isnan(p.pressureAngle) && buildGear(p, m, &name, &gi, &err);
-        QString text;
-        if (!ok) text = err.empty() ? QStringLiteral("Type a number.") : QString::fromStdString(err);
-        else {
-            text = QStringLiteral("<b>%1</b><br>%2 teeth, cone %3°, pitch Ø %4 mm, outside Ø %5 mm<br>"
-                                  "teeth %6 mm long; meshes at right angles with a %7-tooth bevel gear (ratio %8)<br>%9%10 faces")
-                       .arg(QString::fromStdString(name))
-                       .arg(p.teeth)
-                       .arg(gi.coneAngle, 0, 'f', 2)
-                       .arg(gi.pitchDiameter * 1000, 0, 'f', 2)
-                       .arg(gi.outsideDiameter * 1000, 0, 'f', 2)
-                       .arg(gi.faceWidth * 1000, 0, 'f', 2)
-                       .arg(p.mateTeeth)
-                       .arg(double(p.mateTeeth) / p.teeth, 0, 'g', 4)
-                       .arg(gi.undercut ? QStringLiteral("Few teeth for this pressure angle: a cut gear would be undercut "
-                                                         "(not modelled). ")
-                                        : QString())
-                       .arg(m.aliveFaceCount());
-            if (t) text += QStringLiteral("<br>The mate of %1.").arg(QString::fromStdString(t->name));
-            if (!t && pair->isChecked()) {
-                GearParams q = p;
-                std::swap(q.teeth, q.mateTeeth);
-                Mesh m2;
-                std::string e2;
-                if (!buildGear(q, m2, nullptr, nullptr, &e2)) {
-                    text += QStringLiteral("<br>The other gear: ") + QString::fromStdString(e2);
-                    info->setText(text);
-                    bb->button(QDialogButtonBox::Ok)->setEnabled(false);
-                    dlg.adjustSize();
-                    return;
+        // (built on the preview's thread, with its mate meshing when both are placed: what it says comes when the
+        // shape does)
+        struct Made {
+            std::string name;
+            GearInfo gi;
+            int faces = 0;
+        };
+        auto made = std::make_shared<Made>();
+        const bool both = !t && pair->isChecked();
+        shape->request(
+            [p, both, made](Mesh& m, std::string& err) {
+                if (std::isnan(p.module) || std::isnan(p.pressureAngle)) return err = "Type a number.", false;
+                if (!buildGear(p, m, &made->name, &made->gi, &err)) return false;
+                made->faces = m.aliveFaceCount();
+                if (both) {
+                    GearParams q = p;
+                    std::swap(q.teeth, q.mateTeeth);
+                    Mesh m2;
+                    Mat4 rel;
+                    std::string e2;
+                    if (!buildGear(q, m2, nullptr, nullptr, &e2) || !gearMeshPlacement(p, q, rel, &e2))
+                        return err = "The other gear: " + (e2.empty() ? std::string("it cannot be built") : e2), false;
+                    appendMesh(m, m2, rel);
                 }
-            }
-        }
-        info->setText(text);
-        bb->button(QDialogButtonBox::Ok)->setEnabled(ok);
+                return true;
+            },
+            [&, p, made](bool ok, const std::string& err, const Mesh&) {
+                QString text;
+                if (!ok) text = err.empty() ? QStringLiteral("Type a number.") : QString::fromStdString(err);
+                else {
+                    const GearInfo& gi = made->gi;
+                    text = QStringLiteral("<b>%1</b><br>%2 teeth, cone %3°, pitch Ø %4 mm, outside Ø %5 mm<br>"
+                                          "teeth %6 mm long; meshes at right angles with a %7-tooth bevel gear (ratio %8)<br>%9%10 faces")
+                               .arg(QString::fromStdString(made->name))
+                               .arg(p.teeth)
+                               .arg(gi.coneAngle, 0, 'f', 2)
+                               .arg(gi.pitchDiameter * 1000, 0, 'f', 2)
+                               .arg(gi.outsideDiameter * 1000, 0, 'f', 2)
+                               .arg(gi.faceWidth * 1000, 0, 'f', 2)
+                               .arg(p.mateTeeth)
+                               .arg(double(p.mateTeeth) / p.teeth, 0, 'g', 4)
+                               .arg(gi.undercut ? QStringLiteral("Few teeth for this pressure angle: a cut gear would be undercut "
+                                                                 "(not modelled). ")
+                                                : QString())
+                               .arg(made->faces);
+                    if (const GearRef* t = target()) text += QStringLiteral("<br>The mate of %1.").arg(QString::fromStdString(t->name));
+                }
+                info->setText(text);
+                bb->button(QDialogButtonBox::Ok)->setEnabled(ok);
+            });
         dlg.adjustSize();
     };
     QObject::connect(mode, &QComboBox::currentIndexChanged, &dlg, [&](int i) {
@@ -652,7 +699,7 @@ bool bevelDialog(QWidget* parent, PartChoice& choice, const std::vector<GearRef>
 
 // ---- propellers and impellers ---------------------------------------------------
 
-bool rotorDialog(QWidget* parent, PartFamily family, RotorParams& out) {
+bool rotorDialog(QWidget* parent, PartFamily family, RotorParams& out, ShapeView* view) {
     const bool prop = family == PartFamily::Propeller;
     QSettings settings;
     settings.beginGroup(prop ? QStringLiteral("part_propeller") : QStringLiteral("part_impeller"));
@@ -660,6 +707,7 @@ bool rotorDialog(QWidget* parent, PartFamily family, RotorParams& out) {
     dlg.setObjectName(QStringLiteral("PartDialog"));
     dlg.setWindowTitle(prop ? QStringLiteral("Propeller") : QStringLiteral("Impeller"));
     auto* fl = new QFormLayout(&dlg);
+    auto* shape = new ShapePreview(dlg, view);   // (the shape shown in the view, where Place puts it)
 
     struct Type {
         QString label;
@@ -875,7 +923,6 @@ bool rotorDialog(QWidget* parent, PartFamily family, RotorParams& out) {
     }
 
     // ---- what it will be ---------------------------------------------------------------
-    bool built = false, pending = false;
     auto layoutRows = [&] {
         const RotorParams p = params();
         for (const Num& n : nums) fl->setRowVisible(n.sb, n.show(p));
@@ -893,15 +940,18 @@ bool rotorDialog(QWidget* parent, PartFamily family, RotorParams& out) {
         auto* ol = qobject_cast<QLabel*>(fl->labelForField(outletWidth));
         if (ol) ol->setText(p.kind == RotorKind::RushtonTurbine ? QStringLiteral("Blade height:") : QStringLiteral("Blade height at the rim:"));
     };
+    // (built on the preview's thread a moment after typing pauses: what it says comes when the shape does)
     auto preview = [&] {
-        pending = false;
         const RotorParams p = params();
-        Mesh m;
-        std::string name, err;
-        RotorInfo ri;
-        QApplication::setOverrideCursor(Qt::WaitCursor);
-        built = buildRotor(p, m, &name, &ri, &err);
-        QApplication::restoreOverrideCursor();
+        struct Made {
+            std::string name;
+            RotorInfo ri;
+        };
+        auto made = std::make_shared<Made>();
+        shape->request([p, made](Mesh& m, std::string& err) { return buildRotor(p, m, &made->name, &made->ri, &err); },
+                       [&, p, made](bool built, const std::string& err, const Mesh& m) {
+        const std::string& name = made->name;
+        const RotorInfo& ri = made->ri;
         if (!built) {
             info->setText(QString::fromStdString(err));
         } else {
@@ -942,18 +992,12 @@ bool rotorDialog(QWidget* parent, PartFamily family, RotorParams& out) {
         }
         bb->button(QDialogButtonBox::Ok)->setEnabled(built);
         dlg.adjustSize();
+                       });
     };
-    // Building a rotor takes a moment: the preview waits for typing to pause.
-    QTimer timer;
-    timer.setSingleShot(true);
-    timer.setInterval(150);
-    QObject::connect(&timer, &QTimer::timeout, &dlg, preview);
     auto changed = [&] {
         if (loading) return;
         layoutRows();
-        pending = true;
-        info->setText(QStringLiteral("…"));
-        timer.start();
+        preview();
     };
     QObject::connect(type, &QComboBox::currentIndexChanged, &dlg, [&] {
         fill(typicalFor(diameter->value() / 1000));
@@ -983,14 +1027,7 @@ bool rotorDialog(QWidget* parent, PartFamily family, RotorParams& out) {
     for (QComboBox* c : {hand, section, nose}) QObject::connect(c, &QComboBox::currentIndexChanged, &dlg, changed);
     for (QCheckBox* c : {ducted, splitters}) QObject::connect(c, &QCheckBox::toggled, &dlg, changed);
     // Place: with what the fields say now, if it builds.
-    QObject::connect(bb, &QDialogButtonBox::accepted, &dlg, [&] {
-        if (pending) {
-            timer.stop();
-            preview();
-        }
-        if (built) dlg.accept();
-    });
-    QObject::connect(bb, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    shape->guardAccept(bb);
     layoutRows();
     preview();
     if (dlg.exec() != QDialog::Accepted) return false;
@@ -1013,21 +1050,21 @@ bool rotorDialog(QWidget* parent, PartFamily family, RotorParams& out) {
 
 } // namespace
 
-bool runPartDialog(QWidget* parent, PartFamily family, PartChoice& out, const std::vector<GearRef>& gears) {
+bool runPartDialog(QWidget* parent, PartFamily family, PartChoice& out, const std::vector<GearRef>& gears, ShapeView* view) {
     out = PartChoice();
     if (family == PartFamily::Propeller || family == PartFamily::Impeller) {
         out.rotor = true;
-        return rotorDialog(parent, family, out.rotorParams);
+        return rotorDialog(parent, family, out.rotorParams, view);
     }
     if (family == PartFamily::BevelGear) {
         out.gear = true;
-        return bevelDialog(parent, out, gears);
+        return bevelDialog(parent, out, gears, view);
     }
     if (family == PartFamily::SpurGear || family == PartFamily::Rack) {
         out.gear = true;
-        return gearDialog(parent, family, out, gears);
+        return gearDialog(parent, family, out, gears, view);
     }
-    return fastenerDialog(parent, family, out.fastener);
+    return fastenerDialog(parent, family, out.fastener, view);
 }
 
 std::string withGearTag(const std::string& extra, const GearParams& p) {

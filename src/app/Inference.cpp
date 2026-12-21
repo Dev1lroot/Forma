@@ -476,7 +476,7 @@ Id InferenceEngine::pickFace(double px, double py, double* tOut, const std::set<
             if (skip) continue;
         }
         double t;
-        if (doc_.style.backfaceCulling && !doc_.style.xray && F.normal.dot(r.dir) >= 0) continue; // not drawn
+        if ((doc_.style.backfaceCulling || doc_.style.xray) && F.normal.dot(r.dir) >= 0) continue; // not drawn
         if (m.rayFace(f, r, t) && t < bestT) {
             bestT = t;
             best = f;
@@ -520,7 +520,7 @@ Id InferenceEngine::pickInstance(double px, double py, double* tOut, Vec3* norma
             queryFrustum(bvh.faces, toLocal(hitF, xf), [&](Id f) {
                 if (m.faces[f].hidden || !rayHitsBox(boxes.faces[f], lr)) return;
                 double t;
-                if (doc_.style.backfaceCulling && !doc_.style.xray &&
+                if ((doc_.style.backfaceCulling || doc_.style.xray) &&
                     transformCovector(xf, m.faces[f].normal).dot(r.dir) >= 0) return; // not drawn
                 if (m.rayFace(f, lr, t) && t < bestT) {
                     bestT = t;
@@ -654,7 +654,7 @@ std::vector<InferenceEngine::FaceRef> InferenceEngine::worldFaces(const std::set
 }
 
 bool InferenceEngine::rayHitsFace(const FaceRef& f, const Ray& r, double& t) const {
-    if (doc_.style.backfaceCulling && !doc_.style.xray && f.plane.n.dot(r.dir) >= 0) return false; // not drawn
+    if ((doc_.style.backfaceCulling || doc_.style.xray) && f.plane.n.dot(r.dir) >= 0) return false; // not drawn
     // Same parameter t in world and definition coordinates.
     const Ray lr{f.inv.transformPoint(r.origin), f.inv.transformDir(r.dir)};
     if (!rayHitsBox(boxesOf(*f.mesh).faces[f.face], lr)) return false;
