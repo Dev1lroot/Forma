@@ -266,11 +266,11 @@ if(FORMA_BUILD_TESTS)
     target_link_libraries(forma_packing_tests PRIVATE forma_packing_solver animus)
     add_test(NAME packing COMMAND forma_packing_tests)
   endif()
-  # Windows has no rpath: the tests here find Animus' DLL (built in animus/) on their PATH.
+  # Windows has no rpath: the tests here find Animus' and forma_io's DLLs on their PATH.
   if(WIN32)
     foreach(t io api valve obm skp packing)
       if(TEST ${t})
-        set_tests_properties(${t} PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${CMAKE_BINARY_DIR}/animus")
+        set_tests_properties(${t} PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:animus>;PATH=path_list_prepend:$<TARGET_FILE_DIR:forma_io>")
       endif()
     endforeach()
   endif()
