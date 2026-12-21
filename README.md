@@ -34,6 +34,11 @@ code, formats or artwork); models are stored as open, documented JSON.
 **[API: drive Forma from scripts and agents →](API.md)** ·
 **[Downloads (Linux AppImage, Windows) →](https://github.com/Dev1lroot/Forma/releases)**
 
+## New in 0.5.2
+
+- **Languages:** French, Russian, German, Chinese and Spanish besides English, in
+  Window → Settings → Language ([how to translate](i18n/README.md)).
+
 ## New in 0.5.1
 
 - **Make Gears from Selected:** draw round parts where they belong, select them, and they

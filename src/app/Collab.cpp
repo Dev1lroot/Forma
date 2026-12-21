@@ -95,11 +95,11 @@ void MainWindow::buildCollab() {
 
     connect(session_, &Session::message, this, [this](const QString& m) {
         qInfo("%s", qPrintable(m));
-        statusBar()->showMessage(m, 6000);
+        say(m, 6000);
     });
     connect(session_, &Session::chat, this, [this](const QString& from, const QString& text) {
         qInfo("chat %s: %s", qPrintable(from), qPrintable(text));
-        statusBar()->showMessage(QStringLiteral("%1: %2").arg(from, text), 12000);
+        say(QStringLiteral("%1: %2").arg(from, text), 12000);
     });
     connect(session_, &Session::modeChanged, this, [this] { updateCollabUi(); updateUndoActions(); });
     connect(session_, &Session::peersChanged, this, [this] { updateCollabUi(); });
@@ -161,7 +161,7 @@ void MainWindow::buildCollab() {
     });
     m->addAction(QStringLiteral("&Copy API Socket Path"), this, [this] {
         QApplication::clipboard()->setText(session_->localApiPath());
-        statusBar()->showMessage(QStringLiteral("Copied: %1").arg(session_->localApiPath()), 4000);
+        say(QStringLiteral("Copied: %1").arg(session_->localApiPath()), 4000);
     });
     m->addAction(QStringLiteral("&Script Console"), QKeySequence(QStringLiteral("Ctrl+Alt+J")), this, [this] { showScriptConsole(); });
     connect(m, &QMenu::aboutToShow, this, [this] { updateCollabUi(); });

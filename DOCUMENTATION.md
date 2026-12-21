@@ -548,9 +548,13 @@ window starts; Reset to Defaults brings back the standard player.
 
 ## Settings
 
-Window → Settings: dark or light interface, duotone or full colour icons with your own
-two colours, font size and toolbar icon size. Window → Model Info: unit, display
-precision and length snapping.
+Window → Settings: the interface **language** (English, Français, Русский, Deutsch,
+中文, Español, or the system's), dark or light interface, duotone or full colour icons
+with your own two colours, font size and toolbar icon size. A new language applies when
+Forma starts again; the dialog offers to restart at once (the open model is reopened if it
+is saved). Window → Model Info: unit, display precision and length snapping.
+
+Translations are built in; how to add or improve one: [i18n/README.md](i18n/README.md).
 
 ## Keyboard
 

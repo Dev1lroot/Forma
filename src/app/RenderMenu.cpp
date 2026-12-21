@@ -266,7 +266,7 @@ bool MainWindow::captureView(Id camera, const QString& pathIn, QImage* out) {
         if (pathIn.isEmpty()) QMessageBox::warning(this, QStringLiteral("Capture View"), QStringLiteral("Could not write %1").arg(path));
         return false;
     }
-    statusBar()->showMessage(QStringLiteral("Saved %1 (%2 × %3)").arg(QDir::toNativeSeparators(path)).arg(img.width()).arg(img.height()), 6000);
+    say(QStringLiteral("Saved %1 (%2 × %3)").arg(QDir::toNativeSeparators(path)).arg(img.width()).arg(img.height()), 6000);
     return true;
 }
 

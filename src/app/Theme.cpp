@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "Theme.h"
 
+#include "I18n.h"
+
 #include <QApplication>
 #include <QColorDialog>
 #include <QComboBox>
+#include <QLocale>
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
@@ -304,6 +307,25 @@ SettingsDialog::SettingsDialog(QWidget* parent) : QDialog(parent) {
     auto* form = new QFormLayout;
     lay->addLayout(form);
 
+    language_ = new QComboBox(this);
+    language_->setObjectName(QStringLiteral("settingsLanguage"));
+    language_->setProperty("i18nSkip", true); // (each language in its own words)
+    for (const i18n::Language& l : i18n::languages()) {
+        QString name = l.name;
+        if (l.code.isEmpty()) {
+            // "System (Русский)": what the system's is, in its own words
+            const QString sys = QLocale::system().name().left(2).toLower();
+            QString sysName = QStringLiteral("English");
+            for (const i18n::Language& m : i18n::languages())
+                if (m.code == sys) sysName = m.name;
+            name = i18n::tr(QStringLiteral("System")) + QStringLiteral(" (") + sysName + QStringLiteral(")");
+        }
+        language_->addItem(name, l.code);
+    }
+    language_->setCurrentIndex(std::max(0, language_->findData(i18n::chosen())));
+    language_->setToolTip(QStringLiteral("The language of menus, panels and dialogs. It changes when Forma starts again."));
+    form->addRow(QStringLiteral("Language:"), language_);
+
     theme_ = new QComboBox(this);
     theme_->addItems({QStringLiteral("Dark"), QStringLiteral("Light")});
     form->addRow(QStringLiteral("Interface:"), theme_);
@@ -355,7 +377,15 @@ SettingsDialog::SettingsDialog(QWidget* parent) : QDialog(parent) {
 
     auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel | QDialogButtonBox::RestoreDefaults, this);
     lay->addWidget(box);
-    connect(box, &QDialogButtonBox::accepted, this, [this] { edit_.save(); accept(); });
+    connect(box, &QDialogButtonBox::accepted, this, [this] {
+        edit_.save();
+        const QString code = language_->currentData().toString();
+        if (code != i18n::chosen()) {
+            i18n::choose(code);
+            languageChanged_ = true;
+        }
+        accept();
+    });
     connect(box, &QDialogButtonBox::rejected, this, &SettingsDialog::reject);
     connect(box->button(QDialogButtonBox::RestoreDefaults), &QPushButton::clicked, this, [this] { edit_ = ThemeSettings(); refresh(); });
 

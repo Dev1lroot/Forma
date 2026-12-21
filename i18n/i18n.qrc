@@ -1,0 +1,9 @@
+<RCC>
+  <qresource prefix="/i18n">
+    <file>fr.json</file>
+    <file>ru.json</file>
+    <file>de.json</file>
+    <file>zh.json</file>
+    <file>es.json</file>
+  </qresource>
+</RCC>

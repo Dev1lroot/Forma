@@ -1,0 +1,234 @@
+# English	Français	Русский	Deutsch	中文	Español
+Width:	Largeur :	Ширина:	Breite:	宽度：	Ancho:
+Height:	Hauteur :	Высота:	Höhe:	高度：	Alto:
+Height	Hauteur	Высота	Höhe	高度	Altura
+Length	Longueur	Длина	Länge	长度	Longitud
+Length:	Longueur :	Длина:	Länge:	长度：	Longitud:
+Depth:	Profondeur :	Глубина:	Tiefe:	深度：	Profundidad:
+Radius	Rayon	Радиус	Radius	半径	Radio
+Radius:	Rayon :	Радиус:	Radius:	半径：	Radio:
+Edge	Arête	Ребро	Kante	边	Arista
+Edge length	Longueur d'arête	Длина ребра	Kantenlänge	边长	Longitud de arista
+Size by:	Taille par :	Размер по:	Größe nach:	尺寸依据：	Tamaño por:
+Diameter:	Diamètre :	Диаметр:	Durchmesser:	直径：	Diámetro:
+Thickness:	Épaisseur :	Толщина:	Dicke:	厚度：	Espesor:
+Segments	Segments	Сегменты	Segmente	段数	Segmentos
+Segments:	Segments :	Сегменты:	Segmente:	段数：	Segmentos:
+Segments around:	Segments autour :	Сегментов по кругу:	Segmente ringsum:	环向段数：	Segmentos alrededor:
+Sides	Côtés	Стороны	Seiten	边数	Lados
+Size:	Taille :	Размер:	Größe:	尺寸：	Tamaño:
+Shape	Forme	Форма	Form	形状	Forma
+Width (red, X):	Largeur (rouge, X) :	Ширина (красная, X):	Breite (rot, X):	宽度（红，X）：	Ancho (rojo, X):
+Length (green, Y):	Longueur (vert, Y) :	Длина (зелёная, Y):	Länge (grün, Y):	长度（绿，Y）：	Largo (verde, Y):
+Height (blue, Z):	Hauteur (bleu, Z) :	Высота (синяя, Z):	Höhe (blau, Z):	高度（蓝，Z）：	Alto (azul, Z):
+W (red):	L (rouge) :	Ш (красная):	B (rot):	宽（红）：	An (rojo):
+L (green):	P (vert) :	Д (зелёная):	L (grün):	长（绿）：	La (verde):
+H (blue):	H (bleu) :	В (синяя):	H (blau):	高（蓝）：	Al (azul):
+Keep proportions	Conserver les proportions	Сохранять пропорции	Proportionen beibehalten	保持比例	Mantener proporciones
+Changing one size changes the other two by the same ratio	Changer une taille change les deux autres dans la même proportion	Изменение одного размера меняет два других в той же пропорции	Eine Größe ändert die anderen zwei im selben Verhältnis	更改一个尺寸时，另外两个按相同比例变化	Cambiar un tamaño cambia los otros dos en la misma proporción
+Keep in place:	Garder en place :	Неподвижная точка:	Festhalten:	保持位置：	Mantener en su sitio:
+The point of the box that stays where it is	Le point de la boîte qui reste en place	Точка габарита, которая остаётся на месте	Der Punkt der Box, der an seinem Platz bleibt	包围盒中保持不动的点	El punto de la caja que se queda donde está
+Centre	Centre	Центр	Mitte	中心	Centro
+Bottom centre	Centre du bas	Центр снизу	Mitte unten	底部中心	Centro inferior
+Corner	Coin	Угол	Ecke	角	Esquina
+Corner angle:	Angle de coin :	Угол:	Eckwinkel:	角度：	Ángulo de esquina:
+Angle	Angle	Угол	Winkel	角度	Ángulo
+Rotation:	Rotation :	Поворот:	Drehung:	旋转：	Rotación:
+Turn about X:	Tourner autour de X :	Поворот вокруг X:	Drehen um X:	绕 X 旋转：	Girar sobre X:
+Turn about Y:	Tourner autour de Y :	Поворот вокруг Y:	Drehen um Y:	绕 Y 旋转：	Girar sobre Y:
+Turn about Z:	Tourner autour de Z :	Поворот вокруг Z:	Drehen um Z:	绕 Z 旋转：	Girar sobre Z:
+Direction:	Direction :	Направление:	Richtung:	方向：	Dirección:
+Distance	Distance	Расстояние	Abstand	距离	Distancia
+Distance:	Distance :	Расстояние:	Abstand:	距离：	Distancia:
+Position (m):	Position (m) :	Положение (м):	Position (m):	位置（米）：	Posición (m):
+Aim at (m):	Viser (m) :	Направить на (м):	Zielen auf (m):	对准（米）：	Apuntar a (m):
+Range:	Portée :	Дальность:	Reichweite:	范围：	Alcance:
+Brightness:	Luminosité :	Яркость:	Helligkeit:	亮度：	Brillo:
+Color	Couleur	Цвет	Farbe	颜色	Color
+Color:	Couleur :	Цвет:	Farbe:	颜色：	Color:
+Color…	Couleur…	Цвет…	Farbe…	颜色…	Color…
+Colour	Couleur	Цвет	Farbe	颜色	Color
+Colour:	Couleur :	Цвет:	Farbe:	颜色：	Color:
+Own colour	Couleur propre	Свой цвет	Eigene Farbe	自定义颜色	Color propio
+Background:	Arrière-plan :	Фон:	Hintergrund:	背景：	Fondo:
+Quality:	Qualité :	Качество:	Qualität:	质量：	Calidad:
+Detail:	Détail :	Детализация:	Detail:	细节：	Detalle:
+Coarse	Grossier	Грубо	Grob	粗糙	Grueso
+Fine	Fin	Мелко	Fein	精细	Fino
+Very fine	Très fin	Очень мелко	Sehr fein	非常精细	Muy fino
+Draft	Brouillon	Черновик	Entwurf	草稿	Borrador
+Pitch:	Pas :	Шаг:	Steigung:	螺距：	Paso:
+Hand:	Sens :	Направление:	Richtung:	旋向：	Sentido:
+Right hand	Droite	Правая	Rechtsgängig	右旋	A derechas
+Left hand	Gauche	Левая	Linksgängig	左旋	A izquierdas
+Right-hand	À droite	Правая	Rechtsgängig	右旋	A derechas
+Left-hand	À gauche	Левая	Linksgängig	左旋	A izquierdas
+Left-hand thread	Filetage à gauche	Левая резьба	Linksgewinde	左旋螺纹	Rosca a izquierdas
+Left-hand threads	Filetages à gauche	Левые резьбы	Linksgewinde	左旋螺纹	Roscas a izquierdas
+Metric (ISO 60°)	Métrique (ISO 60°)	Метрическая (ISO 60°)	Metrisch (ISO 60°)	公制（ISO 60°）	Métrica (ISO 60°)
+Trapezoid	Trapézoïdal	Трапецеидальная	Trapez	梯形	Trapezoidal
+Square	Carré	Прямоугольная	Quadratisch	方形	Cuadrada
+Sawtooth	Dents de scie	Упорная	Sägezahn	锯齿形	Diente de sierra
+Profile:	Profil :	Профиль:	Profil:	轮廓：	Perfil:
+Starts:	Filets :	Заходы:	Gänge:	头数：	Entradas:
+Fine (0.75 mm)	Fin (0,75 mm)	Мелкий (0,75 мм)	Fein (0,75 mm)	细牙（0.75 mm）	Fino (0,75 mm)
+Length (mm):	Longueur (mm) :	Длина (мм):	Länge (mm):	长度（mm）：	Longitud (mm):
+Length under head (mm):	Longueur sous tête (mm) :	Длина под головкой (мм):	Länge unter Kopf (mm):	头下长度（mm）：	Longitud bajo la cabeza (mm):
+Head	Tête	Головка	Kopf	头部	Cabeza
+Distance from one turn of the thread to the next.	Distance d'un tour de filet au suivant.	Расстояние от одного витка резьбы до следующего.	Abstand von einem Gewindegang zum nächsten.	螺纹相邻两圈之间的距离。	Distancia de una vuelta de la rosca a la siguiente.
+Thread on %1	Filetage sur %1	Резьба на %1	Gewinde auf %1	螺纹：%1	Rosca en %1
+Screw Thread: %1	Filetage : %1	Резьба: %1	Gewinde: %1	螺纹：%1	Rosca: %1
+Gear	Engrenage	Шестерня	Zahnrad	齿轮	Engranaje
+Wheel	Roue	Колесо	Rad	轮	Rueda
+Worm (threaded rod)	Vis sans fin (tige filetée)	Червяк (резьбовой стержень)	Schnecke (Gewindestange)	蜗杆（螺纹杆）	Tornillo sin fin (varilla roscada)
+Worm wheel	Roue à vis sans fin	Червячное колесо	Schneckenrad	蜗轮	Rueda helicoidal
+Lead screw (actuator rod)	Vis mère (tige d'actionneur)	Ходовой винт (шток привода)	Leitspindel (Antriebsstange)	丝杠（执行杆）	Husillo (varilla de actuador)
+Leave as it is	Laisser tel quel	Оставить как есть	So lassen	保持原样	Dejar como está
+Plain geometry	Géométrie simple	Простая геометрия	Einfache Geometrie	普通几何体	Geometría simple
+Part	Pièce	Деталь	Teil	零件	Pieza
+part	pièce	деталь	Teil	零件	pieza
+parts	pièces	детали	Teile	零件	piezas
+Becomes	Devient	Становится	Wird	变为	Se convierte en
+Tooth size:	Taille des dents :	Размер зуба:	Zahngröße:	齿大小：	Tamaño de diente:
+Tooth size (module):	Taille des dents (module) :	Размер зуба (модуль):	Zahngröße (Modul):	齿大小（模数）：	Tamaño de diente (módulo):
+Tooth size, module (mm):	Taille des dents, module (mm) :	Размер зуба, модуль (мм):	Zahngröße, Modul (mm):	齿大小，模数（mm）：	Tamaño de diente, módulo (mm):
+Standard tooth size	Taille de dent standard	Стандартный размер зуба	Standardzahngröße	标准齿大小	Tamaño de diente estándar
+Module:	Module :	Модуль:	Modul:	模数：	Módulo:
+Teeth:	Dents :	Зубья:	Zähne:	齿数：	Dientes:
+Number of teeth	Nombre de dents	Число зубьев	Zähnezahl	齿数	Número de dientes
+Module and number of teeth (engineering)	Module et nombre de dents (ingénierie)	Модуль и число зубьев (инженерно)	Modul und Zähnezahl (Technik)	模数和齿数（工程）	Módulo y número de dientes (ingeniería)
+Size (the number of teeth follows)	Taille (le nombre de dents suit)	Размер (число зубьев подбирается)	Größe (die Zähnezahl folgt)	尺寸（齿数随之确定）	Tamaño (el número de dientes se ajusta)
+Choose by:	Choisir par :	Выбирать по:	Wählen nach:	选择依据：	Elegir por:
+Fit to:	Ajuster à :	Подогнать к:	Anpassen an:	适配：	Ajustar a:
+Nothing: start a new gear set	Rien : commencer un nouveau train	Ничего: новый набор шестерён	Nichts: neuen Radsatz beginnen	无：开始新的齿轮组	Nada: empezar un nuevo tren
+Place it next to the selected gear, meshing	Le placer à côté de l'engrenage sélectionné, en prise	Поставить рядом с выделенной шестернёй, в зацеплении	Neben das gewählte Zahnrad setzen, im Eingriff	放在所选齿轮旁并啮合	Colocarlo junto al engranaje seleccionado, engranado
+Pressure angle:	Angle de pression :	Угол зацепления:	Eingriffswinkel:	压力角：	Ángulo de presión:
+Pressure angle (°):	Angle de pression (°) :	Угол зацепления (°):	Eingriffswinkel (°):	压力角（°）：	Ángulo de presión (°):
+Backlash:	Jeu :	Боковой зазор:	Flankenspiel:	侧隙：	Juego:
+Clearance:	Jeu radial :	Зазор:	Spiel:	间隙：	Holgura:
+Shaft hole:	Trou d'arbre :	Отверстие под вал:	Wellenbohrung:	轴孔：	Agujero del eje:
+The hole for the shaft.	Le trou pour l'arbre.	Отверстие для вала.	Die Bohrung für die Welle.	用于轴的孔。	El agujero para el eje.
+Teeth slant:	Inclinaison des dents :	Наклон зубьев:	Schrägung:	齿倾斜：	Inclinación de dientes:
+Teeth slant (helix):	Inclinaison des dents (hélice) :	Наклон зубьев (спираль):	Schrägung (Helix):	齿倾斜（螺旋）：	Inclinación de dientes (hélice):
+Tooth depth:	Profondeur des dents :	Высота зуба:	Zahntiefe:	齿深：	Profundidad del diente:
+Tooth shape:	Forme des dents :	Форма зуба:	Zahnform:	齿形：	Forma del diente:
+Tooth width:	Largeur des dents :	Ширина зуба:	Zahnbreite:	齿宽：	Ancho del diente:
+Touching within:	Contact à moins de :	Касание в пределах:	Berührung innerhalb:	接触容差：	Tocando a menos de:
+Teeth all along each part	Dents sur toute la longueur de chaque pièce	Зубья по всей длине каждой детали	Zähne über die ganze Länge jedes Teils	每个零件全长都有齿	Dientes a lo largo de cada pieza
+Resize circles to whole teeth	Redimensionner les cercles à des dents entières	Подогнать окружности под целое число зубьев	Kreise auf ganze Zähne anpassen	调整圆以适合整数齿	Ajustar círculos a dientes enteros
+Worm starts:	Filets de la vis sans fin :	Заходов червяка:	Schneckengänge:	蜗杆头数：	Entradas del tornillo sin fin:
+Lead screw pitch:	Pas de la vis mère :	Шаг ходового винта:	Steigung der Leitspindel:	丝杠螺距：	Paso del husillo:
+Lead screw starts:	Filets de la vis mère :	Заходов ходового винта:	Gänge der Leitspindel:	丝杠头数：	Entradas del husillo:
+Turning:	Rotation :	Вращение:	Drehung:	转动：	Giro:
+Try it, turn:	Essayez, tournez :	Попробуйте, вращайте:	Ausprobieren, drehen:	试试，转动：	Pruébelo, gire:
+Largest that fits	Le plus grand qui convient	Наибольший подходящий	Größtes, das passt	可容纳的最大值	El mayor que cabe
+Smallest that reads well	Le plus petit bien lisible	Наименьший различимый	Kleinstes gut erkennbares	清晰可见的最小值	El menor que se distingue bien
+Other: the module in the engineering settings	Autre : le module des paramètres d'ingénierie	Другое: модуль из инженерных настроек	Andere: das Modul in den technischen Einstellungen	其他：工程设置中的模数	Otro: el módulo de los ajustes de ingeniería
+Teeth outward	Dents vers l'extérieur	Зубья наружу	Zähne nach außen	齿朝外	Dientes hacia fuera
+Notches inward	Crans vers l'intérieur	Пазы внутрь	Kerben nach innen	槽朝内	Muescas hacia dentro
+Teeth on the inner outlines as well (an internal gear).	Dents aussi sur les contours intérieurs (engrenage intérieur).	Зубья и на внутренних контурах (внутреннее зацепление).	Zähne auch an den inneren Umrissen (Hohlrad).	内轮廓上也有齿（内齿轮）。	Dientes también en los contornos interiores (engranaje interior).
+Height of a tooth, or depth of a notch.	Hauteur d'une dent ou profondeur d'un cran.	Высота зуба или глубина паза.	Höhe eines Zahns oder Tiefe einer Kerbe.	齿高或槽深。	Altura de un diente o profundidad de una muesca.
+Distance between teeth	Distance entre les dents	Расстояние между зубьями	Abstand zwischen den Zähnen	齿间距	Distancia entre dientes
+Distance between teeth:	Distance entre les dents :	Расстояние между зубьями:	Abstand zwischen den Zähnen:	齿间距：	Distancia entre dientes:
+Spacing by:	Espacement par :	Шаг по:	Abstand nach:	间距依据：	Espaciado por:
+Turns the teeth along a closed curve, in parts of one tooth.	Fait tourner les dents le long d'une courbe fermée, en fractions de dent.	Сдвигает зубья вдоль замкнутой кривой, в долях зуба.	Dreht die Zähne entlang einer geschlossenen Kurve, in Bruchteilen eines Zahns.	沿闭合曲线转动齿，以一个齿为单位。	Gira los dientes a lo largo de una curva cerrada, en fracciones de diente.
+Straight	Droit	Прямые	Gerade	直线	Recto
+Rounded	Arrondi	Скруглённые	Abgerundet	圆角	Redondeado
+Rounded (knuckle)	Arrondi (rond)	Скруглённый (круглый)	Abgerundet (Rund)	圆形（圆头）	Redondeado (nudillo)
+Round pegs	Chevilles rondes	Круглые штифты	Runde Zapfen	圆销	Clavijas redondas
+Square keys	Clavettes carrées	Квадратные шпонки	Vierkantkeile	方键	Chavetas cuadradas
+Ribs	Nervures	Рёбра	Rippen	肋条	Nervios
+Peg diameter, key or rib width.	Diamètre de cheville, largeur de clavette ou de nervure.	Диаметр штифта, ширина шпонки или ребра.	Zapfendurchmesser, Keil- oder Rippenbreite.	销直径、键或肋的宽度。	Diámetro de clavija, ancho de chaveta o nervio.
+Rounded profile steps:	Pas du profil arrondi :	Шаги скруглённого профиля:	Schritte des runden Profils:	圆形轮廓步数：	Pasos del perfil redondeado:
+Flank pieces:	Segments de flanc :	Сегментов боковой стороны:	Flankensegmente:	齿面分段：	Segmentos del flanco:
+Pieces of a rounded tooth or a curved flank.	Segments d'une dent arrondie ou d'un flanc courbe.	Сегменты скруглённого зуба или изогнутой стороны.	Segmente eines runden Zahns oder einer gekrümmten Flanke.	圆齿或曲面齿面的分段数。	Segmentos de un diente redondeado o un flanco curvo.
+Pieces around the hub and discs.	Segments autour du moyeu et des disques.	Сегменты вокруг ступицы и дисков.	Segmente um Nabe und Scheiben.	轮毂和圆盘周围的分段数。	Segmentos alrededor del cubo y los discos.
+Height to pitch line:	Hauteur jusqu'à la ligne primitive :	Высота до делительной линии:	Höhe bis zur Teilungslinie:	到节线的高度：	Altura hasta la línea primitiva:
+Bevel Gear Pair %1	Paire d'engrenages coniques %1	Пара конических колёс %1	Kegelradpaar %1	锥齿轮对 %1	Par de engranajes cónicos %1
+Spur Gear %1	Engrenage droit %1	Цилиндрическое колесо %1	Stirnrad %1	直齿轮 %1	Engranaje recto %1
+Cone angle:	Angle du cône :	Угол конуса:	Kegelwinkel:	锥角：	Ángulo del cono:
+Blades:	Pales :	Лопасти:	Blätter:	叶片数：	Palas:
+Blade angle:	Angle des pales :	Угол лопасти:	Blattwinkel:	叶片角：	Ángulo de pala:
+Blade width:	Largeur des pales :	Ширина лопасти:	Blattbreite:	叶片宽度：	Ancho de pala:
+Blade thickness:	Épaisseur des pales :	Толщина лопасти:	Blattdicke:	叶片厚度：	Espesor de pala:
+Blade section:	Section des pales :	Сечение лопасти:	Blattquerschnitt:	叶片截面：	Sección de pala:
+Blade height at the eye:	Hauteur des pales à l'œillard :	Высота лопасти на входе:	Blatthöhe am Einlauf:	进口处叶片高度：	Altura de pala en el ojo:
+Blade height at the rim:	Hauteur des pales à la périphérie :	Высота лопасти на ободе:	Blatthöhe am Rand:	边缘处叶片高度：	Altura de pala en el borde:
+Blade to the circle at the eye: 90° radial.	Pale par rapport au cercle à l'œillard : 90° = radiale.	Угол лопасти к окружности на входе: 90° — радиально.	Blatt zum Kreis am Einlauf: 90° radial.	进口处叶片与圆的夹角：90° 为径向。	Pala respecto al círculo en el ojo: 90° radial.
+Pieces across a blade:	Segments en travers d'une pale :	Сегментов поперёк лопасти:	Segmente quer über ein Blatt:	叶片横向分段：	Segmentos a lo ancho de la pala:
+Pieces along a blade:	Segments le long d'une pale :	Сегментов вдоль лопасти:	Segmente entlang eines Blatts:	叶片纵向分段：	Segmentos a lo largo de la pala:
+Thickness at the root:	Épaisseur à l'emplanture :	Толщина у корня:	Dicke an der Wurzel:	根部厚度：	Espesor en la raíz:
+Thickness at the tip:	Épaisseur en bout :	Толщина на конце:	Dicke an der Spitze:	尖端厚度：	Espesor en la punta:
+Tip width:	Largeur en bout :	Ширина на конце:	Spitzenbreite:	尖端宽度：	Ancho en la punta:
+Camber:	Cambrure :	Кривизна:	Wölbung:	弯度：	Curvatura:
+Rake:	Inclinaison :	Наклон:	Neigung:	后倾：	Inclinación:
+Skew:	Flèche :	Саблевидность:	Sichelung:	侧斜：	Sesgo:
+Hub diameter:	Diamètre du moyeu :	Диаметр ступицы:	Nabendurchmesser:	轮毂直径：	Diámetro del cubo:
+Hub length:	Longueur du moyeu :	Длина ступицы:	Nabenlänge:	轮毂长度：	Longitud del cubo:
+Hub height:	Hauteur du moyeu :	Высота ступицы:	Nabenhöhe:	轮毂高度：	Altura del cubo:
+Hub end:	Extrémité du moyeu :	Торец ступицы:	Nabenende:	轮毂端部：	Extremo del cubo:
+Eye (inlet) diameter:	Diamètre de l'œillard (entrée) :	Диаметр входа:	Einlaufdurchmesser:	进口直径：	Diámetro del ojo (entrada):
+Eye height:	Hauteur de l'œillard :	Высота входа:	Einlaufhöhe:	进口高度：	Altura del ojo:
+Inlet angle β1:	Angle d'entrée β1 :	Входной угол β1:	Eintrittswinkel β1:	进口角 β1：	Ángulo de entrada β1:
+Outlet angle β2:	Angle de sortie β2 :	Выходной угол β2:	Austrittswinkel β2:	出口角 β2：	Ángulo de salida β2:
+Disc thickness:	Épaisseur du disque :	Толщина диска:	Scheibendicke:	圆盘厚度：	Espesor del disco:
+Duct length:	Longueur de la gaine :	Длина кожуха:	Kanallänge:	导管长度：	Longitud del conducto:
+Duct wall:	Paroi de la gaine :	Стенка кожуха:	Kanalwand:	导管壁厚：	Pared del conducto:
+In a duct	Dans une gaine	В кожухе	In einem Kanal	在导管中	En un conducto
+Airfoil	Profil aérodynamique	Аэродинамический профиль	Tragflächenprofil	翼型	Perfil aerodinámico
+Flat plate	Plaque plate	Плоская пластина	Flache Platte	平板	Placa plana
+Ogival	Ogival	Оживальный	Ogival	尖拱形	Ojival
+Closed impeller	Turbine fermée	Закрытая крыльчатка	Geschlossenes Laufrad	闭式叶轮	Impulsor cerrado
+Open impeller	Turbine ouverte	Открытая крыльчатка	Offenes Laufrad	开式叶轮	Impulsor abierto
+Semi-open impeller	Turbine semi-ouverte	Полуоткрытая крыльчатка	Halboffenes Laufrad	半开式叶轮	Impulsor semiabierto
+Rushton turbine	Turbine Rushton	Турбина Раштона	Rushton-Turbine	Rushton 涡轮	Turbina Rushton
+Pitched-blade turbine	Turbine à pales inclinées	Турбина с наклонными лопастями	Schrägblattrührer	斜叶涡轮	Turbina de palas inclinadas
+Splitter blades (a short one between each two)	Pales intercalaires (une courte entre chaque paire)	Промежуточные лопасти (короткая между каждыми двумя)	Zwischenschaufeln (eine kurze zwischen je zwei)	分流叶片（每两片之间一片短叶片）	Palas divisoras (una corta entre cada dos)
+Spinner in front	Cône devant	Кок спереди	Spinner vorne	前置整流罩	Cono delantero
+Boss cap behind	Chapeau de moyeu derrière	Колпак ступицы сзади	Nabenkappe hinten	后置轮毂帽	Tapa del cubo detrás
+How far the blades lean back along the axis.	De combien les pales s'inclinent en arrière le long de l'axe.	Насколько лопасти отклонены назад вдоль оси.	Wie weit die Blätter entlang der Achse nach hinten geneigt sind.	叶片沿轴向后倾的程度。	Cuánto se inclinan las palas hacia atrás a lo largo del eje.
+How much the blade is curved, of its width (0: straight).	Courbure de la pale, en part de sa largeur (0 : droite).	Насколько изогнута лопасть, в долях ширины (0 — прямая).	Wie stark das Blatt gewölbt ist, bezogen auf seine Breite (0: gerade).	叶片弯曲程度，相对其宽度（0：平直）。	Cuánto se curva la pala, respecto a su ancho (0: recta).
+Off: it comes on the cursor like any part.	Désactivé : il arrive sur le curseur comme toute pièce.	Выкл.: появится на курсоре, как любая деталь.	Aus: Es hängt wie jedes Teil am Mauszeiger.	关闭：它像其他零件一样跟随光标。	Desactivado: aparece en el cursor como cualquier pieza.
+Typical Proportions	Proportions typiques	Типичные пропорции	Typische Proportionen	典型比例	Proporciones típicas
+Use a preset…	Utiliser un préréglage…	Взять пресет…	Vorgabe verwenden…	使用预设…	Usar un ajuste…
+Mapping:	Placage :	Проекция:	Abbildung:	映射：	Mapeo:
+Planar projection	Projection plane	Плоская проекция	Planare Projektion	平面投影	Proyección plana
+Box projection	Projection cubique	Кубическая проекция	Quaderprojektion	盒形投影	Proyección en caja
+One surface (follows curves)	Une surface (suit les courbes)	Одна поверхность (по кривизне)	Eine Fläche (folgt Kurven)	单一表面（随曲面）	Una superficie (sigue las curvas)
+Tile size:	Taille de tuile :	Размер плитки:	Kachelgröße:	平铺尺寸：	Tamaño de mosaico:
+Tiling	Répétition	Повтор	Kachelung	平铺	Mosaico
+Real-world width of one tile of the images	Largeur réelle d'une tuile des images	Реальная ширина одной плитки изображений	Reale Breite einer Bildkachel	图像单块的实际宽度	Ancho real de un mosaico de las imágenes
+Real-world height of one tile of the images	Hauteur réelle d'une tuile des images	Реальная высота одной плитки изображений	Reale Höhe einer Bildkachel	图像单块的实际高度	Alto real de un mosaico de las imágenes
+Color Image	Image de couleur	Изображение цвета	Farbbild	颜色贴图	Imagen de color
+Opacity	Opacité	Непрозрачность	Deckkraft	不透明度	Opacidad
+Opacity Image	Image d'opacité	Изображение непрозрачности	Deckkraftbild	不透明度贴图	Imagen de opacidad
+Roughness	Rugosité	Шероховатость	Rauheit	粗糙度	Rugosidad
+Roughness:	Rugosité :	Шероховатость:	Rauheit:	粗糙度：	Rugosidad:
+Metallic	Métallique	Металличность	Metallisch	金属度	Metálico
+Emission	Émission	Свечение	Emission	自发光	Emisión
+Glow	Lueur	Свечение	Leuchten	辉光	Brillo
+Fine bumps that catch the light.	Fines bosses qui accrochent la lumière.	Мелкие неровности, ловящие свет.	Feine Unebenheiten, die das Licht einfangen.	捕捉光线的细小凹凸。	Pequeños relieves que captan la luz.
+Real depth seen from an angle; white is high.	Profondeur réelle vue en biais ; le blanc est haut.	Реальная глубина при взгляде под углом; белое — высоко.	Echte Tiefe von der Seite gesehen; Weiß ist hoch.	从斜角看到的真实深度；白色为高。	Profundidad real vista en ángulo; el blanco es alto.
+Dark parts of the image are see-through.	Les parties sombres de l'image sont transparentes.	Тёмные части изображения прозрачны.	Dunkle Bildteile sind durchsichtig.	图像的暗部透明。	Las partes oscuras de la imagen son transparentes.
+0 is a mirror, 1 is fully matte. An image multiplies it.	0 est un miroir, 1 est totalement mat. Une image le multiplie.	0 — зеркало, 1 — полностью матовый. Изображение умножает значение.	0 ist ein Spiegel, 1 ist völlig matt. Ein Bild multipliziert es.	0 为镜面，1 为完全哑光。图像与之相乘。	0 es un espejo, 1 totalmente mate. Una imagen lo multiplica.
+The strength mixes between the color (0) and the image (1).	L'intensité mélange la couleur (0) et l'image (1).	Сила смешивает цвет (0) и изображение (1).	Die Stärke mischt zwischen Farbe (0) und Bild (1).	强度在颜色（0）与图像（1）之间混合。	La intensidad mezcla entre el color (0) y la imagen (1).
+Click to choose the %1 image, or drop one here	Cliquez pour choisir l'image %1, ou déposez-en une ici	Щёлкните, чтобы выбрать изображение «%1», или перетащите его сюда	Klicken, um das Bild %1 zu wählen, oder hier ablegen	点击选择 %1 图像，或拖放到此处	Haga clic para elegir la imagen %1, o suéltela aquí
+Remove the image	Retirer l'image	Убрать изображение	Bild entfernen	移除图像	Quitar la imagen
+Add Maps…	Ajouter des cartes…	Добавить карты…	Maps hinzufügen…	添加贴图…	Añadir mapas…
+Add Texture Folder…	Ajouter un dossier de textures…	Добавить папку текстур…	Texturordner hinzufügen…	添加纹理文件夹…	Añadir carpeta de texturas…
+New From Images…	Nouveau depuis des images…	Создать из изображений…	Neu aus Bildern…	从图像新建…	Nuevo desde imágenes…
+Create Material	Créer un matériau	Создать материал	Material erstellen	创建材质	Crear material
+Start a new material and edit it here	Commencer un nouveau matériau et le modifier ici	Создать новый материал и редактировать его здесь	Neues Material beginnen und hier bearbeiten	新建材质并在此编辑	Empezar un nuevo material y editarlo aquí
+Edit in Materia	Modifier dans Materia	Редактировать в Materia	In Materia bearbeiten	在 Materia 中编辑	Editar en Materia
+Open the large Material Browser with search	Ouvrir le grand navigateur de matériaux avec recherche	Открыть большой браузер материалов с поиском	Großen Materialbrowser mit Suche öffnen	打开带搜索的大型材质浏览器	Abrir el explorador grande de materiales con búsqueda
+To Library	Vers la bibliothèque	В библиотеку	In die Bibliothek	存入库	A la biblioteca
+PBR Materials	Matériaux PBR	PBR-материалы	PBR-Materialien	PBR 材质	Materiales PBR
+Pasted image	Image collée	Вставленное изображение	Eingefügtes Bild	粘贴的图像	Imagen pegada
+Use custom shader	Utiliser un shader personnalisé	Свой шейдер	Eigenen Shader verwenden	使用自定义着色器	Usar sombreador propio
+Compile and Apply	Compiler et appliquer	Скомпилировать и применить	Kompilieren und anwenden	编译并应用	Compilar y aplicar
+Load .frag…	Charger .frag…	Загрузить .frag…	.frag laden…	加载 .frag…	Cargar .frag…
+Reset to Template	Revenir au modèle	Сбросить к шаблону	Auf Vorlage zurücksetzen	重置为模板	Restablecer a la plantilla
+Edit in a larger window, better for shader code	Modifier dans une fenêtre plus grande, mieux pour le code de shader	Редактировать в большом окне, удобнее для кода шейдера	In einem größeren Fenster bearbeiten, besser für Shadercode	在更大的窗口中编辑，更适合着色器代码	Editar en una ventana más grande, mejor para código de sombreador
+Underwater shader	Shader sous-marin	Подводный шейдер	Unterwasser-Shader	水下着色器	Sombreador submarino
+Water	Eau	Вода	Wasser	水	Agua
+Transparent (uses s.alpha)	Transparent (utilise s.alpha)	Прозрачный (использует s.alpha)	Transparent (nutzt s.alpha)	透明（使用 s.alpha）	Transparente (usa s.alpha)

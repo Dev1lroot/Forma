@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "SelfTest.h"
+#include "I18n.h"
 
 #include "Browsers.h"
 #include "EffectsUi.h"
@@ -5471,6 +5472,29 @@ int runSelfTest(MainWindow& w) {
     // --- Plugins: a browser with vendor and license, each one toggleable --------
     {
         d.check(QApplication::applicationVersion() == QLatin1String(FORMA_VERSION), "version " FORMA_VERSION);
+        // Languages: the catalogs are built in; texts, patterns, menu mnemonics, shortcuts and rich text translate.
+        {
+            auto* app = qobject_cast<QApplication*>(QCoreApplication::instance());
+            i18n::install(*app, QStringLiteral("ru"));
+            d.check(i18n::catalogSize() > 500, "the Russian catalog is built in");
+            d.check(i18n::tr(QStringLiteral("Save")) == QStringLiteral("Сохранить"), "a text translates");
+            d.check(i18n::tr(QStringLiteral("&File")) == QStringLiteral("Файл"), "a menu title with its mnemonic translates");
+            d.check(i18n::tr(QStringLiteral("Undo Move")) == QStringLiteral("Отменить: Перемещение"), "a pattern translates, and what fills it");
+            d.check(i18n::tr(QStringLiteral("Cu&t (Ctrl+X)")) == QStringLiteral("Вырезать (Ctrl+X)"), "the shortcut after a name stays");
+            d.check(i18n::tr(QStringLiteral("<b>Part</b>")) == QStringLiteral("<b>Деталь</b>"), "rich text translates between its tags");
+            d.check(i18n::tr(QStringLiteral("Glorbix")) == QStringLiteral("Glorbix"), "an unknown text stays as it is");
+            QDialog probe;
+            auto* lbl = new QLabel(QStringLiteral("Tooth size:"), &probe);
+            probe.show();
+            QApplication::processEvents();
+            d.check(lbl->text() == QStringLiteral("Размер зуба:"), "a dialog's label translates as it is shown");
+            lbl->setText(QStringLiteral("Module:"));
+            lbl->repaint();
+            d.check(lbl->text() == QStringLiteral("Модуль:"), "a label changed while shown translates too");
+            probe.hide();
+            i18n::install(*app, QStringLiteral("en"));
+            d.check(i18n::tr(QStringLiteral("Save")) == QStringLiteral("Save"), "back to English");
+        }
         QStringList names;
         bool details = true;
         for (const PluginInfo& p : Plugins::installed()) {

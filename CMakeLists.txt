@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(Forma VERSION 0.5.1 LANGUAGES CXX)
+project(Forma VERSION 0.5.2 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -65,6 +65,7 @@ target_compile_options(forma_io PRIVATE -Wall -Wextra)
 
 add_executable(forma
   packaging/forma.qrc
+  i18n/i18n.qrc
   src/main.cpp
   src/render/Renderer.h src/render/Renderer.cpp
   src/render/OffscreenRenderer.h src/render/OffscreenRenderer.cpp
@@ -100,7 +101,7 @@ add_executable(forma
   src/app/Viewport.h src/app/Viewport.cpp
   src/app/Icons.h src/app/Icons.cpp
   src/app/Panels.h src/app/Panels.cpp
-  src/app/MainWindow.h src/app/MainWindow.cpp src/app/BusyWindow.h src/app/BusyWindow.cpp src/app/ShapePreview.h src/app/ShapePreview.cpp src/app/GearUpDialog.h src/app/GearUpDialog.cpp src/app/DockTitle.h src/app/DockTitle.cpp src/app/BakeDialog.h src/app/BakeDialog.cpp src/app/BakeMaterialsDialog.h src/app/BakeMaterialsDialog.cpp
+  src/app/MainWindow.h src/app/MainWindow.cpp src/app/BusyWindow.h src/app/BusyWindow.cpp src/app/ShapePreview.h src/app/ShapePreview.cpp src/app/GearUpDialog.h src/app/GearUpDialog.cpp src/app/I18n.h src/app/I18n.cpp src/app/DockTitle.h src/app/DockTitle.cpp src/app/BakeDialog.h src/app/BakeDialog.cpp src/app/BakeMaterialsDialog.h src/app/BakeMaterialsDialog.cpp
   src/app/Plugins.h src/app/Plugins.cpp
   src/app/Collab.cpp
   src/app/RenderMenu.cpp

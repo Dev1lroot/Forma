@@ -10,6 +10,7 @@
 #include "render/MaterialBake.h"
 #include "app/GameMode.h"
 #include "app/Log.h"
+#include "app/I18n.h"
 #include "app/MainWindow.h"
 #include "app/Plugins.h"
 #include "app/SurfacePlanting.h"
@@ -402,6 +403,11 @@ int main(int argc, char** argv) {
     }
 
     if (!parser.isSet(selfTest) && !parser.isSet(shots) && !parser.isSet(ibench)) enableFilePreviews();
+    // The interface language (tests and pictures stay in English unless FORMA_LANGUAGE says otherwise).
+    if (parser.isSet(selfTest) || parser.isSet(shots) || parser.isSet(ibench))
+        forma::i18n::install(app, qEnvironmentVariable("FORMA_LANGUAGE", QStringLiteral("en")));
+    else
+        forma::i18n::install(app);
     forma::MainWindow w;
     if (!parser.positionalArguments().isEmpty()) w.openFile(parser.positionalArguments().first());
     w.show();

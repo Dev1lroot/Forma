@@ -1,0 +1,179 @@
+# English	Français	Русский	Deutsch	中文	Español
+Brush size	Taille du pinceau	Размер кисти	Pinselgröße	画笔大小	Tamaño del pincel
+Brush size:	Taille du pinceau :	Размер кисти:	Pinselgröße:	画笔大小：	Tamaño del pincel:
+Brush radius	Rayon du pinceau	Радиус кисти	Pinselradius	画笔半径	Radio del pincel
+Size, strength	Taille, intensité	Размер, сила	Größe, Stärke	大小、强度	Tamaño, intensidad
+Hardness:	Dureté :	Жёсткость:	Härte:	硬度：	Dureza:
+Softness:	Douceur :	Мягкость:	Weichheit:	柔和度：	Suavidad:
+Force:	Force :	Сила:	Kraft:	力度：	Fuerza:
+Steepest slope:	Pente maximale :	Наибольший уклон:	Steilste Neigung:	最大坡度：	Pendiente máxima:
+Bulge	Renflement	Выпуклость	Wölbung	凸起	Abultamiento
+Raise out	Relever	Выдавить наружу	Herausheben	向外凸起	Elevar
+Raise out (ridges)	Relever (crêtes)	Выдавить наружу (гребни)	Herausheben (Grate)	向外凸起（脊）	Elevar (crestas)
+Carve in (grooves)	Creuser (sillons)	Вдавить внутрь (канавки)	Einschneiden (Rillen)	向内雕刻（槽）	Tallar (surcos)
+Bump size:	Taille des bosses :	Размер неровностей:	Unebenheitsgröße:	凹凸大小：	Tamaño del relieve:
+Crease reach:	Portée des plis :	Ширина складок:	Faltenreichweite:	折痕范围：	Alcance de pliegues:
+Farthest the surface moves along each axis.	Déplacement maximal de la surface selon chaque axe.	Наибольшее смещение поверхности по каждой оси.	Weiteste Bewegung der Fläche entlang jeder Achse.	表面沿各轴移动的最大距离。	Lo máximo que se mueve la superficie en cada eje.
+0% = soft rounded hill, 100% = flat plateau with steep sides	0 % = colline douce et arrondie, 100 % = plateau plat aux flancs raides	0% — мягкий округлый холм, 100% — плоское плато с крутыми склонами	0 % = sanfter runder Hügel, 100 % = flaches Plateau mit steilen Hängen	0% = 柔和圆丘，100% = 陡峭的平顶台地	0 % = colina suave y redondeada, 100 % = meseta plana de laderas empinadas
+How deep its floor is under the bank where the stroke starts	Profondeur du fond sous la berge où le trait commence	Насколько дно ниже берега в начале мазка	Wie tief der Boden unter dem Ufer liegt, wo der Strich beginnt	其底部在笔画起点岸边下方的深度	Qué profundidad tiene el fondo bajo la orilla donde empieza el trazo
+How far the centre of the brush moves per second of holding	Distance parcourue par le centre du pinceau par seconde d'appui	Насколько центр кисти смещается за секунду удержания	Wie weit sich die Pinselmitte pro Sekunde Halten bewegt	按住每秒画笔中心移动的距离	Cuánto se mueve el centro del pincel por segundo pulsado
+Choose no material: painting then restores the default look	Aucun matériau : la peinture rétablit alors l'aspect par défaut	Без материала: покраска возвращает вид по умолчанию	Kein Material wählen: Malen stellt dann das Standardaussehen wieder her	不选材质：绘制将恢复默认外观	Sin material: pintar devuelve el aspecto predeterminado
+The colour painted	La couleur peinte	Цвет покраски	Die gemalte Farbe	绘制的颜色	El color pintado
+Surface:	Surface :	Поверхность:	Oberfläche:	表面：	Superficie:
+Surface	Surface	Поверхность	Oberfläche	表面	Superficie
+What this surface strews and plants, how dense, how big	Ce que cette surface parsème et plante, avec quelle densité, quelle taille	Что эта поверхность рассыпает и сажает, как густо и какого размера	Was diese Fläche streut und pflanzt, wie dicht, wie groß	此表面散布和种植什么、多密、多大	Qué esparce y planta esta superficie, con qué densidad y tamaño
+A new surface, starting as a copy of this one	Une nouvelle surface, copie de celle-ci au départ	Новая поверхность, сначала копия этой	Eine neue Fläche, zunächst eine Kopie dieser	新表面，初始为此表面的副本	Una superficie nueva, al principio copia de esta
+Its settings are below	Ses paramètres sont ci-dessous	Его настройки ниже	Seine Einstellungen stehen unten	其设置在下方	Sus ajustes están abajo
+How big what it grows is, times its own size	Taille de ce qui pousse, multipliée par sa propre taille	Размер того, что растёт, в долях собственного размера	Wie groß das Gewachsene ist, mal seiner eigenen Größe	生长物的大小，为其自身大小的倍数	Qué tamaño tiene lo que crece, por su propio tamaño
+Per square meter:	Par mètre carré :	На квадратный метр:	Pro Quadratmeter:	每平方米：	Por metro cuadrado:
+Density:	Densité :	Плотность:	Dichte:	密度：	Densidad:
+Max density:	Densité max. :	Макс. плотность:	Max. Dichte:	最大密度：	Densidad máx.:
+Polygons per square meter	Polygones par mètre carré	Многоугольников на кв. метр	Polygone pro Quadratmeter	每平方米多边形数	Polígonos por metro cuadrado
+Edges per meter:	Arêtes par mètre :	Рёбер на метр:	Kanten pro Meter:	每米边数：	Aristas por metro:
+Cells per meter:	Cellules par mètre :	Ячеек на метр:	Zellen pro Meter:	每米单元数：	Celdas por metro:
+Percentage to keep	Pourcentage à conserver	Сколько процентов оставить	Zu behaltender Anteil	保留百分比	Porcentaje a conservar
+Rebuilds the surface as a regular pattern of hexagons.	Reconstruit la surface en un motif régulier d'hexagones.	Перестраивает поверхность в правильный узор из шестиугольников.	Baut die Fläche als regelmäßiges Sechseckmuster neu auf.	将表面重建为规则的六边形图案。	Reconstruye la superficie como un patrón regular de hexágonos.
+Splits the surface into triangles until no edge is longer than the density asks for.	Découpe la surface en triangles jusqu'à ce qu'aucune arête ne dépasse la densité demandée.	Делит поверхность на треугольники, пока ни одно ребро не станет длиннее заданного плотностью.	Teilt die Fläche in Dreiecke, bis keine Kante länger ist als die Dichte verlangt.	将表面拆分为三角形，直到没有边长超过密度要求。	Divide la superficie en triángulos hasta que ninguna arista supere lo que pide la densidad.
+Ground	Sol	Земля	Boden	地面	Suelo
+Boulders  (library)	Blocs rocheux  (bibliothèque)	Валуны  (библиотека)	Findlinge  (Bibliothek)	巨石  （库）	Rocas  (biblioteca)
+Broadleaf Forest  (library)	Forêt de feuillus  (bibliothèque)	Лиственный лес  (библиотека)	Laubwald  (Bibliothek)	阔叶林  （库）	Bosque caducifolio  (biblioteca)
+Bushes  (library)	Buissons  (bibliothèque)	Кусты  (библиотека)	Büsche  (Bibliothek)	灌木  （库）	Arbustos  (biblioteca)
+Crystals  (library)	Cristaux  (bibliothèque)	Кристаллы  (библиотека)	Kristalle  (Bibliothek)	晶体  （库）	Cristales  (biblioteca)
+Dry Grass  (library)	Herbe sèche  (bibliothèque)	Сухая трава  (библиотека)	Trockenes Gras  (Bibliothek)	干草  （库）	Hierba seca  (biblioteca)
+Lawn  (library)	Pelouse  (bibliothèque)	Газон  (библиотека)	Rasen  (Bibliothek)	草坪  （库）	Césped  (biblioteca)
+Meadow Grass  (library)	Herbe de prairie  (bibliothèque)	Луговая трава  (библиотека)	Wiesengras  (Bibliothek)	草甸草  （库）	Hierba de pradera  (biblioteca)
+Moss  (library)	Mousse  (bibliothèque)	Мох  (библиотека)	Moos  (Bibliothek)	苔藓  （库）	Musgo  (biblioteca)
+Pebbles  (library)	Galets  (bibliothèque)	Галька  (библиотека)	Kiesel  (Bibliothek)	卵石  （库）	Guijarros  (biblioteca)
+Pine Forest  (library)	Pinède  (bibliothèque)	Сосновый лес  (библиотека)	Kiefernwald  (Bibliothek)	松林  （库）	Pinar  (biblioteca)
+Reeds  (library)	Roseaux  (bibliothèque)	Камыш  (библиотека)	Schilf  (Bibliothek)	芦苇  （库）	Juncos  (biblioteca)
+Stones  (library)	Pierres  (bibliothèque)	Камни  (библиотека)	Steine  (Bibliothek)	石块  （库）	Piedras  (biblioteca)
+Tall Grass  (library)	Herbes hautes  (bibliothèque)	Высокая трава  (библиотека)	Hohes Gras  (Bibliothek)	高草  （库）	Hierba alta  (biblioteca)
+Player height:	Taille du joueur :	Рост игрока:	Spielergröße:	玩家身高：	Altura del jugador:
+Walk speed:	Vitesse de marche :	Скорость ходьбы:	Gehgeschwindigkeit:	步行速度：	Velocidad al caminar:
+Run speed:	Vitesse de course :	Скорость бега:	Laufgeschwindigkeit:	奔跑速度：	Velocidad al correr:
+Jump height:	Hauteur de saut :	Высота прыжка:	Sprunghöhe:	跳跃高度：	Altura de salto:
+Step height:	Hauteur de marche :	Высота ступени:	Stufenhöhe:	台阶高度：	Altura de escalón:
+Mouse sensitivity:	Sensibilité de la souris :	Чувствительность мыши:	Mausempfindlichkeit:	鼠标灵敏度：	Sensibilidad del ratón:
+Walking speed (WASD).	Vitesse de marche (ZQSD/WASD).	Скорость ходьбы (WASD).	Gehgeschwindigkeit (WASD).	步行速度（WASD）。	Velocidad al caminar (WASD).
+Running speed (with Shift).	Vitesse de course (avec Maj).	Скорость бега (с Shift).	Laufgeschwindigkeit (mit Umschalt).	奔跑速度（按住 Shift）。	Velocidad al correr (con Mayús).
+How high a jump (Space) lifts the feet.	Hauteur à laquelle un saut (Espace) soulève les pieds.	Насколько прыжок (Пробел) поднимает ноги.	Wie hoch ein Sprung (Leertaste) die Füße hebt.	跳跃（空格）使脚离地的高度。	Cuánto levanta los pies un salto (Espacio).
+How high above the feet the camera is.	Hauteur de la caméra au-dessus des pieds.	Насколько камера выше ног.	Wie hoch über den Füßen die Kamera ist.	相机距离脚的高度。	A qué altura sobre los pies está la cámara.
+How wide the player is: what it can squeeze through.	Largeur du joueur : par où il peut passer.	Ширина игрока: куда он может протиснуться.	Wie breit der Spieler ist: wo er durchpasst.	玩家宽度：决定能挤过多窄的地方。	Qué ancho es el jugador: por dónde cabe.
+The highest step walked up without a jump: stairs, kerbs.	La plus haute marche franchie sans sauter : escaliers, trottoirs.	Самая высокая ступень без прыжка: лестницы, бордюры.	Die höchste Stufe ohne Sprung: Treppen, Bordsteine.	无需跳跃即可走上的最高台阶：楼梯、路缘。	El escalón más alto que se sube sin saltar: escaleras, bordillos.
+How fast the view turns with the mouse (1 = normal).	Vitesse de rotation de la vue avec la souris (1 = normale).	Скорость поворота вида мышью (1 — обычная).	Wie schnell die Ansicht mit der Maus dreht (1 = normal).	视角随鼠标转动的速度（1 = 正常）。	Qué rápido gira la vista con el ratón (1 = normal).
+Gravity	Gravité	Гравитация	Schwerkraft	重力	Gravedad
+Friction:	Frottement :	Трение:	Reibung:	摩擦：	Fricción:
+Bounce:	Rebond :	Упругость:	Abprall:	弹性：	Rebote:
+Damping	Amortissement	Затухание	Dämpfung	阻尼	Amortiguación
+Stiffness	Raideur	Жёсткость	Steifigkeit	刚度	Rigidez
+Swings	Se balance	Качается	Schwingt	摆动	Se balancea
+0 slides like ice; 1 grips like rubber	0 glisse comme la glace ; 1 accroche comme du caoutchouc	0 — скользит как лёд; 1 — держит как резина	0 rutscht wie Eis; 1 haftet wie Gummi	0 像冰一样滑；1 像橡胶一样抓地	0 resbala como el hielo; 1 agarra como la goma
+0 lands dead; 1 bounces back as high as it fell	0 retombe sans rebond ; 1 rebondit aussi haut qu'il est tombé	0 — падает без отскока; 1 — отскакивает на ту же высоту	0 bleibt liegen; 1 springt so hoch zurück, wie es fiel	0 落地不弹；1 弹回到下落的高度	0 cae sin rebotar; 1 rebota tan alto como cayó
+0 bouncy .. 1 dead: how soon it stops swinging	0 élastique .. 1 inerte : à quelle vitesse il cesse de se balancer	0 — пружинит .. 1 — сразу замирает: как быстро перестаёт качаться	0 federnd .. 1 starr: wie schnell es aufhört zu schwingen	0 弹跳 .. 1 静止：多快停止摆动	0 elástico .. 1 inerte: cuánto tarda en dejar de balancearse
+How much it hangs (negative: it floats up)	À quel point il pend (négatif : il flotte vers le haut)	Насколько провисает (отрицательно — всплывает)	Wie stark es hängt (negativ: es schwebt nach oben)	下垂程度（负值：向上漂浮）	Cuánto cuelga (negativo: flota hacia arriba)
+A tail, ears, hair: it swings with physics in Spatia	Une queue, des oreilles, des cheveux : ça se balance avec la physique dans Spatia	Хвост, уши, волосы: качается с физикой в Spatia	Ein Schwanz, Ohren, Haare: schwingt mit Physik in Spatia	尾巴、耳朵、头发：在 Spatia 中随物理摆动	Una cola, orejas, pelo: se balancea con física en Spatia
+Collides: walked on and bumped into	Collision : on marche dessus et on s'y heurte	Твёрдое: по нему ходят и в него упираются	Kollidiert: man läuft darauf und stößt dagegen	碰撞：可行走、可碰撞	Colisiona: se camina encima y se choca con él
+Falls and slides in Game Mode	Tombe et glisse en mode jeu	Падает и скользит в игровом режиме	Fällt und rutscht im Spielmodus	在游戏模式中下落和滑动	Cae y se desliza en el modo juego
+Tail	Queue	Хвост	Schwanz	尾巴	Cola
+Door	Porte	Дверь	Tür	门	Puerta
+Button	Bouton	Кнопка	Knopf	按钮	Botón
+Button: latching switch	Bouton : interrupteur à verrouillage	Кнопка: с фиксацией	Knopf: Rastschalter	按钮：自锁开关	Botón: interruptor con enclavamiento
+Button: press and return	Bouton : appui et retour	Кнопка: нажать и отпустить	Knopf: drücken und zurück	按钮：按下后复位	Botón: pulsar y volver
+Targets	Cibles	Цели	Ziele	目标	Objetivos
+Target:	Cible :	Цель:	Ziel:	目标：	Objetivo:
+Add Target	Ajouter une cible	Добавить цель	Ziel hinzufügen	添加目标	Añadir objetivo
+Remove this target	Retirer cette cible	Убрать эту цель	Dieses Ziel entfernen	移除此目标	Quitar este objetivo
+This one no longer fires it	Celui-ci ne le déclenche plus	Этот больше не запускает его	Dieses löst es nicht mehr aus	此项不再触发它	Este ya no lo activa
+Sources	Sources	Источники	Quellen	来源	Fuentes
+Add Source	Ajouter une source	Добавить источник	Quelle hinzufügen	添加来源	Añadir fuente
+what targets call it; a group's name is a namespace	comment les cibles l'appellent ; le nom d'un groupe est un espace de noms	как к нему обращаются цели; имя группы — пространство имён	wie Ziele es nennen; der Name einer Gruppe ist ein Namensraum	目标对它的称呼；组名即命名空间	cómo lo llaman los objetivos; el nombre de un grupo es un espacio de nombres
+tags, separated by commas	étiquettes, séparées par des virgules	теги через запятую	Tags, durch Kommas getrennt	标签，以逗号分隔	etiquetas, separadas por comas
+Group tags (one a line: animation:head, spin:y, hidden, …)	Étiquettes du groupe (une par ligne : animation:head, spin:y, hidden, …)	Теги группы (по одному в строке: animation:head, spin:y, hidden, …)	Gruppen-Tags (eines pro Zeile: animation:head, spin:y, hidden, …)	组标签（每行一个：animation:head、spin:y、hidden、…）	Etiquetas del grupo (una por línea: animation:head, spin:y, hidden, …)
+Definitions:	Définitions :	Определения:	Definitionen:	定义：	Definiciones:
+Elapsed time	Temps écoulé	Прошедшее время	Verstrichene Zeit	已用时间	Tiempo transcurrido
+Frame rate	Fréquence d'images	Частота кадров	Bildrate	帧率	Frecuencia de fotogramas
+Current frame	Image courante	Текущий кадр	Aktuelles Bild	当前帧	Fotograma actual
+First frame	Première image	Первый кадр	Erstes Bild	第一帧	Primer fotograma
+Length of the timeline in frames	Longueur de la timeline en images	Длина шкалы времени в кадрах	Länge der Zeitleiste in Bildern	时间轴长度（帧）	Longitud de la línea de tiempo en fotogramas
+Next keyframe	Image clé suivante	Следующий ключ	Nächstes Schlüsselbild	下一关键帧	Fotograma clave siguiente
+Previous keyframe	Image clé précédente	Предыдущий ключ	Vorheriges Schlüsselbild	上一关键帧	Fotograma clave anterior
+Clear Keyframe	Effacer l'image clé	Удалить ключ	Schlüsselbild löschen	清除关键帧	Borrar fotograma clave
+Play / Pause	Lecture / Pause	Воспроизвести / Пауза	Wiedergabe / Pause	播放/暂停	Reproducir / Pausa
+Loop playback	Lecture en boucle	Зациклить	Wiedergabe wiederholen	循环播放	Reproducción en bucle
+Back to the Start	Retour au début	В начало	Zurück zum Anfang	回到开头	Volver al inicio
+Forward to the Last Step	Avancer à la dernière étape	Вперёд к последнему шагу	Vor zum letzten Schritt	前进到最后一步	Avanzar al último paso
+Create / Remove Motion Tween from the keyframe before the playhead	Créer / supprimer l'interpolation de mouvement depuis l'image clé avant la tête de lecture	Создать/убрать анимацию движения от ключа перед курсором	Bewegungs-Tween ab dem Schlüsselbild vor dem Abspielkopf erstellen/entfernen	从播放头前的关键帧创建/移除补间动画	Crear / quitar interpolación de movimiento desde el fotograma clave antes del cabezal
+Layout	Mise en page	Компоновка	Layout	布局	Diseño
+Sheet	Feuille	Лист	Blatt	图纸	Hoja
+A sheet for each view	Une feuille par vue	Лист для каждого вида	Ein Blatt pro Ansicht	每个视图一张图纸	Una hoja por vista
+All views	Toutes les vues	Все виды	Alle Ansichten	所有视图	Todas las vistas
+All views on one sheet	Toutes les vues sur une feuille	Все виды на одном листе	Alle Ansichten auf einem Blatt	所有视图在一张图纸上	Todas las vistas en una hoja
+One sheet, else a sheet per view	Une feuille, sinon une par vue	Один лист, иначе по листу на вид	Ein Blatt, sonst ein Blatt pro Ansicht	一张图纸，否则每个视图一张	Una hoja, si no una por vista
+Hidden edges	Arêtes cachées	Невидимые рёбра	Verdeckte Kanten	隐藏边	Aristas ocultas
+Architectural	Architectural	Архитектурный	Architektur	建筑	Arquitectónico
+Display precision:	Précision d'affichage :	Точность отображения:	Anzeigegenauigkeit:	显示精度：	Precisión de visualización:
+To display precision	À la précision d'affichage	До точности отображения	Auf Anzeigegenauigkeit	按显示精度	A la precisión de visualización
+Length snapping:	Accrochage de longueur :	Привязка длины:	Längenfang:	长度捕捉：	Ajuste de longitud:
+Align points to:	Aligner les points sur :	Выравнивать точки по:	Punkte ausrichten an:	点对齐到：	Alinear puntos a:
+Model location	Emplacement du modèle	Расположение модели	Modellstandort	模型位置	Ubicación del modelo
+Gap between pieces:	Écart entre les pièces :	Зазор между частями:	Abstand zwischen Teilen:	部件间距：	Separación entre piezas:
+Equal pieces	Pièces égales	Равные части	Gleiche Teile	等分	Piezas iguales
+Connectors:	Connecteurs :	Соединители:	Verbinder:	连接件：	Conectores:
+Connector size:	Taille des connecteurs :	Размер соединителя:	Verbindergröße:	连接件尺寸：	Tamaño de conector:
+Connector length:	Longueur des connecteurs :	Длина соединителя:	Verbinderlänge:	连接件长度：	Longitud de conector:
+Connectors per cut:	Connecteurs par coupe :	Соединителей на разрез:	Verbinder pro Schnitt:	每个切面连接件数：	Conectores por corte:
+Solid material kept around each connector; where there is not that much room, none is placed.	Matière gardée autour de chaque connecteur ; là où la place manque, aucun n'est posé.	Материал вокруг каждого соединителя; где места мало, соединитель не ставится.	Material um jeden Verbinder; wo nicht genug Platz ist, wird keiner gesetzt.	每个连接件周围保留的实体材料；空间不足处不放置。	Material sólido alrededor de cada conector; donde no hay sitio, no se coloca.
+Largest piece along the red axis, e.g. the printer's build plate width.	Plus grande pièce selon l'axe rouge, p. ex. la largeur du plateau de l'imprimante.	Наибольшая часть вдоль красной оси, напр. ширина стола принтера.	Größtes Teil entlang der roten Achse, z. B. die Breite der Druckplatte.	沿红轴的最大部件，例如打印机平台宽度。	Pieza mayor a lo largo del eje rojo, p. ej. el ancho de la cama de la impresora.
+Holes of selected faces too	Les trous des faces sélectionnées aussi	И отверстия выделенных граней	Auch Löcher der gewählten Flächen	也包括所选面的孔	También los agujeros de las caras seleccionadas
+Other side (lines without a face)	Autre côté (lignes sans face)	Другая сторона (линии без грани)	Andere Seite (Linien ohne Fläche)	另一侧（无面的线）	Otro lado (líneas sin cara)
+Front face:	Face avant :	Лицевая сторона:	Vorderseite:	正面：	Cara frontal:
+Back face:	Face arrière :	Обратная сторона:	Rückseite:	背面：	Cara trasera:
+Starts in:	Commence dans :	Начинается в:	Beginnt in:	开始于：	Empieza en:
+Step:	Pas :	Шаг:	Schritt:	步长：	Paso:
+Every step:	À chaque pas :	Каждый шаг:	Jeder Schritt:	每一步：	Cada paso:
+Light rays:	Rayons lumineux :	Лучи света:	Lichtstrahlen:	光线：	Rayos de luz:
+Shadow softness:	Douceur des ombres :	Мягкость теней:	Schattenweichheit:	阴影柔和度：	Suavidad de sombras:
+Strength of the direct sunlight.	Intensité de la lumière directe du soleil.	Сила прямого солнечного света.	Stärke des direkten Sonnenlichts.	直射阳光的强度。	Intensidad de la luz solar directa.
+The sun's size as seen: bigger is softer shadow edges	Taille apparente du soleil : plus grand = bords d'ombre plus doux	Видимый размер солнца: больше — мягче края теней	Scheinbare Größe der Sonne: größer = weichere Schattenkanten	太阳的视大小：越大阴影边缘越柔和	Tamaño aparente del sol: mayor = bordes de sombra más suaves
+How finely: more is sharper shadows and a bigger file	Finesse : plus = ombres plus nettes et fichier plus gros	Насколько детально: больше — чётче тени и больше файл	Wie fein: mehr = schärfere Schatten und größere Datei	精细程度：越高阴影越清晰、文件越大	Con qué detalle: más = sombras más nítidas y archivo mayor
+The colour of the water seen from inside it	La couleur de l'eau vue de l'intérieur	Цвет воды при взгляде изнутри	Die Farbe des Wassers von innen gesehen	从水中看到的水的颜色	El color del agua vista desde dentro
+Back to Strata's underwater look	Retour à l'aspect sous-marin de Strata	Вернуть подводный вид Strata	Zurück zum Unterwasser-Look von Strata	恢复 Strata 的水下外观	Volver al aspecto submarino de Strata
+Another shader to start from: a green murk and a wobble	Un autre shader de départ : une eau trouble verte qui ondule	Другой шейдер для начала: зелёная муть и колыхание	Ein anderer Start-Shader: grünes Trübwasser mit Wabern	另一个起始着色器：绿色浑浊和晃动	Otro sombreador de partida: turbidez verde y ondulación
+Off: the colour of the water's material (uWaterColor)	Désactivé : la couleur du matériau de l'eau (uWaterColor)	Выкл.: цвет материала воды (uWaterColor)	Aus: die Farbe des Wassermaterials (uWaterColor)	关闭：水材质的颜色（uWaterColor）	Desactivado: el color del material del agua (uWaterColor)
+Scene	Scène	Сцена	Szene	场景	Escena
+Views	Vues	Виды	Ansichten	视图	Vistas
+General	Général	Общие	Allgemein	常规	General
+Whole	Entier	Целиком	Ganz	整体	Entero
+Plain	Simple	Простой	Einfach	普通	Simple
+Solid	Solide	Сплошной	Massiv	实体	Sólido
+Soft	Doux	Мягкий	Weich	柔和	Suave
+Plate	Plaque	Пластина	Platte	板	Placa
+Block	Bloc	Блок	Block	块	Bloque
+Brick	Brique	Кирпич	Ziegel	砖	Ladrillo
+Checker	Damier	Шахматка	Schachbrett	棋盘格	Damero
+Crate	Caisse	Ящик	Kiste	箱子	Caja
+Room	Pièce	Комната	Raum	房间	Habitación
+Base	Base	Основание	Basis	底座	Base
+Buttress	Contrefort	Контрфорс	Strebepfeiler	扶壁	Contrafuerte
+Roll	Roulis	Крен	Rollen	横滚	Alabeo
+Wall around:	Mur autour :	Стенка вокруг:	Wand ringsum:	周围墙壁：	Pared alrededor:
+Thickness at the rim	Épaisseur à la périphérie	Толщина на ободе	Dicke am Rand	边缘厚度	Espesor en el borde
+New Pattern	Nouveau motif	Новый узор	Neues Muster	新图案	Nuevo patrón
+Pattern:	Motif :	Узор:	Muster:	图案：	Patrón:
+Delete Layer	Supprimer le calque	Удалить слой	Ebene löschen	删除图层	Eliminar capa
+Curve segments:	Segments de courbe :	Сегменты кривой:	Kurvensegmente:	曲线段数：	Segmentos de curva:
+DirectX style	Style DirectX	Стиль DirectX	DirectX-Stil	DirectX 风格	Estilo DirectX
+Number	Nombre	Число	Anzahl	数量	Número
+%1 Faces	%1 faces	Граней: %1	%1 Flächen	%1 个面	%1 caras
+%1 Edges	%1 arêtes	Рёбер: %1	%1 Kanten	%1 条边	%1 aristas
+%1 Entities	%1 entités	Объектов: %1	%1 Objekte	%1 个图元	%1 entidades
+%1 Components	%1 composants	Компонентов: %1	%1 Komponenten	%1 个组件	%1 componentes
+%1 in model	%1 dans le modèle	%1 в модели	%1 im Modell	模型中 %1 个	%1 en el modelo
+%1 in model, volume %2	%1 dans le modèle, volume %2	%1 в модели, объём %2	%1 im Modell, Volumen %2	模型中 %1 个，体积 %2	%1 en el modelo, volumen %2
+Saved %1	Enregistré %1	Сохранено %1	Gespeichert %1	已保存 %1	Guardado %1
+Autosaved at %1	Enregistrement auto à %1	Автосохранение в %1	Automatisch gespeichert um %1	已于 %1 自动保存	Guardado automático a las %1
+Copied: %1	Copié : %1	Скопировано: %1	Kopiert: %1	已复制：%1	Copiado: %1
+Select the edges or faces to round first.	Sélectionnez d'abord les arêtes ou faces à arrondir.	Сначала выделите рёбра или грани для скругления.	Zuerst die abzurundenden Kanten oder Flächen auswählen.	请先选择要倒圆的边或面。	Seleccione primero las aristas o caras a redondear.
+Map Texture: select the faces to lay the texture over	Plaquer la texture : sélectionnez les faces à couvrir	Наложение текстуры: выделите грани, на которые её наложить	Textur abbilden: Flächen auswählen, über die die Textur gelegt wird	映射纹理：选择要铺设纹理的面	Mapear textura: seleccione las caras sobre las que poner la textura
+Shared UV Map: select the faces that are to show the texture as one surface	Carte UV partagée : sélectionnez les faces qui doivent montrer la texture comme une seule surface	Общая UV-развёртка: выделите грани, которые покажут текстуру как одну поверхность	Gemeinsame UV-Karte: Flächen auswählen, die die Textur als eine Fläche zeigen sollen	共享 UV 贴图：选择要作为单一表面显示纹理的面	Mapa UV compartido: seleccione las caras que mostrarán la textura como una superficie
+Shadows baked: saved with the model	Ombres précalculées : enregistrées avec le modèle	Тени запечены: сохраняются с моделью	Schatten gebacken: mit dem Modell gespeichert	阴影已烘焙：随模型保存	Sombras horneadas: guardadas con el modelo

@@ -1,0 +1,165 @@
+# English	Français	Русский	Deutsch	中文	Español
+Select	Sélectionner	Выбор	Auswählen	选择	Seleccionar
+Line	Ligne	Линия	Linie	直线	Línea
+Lines	Lignes	Линии	Linien	直线	Líneas
+Arcs	Arcs	Дуги	Bögen	圆弧	Arcos
+2 Point Arc	Arc 2 points	Дуга по 2 точкам	2-Punkt-Bogen	两点圆弧	Arco de 2 puntos
+Rectangle	Rectangle	Прямоугольник	Rechteck	矩形	Rectángulo
+Circle	Cercle	Окружность	Kreis	圆	Círculo
+Polygon	Polygone	Многоугольник	Polygon	多边形	Polígono
+Polygons	Polygones	Многоугольники	Polygone	多边形	Polígonos
+Freehand	Main levée	От руки	Freihand	手绘	A mano alzada
+3D Curve	Courbe 3D	3D-кривая	3D-Kurve	3D 曲线	Curva 3D
+Move	Déplacer	Перемещение	Verschieben	移动	Mover
+Rotate	Rotation	Поворот	Drehen	旋转	Rotar
+Scale	Échelle	Масштаб	Skalieren	缩放	Escalar
+Push/Pull	Pousser/Tirer	Тяни/Толкай	Drücken/Ziehen	推/拉	Empujar/Tirar
+Follow Me	Suivez-moi	Ведение	Folge mir	路径跟随	Sígueme
+Offset	Décalage	Смещение	Versatz	偏移	Equidistancia
+Offset:	Décalage :	Смещение:	Versatz:	偏移：	Equidistancia:
+Eraser	Gomme	Ластик	Radiergummi	橡皮擦	Borrador
+Paint Bucket	Pot de peinture	Заливка	Farbeimer	颜料桶	Bote de pintura
+Paint	Peindre	Покраска	Malen	上色	Pintar
+Paint:	Peinture :	Покраска:	Malen:	上色：	Pintar:
+Tape Measure	Mètre ruban	Рулетка	Maßband	卷尺	Cinta métrica
+Dimensions	Cotes	Размеры	Bemaßungen	尺寸	Cotas
+Measurements	Mesures	Размеры	Maße	测量	Medidas
+Knife	Couteau	Нож	Messer	刀	Cuchillo
+Bend	Plier	Изгиб	Biegen	弯曲	Doblar
+Slicer	Découpeur	Нарезка	Zerteiler	切片器	Cortador
+Slicer…	Découpeur…	Нарезка…	Zerteiler…	切片器…	Cortador…
+Split	Scinder	Разделить	Teilen	拆分	Dividir
+Trim	Ajuster	Обрезать	Trimmen	修剪	Recortar
+Union	Union	Объединение	Vereinigung	并集	Unión
+Subtract	Soustraire	Вычитание	Subtrahieren	差集	Restar
+Intersect	Intersection	Пересечение	Schnittmenge	交集	Intersección
+Mountain	Montagne	Гора	Berg	山丘	Montaña
+Flatten	Aplanir	Выровнять	Ebnen	压平	Aplanar
+Smooth	Lisser	Сгладить	Glätten	平滑	Suavizar
+Smooth shading	Ombrage lisse	Гладкое затенение	Glatte Schattierung	平滑着色	Sombreado suave
+Soften	Adoucir	Смягчить	Weichzeichnen	柔化	Suavizar
+Noise	Bruit	Шум	Rauschen	噪声	Ruido
+Noise…	Bruit…	Шум…	Rauschen…	噪声…	Ruido…
+Terraform	Terraformer	Ландшафт	Terraformen	地形塑造	Terraformar
+Distort	Déformer	Искажение	Verzerren	扭曲	Distorsionar
+Relief	Relief	Рельеф	Relief	浮雕	Relieve
+Surface Painter	Peintre de surface	Покраска поверхности	Oberflächenmaler	表面绘制	Pintor de superficie
+Weight Paint	Peinture de poids	Покраска весов	Gewichte malen	权重绘制	Pintar pesos
+Bone Weight Paint	Peinture des poids d'os	Покраска весов костей	Knochengewichte malen	骨骼权重绘制	Pintar pesos de huesos
+Bone	Os	Кость	Knochen	骨骼	Hueso
+Add Bone	Ajouter un os	Добавить кость	Knochen hinzufügen	添加骨骼	Añadir hueso
+Avatar Bones	Os d'avatar	Кости аватара	Avatar-Knochen	角色骨骼	Huesos de avatar
+Bind Selection	Lier la sélection	Привязать выделенное	Auswahl binden	绑定所选	Vincular selección
+Unbind	Délier	Отвязать	Lösen	解除绑定	Desvincular
+Auto Weights	Poids automatiques	Автовеса	Automatische Gewichte	自动权重	Pesos automáticos
+Rest Pose	Pose de repos	Исходная поза	Ruhepose	静止姿势	Pose de reposo
+Pose Mode	Mode pose	Режим позы	Posenmodus	姿势模式	Modo pose
+Try pose	Essayer la pose	Пробная поза	Pose ausprobieren	试摆姿势	Probar pose
+Show bones in the view	Afficher les os dans la vue	Показывать кости в виде	Knochen in der Ansicht zeigen	在视图中显示骨骼	Mostrar huesos en la vista
+Every bone back as it was made	Chaque os revient à son état d'origine	Все кости как при создании	Jeder Knochen wieder wie erstellt	所有骨骼恢复到创建时的状态	Cada hueso vuelve a como se creó
+Every loose vertex follows its nearest bone	Chaque sommet libre suit l'os le plus proche	Каждая свободная вершина следует за ближайшей костью	Jeder lose Eckpunkt folgt seinem nächsten Knochen	每个松散顶点跟随最近的骨骼	Cada vértice suelto sigue a su hueso más cercano
+Drag to turn the picked bone; it springs back on release	Faites glisser pour tourner l'os choisi ; il revient au relâchement	Тяните, чтобы повернуть кость; при отпускании она вернётся	Ziehen dreht den gewählten Knochen; beim Loslassen federt er zurück	拖动以旋转选中的骨骼；松开后弹回	Arrastre para girar el hueso elegido; vuelve al soltar
+Camera, field of view	Caméra, champ de vision	Камера, поле зрения	Kamera, Sichtfeld	相机、视野	Cámara, campo de visión
+Field of View	Champ de vision	Поле зрения	Sichtfeld	视野	Campo de visión
+Field of view:	Champ de vision :	Поле зрения:	Sichtfeld:	视野：	Campo de visión:
+The camera's field of view, top to bottom.	Le champ de vision de la caméra, de haut en bas.	Поле зрения камеры по вертикали.	Das Sichtfeld der Kamera, von oben nach unten.	相机的垂直视野。	El campo de visión de la cámara, de arriba abajo.
+Place Camera	Placer une caméra	Установить камеру	Kamera platzieren	放置相机	Colocar cámara
+Place a camera	Placer une caméra	Установить камеру	Eine Kamera platzieren	放置一个相机	Colocar una cámara
+Add Camera From View	Ajouter une caméra depuis la vue	Добавить камеру из вида	Kamera aus Ansicht hinzufügen	从视图添加相机	Añadir cámara desde la vista
+Put a camera in the world that sees what the view sees now.	Place dans le monde une caméra qui voit ce que la vue voit maintenant.	Поставить в мире камеру, которая видит то же, что вид сейчас.	Eine Kamera in die Welt setzen, die sieht, was die Ansicht jetzt sieht.	在世界中放置一个相机，看到当前视图所见。	Poner en el mundo una cámara que ve lo que la vista ve ahora.
+Set From View	Définir depuis la vue	Взять из вида	Aus Ansicht setzen	从视图设置	Tomar de la vista
+Directional Light	Lumière directionnelle	Направленный свет	Gerichtetes Licht	平行光	Luz direccional
+Point Light	Lumière ponctuelle	Точечный свет	Punktlicht	点光源	Luz puntual
+Spot Light	Projecteur	Прожектор	Spotlicht	聚光灯	Foco
+Add a directional light	Ajouter une lumière directionnelle	Добавить направленный свет	Gerichtetes Licht hinzufügen	添加平行光	Añadir una luz direccional
+Add a point light	Ajouter une lumière ponctuelle	Добавить точечный свет	Punktlicht hinzufügen	添加点光源	Añadir una luz puntual
+Add a spot light	Ajouter un projecteur	Добавить прожектор	Spotlicht hinzufügen	添加聚光灯	Añadir un foco
+Sun	Soleil	Солнце	Sonne	太阳	Sol
+Lamp	Lampe	Лампа	Lampe	灯	Lámpara
+Spawn Point	Point d'apparition	Точка появления	Startpunkt	出生点	Punto de aparición
+Mark where players come into this world in Spatia.	Marque où les joueurs entrent dans ce monde dans Spatia.	Отметить, где игроки появляются в этом мире в Spatia.	Markiert, wo Spieler in Spatia diese Welt betreten.	标记玩家在 Spatia 中进入此世界的位置。	Marca dónde entran los jugadores a este mundo en Spatia.
+Trace Image…	Décalquer une image…	Обвести изображение…	Bild nachzeichnen…	描摹图像…	Calcar imagen…
+Primitive…	Primitive…	Примитив…	Grundkörper…	基本体…	Primitiva…
+Screw / Bolt…	Vis / boulon…	Винт / болт…	Schraube / Bolzen…	螺钉/螺栓…	Tornillo / perno…
+Nut…	Écrou…	Гайка…	Mutter…	螺母…	Tuerca…
+Washer…	Rondelle…	Шайба…	Unterlegscheibe…	垫圈…	Arandela…
+Spur Gear	Engrenage droit	Цилиндрическое зубчатое колесо	Stirnrad	直齿轮	Engranaje recto
+Spur Gear…	Engrenage droit…	Цилиндрическое колесо…	Stirnrad…	直齿轮…	Engranaje recto…
+Gear Rack…	Crémaillère…	Зубчатая рейка…	Zahnstange…	齿条…	Cremallera…
+Bevel Gear…	Engrenage conique…	Коническое колесо…	Kegelrad…	锥齿轮…	Engranaje cónico…
+Propeller / Fan…	Hélice / ventilateur…	Пропеллер / вентилятор…	Propeller / Lüfter…	螺旋桨/风扇…	Hélice / ventilador…
+Impeller…	Turbine…	Крыльчатка…	Laufrad…	叶轮…	Impulsor…
+Impeller	Turbine	Крыльчатка	Laufrad	叶轮	Impulsor
+Screw	Vis	Винт	Schraube	螺钉	Tornillo
+Screw Thread	Filetage	Резьба	Gewinde	螺纹	Rosca
+Screw Thread…	Filetage…	Резьба…	Gewinde…	螺纹…	Rosca…
+Gear Notches	Crans d'engrenage	Зубья	Zahnkerben	齿槽	Muescas de engranaje
+Gear Notches…	Crans d'engrenage…	Зубья…	Zahnkerben…	齿槽…	Muescas de engranaje…
+Gear Notches: %1	Crans d'engrenage : %1	Зубья: %1	Zahnkerben: %1	齿槽：%1	Muescas de engranaje: %1
+%1 teeth on %2 outline	%1 dents sur %2 contour	%1 зубьев на %2 контуре	%1 Zähne auf %2 Umriss	%2 个轮廓上 %1 个齿	%1 dientes en %2 contorno
+Make Gears	Créer des engrenages	Сделать шестерни	Zahnräder erstellen	生成齿轮	Crear engranajes
+Make Gears from Selected	Engrenages depuis la sélection	Шестерни из выделенного	Zahnräder aus Auswahl	从所选生成齿轮	Engranajes desde la selección
+Make Gears from Selected…	Engrenages depuis la sélection…	Шестерни из выделенного…	Zahnräder aus Auswahl…	从所选生成齿轮…	Engranajes desde la selección…
+Round Corners…	Arrondir les coins…	Скругление углов…	Ecken abrunden…	圆角…	Redondear esquinas…
+Hollow…	Évider…	Полость…	Aushöhlen…	抽壳…	Vaciar…
+Thicken…	Épaissir…	Утолщение…	Aufdicken…	加厚…	Engrosar…
+Solidify…	Solidifier…	Сделать твёрдым…	Verfestigen…	实体化…	Solidificar…
+Voxelate…	Voxeliser…	Вокселизация…	Voxelisieren…	体素化…	Voxelizar…
+Decimate	Décimer	Упростить	Reduzieren	简化	Reducir
+Decimate…	Décimer…	Упростить…	Reduzieren…	简化…	Reducir…
+Subdivide…	Subdiviser…	Подразделить…	Unterteilen…	细分…	Subdividir…
+Triangulate	Trianguler	Триангулировать	Triangulieren	三角化	Triangular
+Triangles…	Triangles…	Треугольники…	Dreiecke…	三角形…	Triángulos…
+Quads…	Quadrilatères…	Четырёхугольники…	Vierecke…	四边形…	Cuadriláteros…
+Hexagons…	Hexagones…	Шестиугольники…	Sechsecke…	六边形…	Hexágonos…
+De-triangulate…	Dé-trianguler…	Убрать триангуляцию…	Enttriangulieren…	反三角化…	Destriangular…
+Remesh to Hexagons	Remailler en hexagones	Перестроить в шестиугольники	In Sechsecke umvernetzen	重构为六边形网格	Remallar en hexágonos
+Merge Flat Faces	Fusionner les faces planes	Объединить плоские грани	Ebene Flächen zusammenführen	合并共面	Fusionar caras planas
+Merge flat areas into n-gons	Fusionner les zones planes en n-gones	Объединить плоские области в n-угольники	Ebene Bereiche zu N-Ecken zusammenführen	将平面区域合并为多边形	Fusionar zonas planas en n-ágonos
+Blur…	Flou…	Размытие…	Weichzeichnen…	模糊…	Desenfocar…
+Crystal Generator…	Générateur de cristaux…	Генератор кристаллов…	Kristallgenerator…	晶体生成器…	Generador de cristales…
+Rock Generator…	Générateur de rochers…	Генератор камней…	Felsgenerator…	岩石生成器…	Generador de rocas…
+Tree Generator…	Générateur d'arbres…	Генератор деревьев…	Baumgenerator…	树木生成器…	Generador de árboles…
+Texture	Texture	Текстура	Textur	纹理	Textura
+Texture: Fit to Face	Texture : ajuster à la face	Текстура: по грани	Textur: an Fläche anpassen	纹理：适配到面	Textura: ajustar a la cara
+Texture: Map Texture…	Texture : plaquer la texture…	Текстура: наложить…	Textur: Textur abbilden…	纹理：映射纹理…	Textura: mapear textura…
+Texture: Reset Position	Texture : réinitialiser la position	Текстура: сбросить положение	Textur: Position zurücksetzen	纹理：重置位置	Textura: restablecer posición
+Texture: Shared UV Map (One Surface)	Texture : carte UV partagée (une surface)	Текстура: общая UV-развёртка (одна поверхность)	Textur: gemeinsame UV-Karte (eine Fläche)	纹理：共享 UV 贴图（单一表面）	Textura: mapa UV compartido (una superficie)
+Map Texture	Plaquer la texture	Наложить текстуру	Textur abbilden	映射纹理	Mapear textura
+Position Texture	Positionner la texture	Положение текстуры	Textur positionieren	定位纹理	Posicionar textura
+Game Mode tool	Outil mode jeu	Инструмент игрового режима	Spielmodus-Werkzeug	游戏模式工具	Herramienta modo juego
+Click the end point or enter a length.	Cliquez le point final ou saisissez une longueur.	Укажите конечную точку или введите длину.	Endpunkt klicken oder eine Länge eingeben.	点击终点或输入长度。	Haga clic en el punto final o introduzca una longitud.
+Select start point.	Choisissez le point de départ.	Укажите начальную точку.	Startpunkt wählen.	选择起点。	Seleccione el punto inicial.
+Select start point of arc.	Choisissez le point de départ de l'arc.	Укажите начальную точку дуги.	Startpunkt des Bogens wählen.	选择圆弧的起点。	Seleccione el punto inicial del arco.
+Select end point of arc or enter chord length.	Choisissez la fin de l'arc ou saisissez la longueur de la corde.	Укажите конец дуги или введите длину хорды.	Endpunkt des Bogens wählen oder Sehnenlänge eingeben.	选择圆弧终点或输入弦长。	Seleccione el final del arco o introduzca la longitud de la cuerda.
+Select edge of circle or enter radius.	Choisissez le bord du cercle ou saisissez le rayon.	Укажите край окружности или введите радиус.	Kreisrand wählen oder Radius eingeben.	选择圆的边缘或输入半径。	Seleccione el borde del círculo o introduzca el radio.
+Select opposite corner or enter dimensions (width,height).	Choisissez le coin opposé ou saisissez les dimensions (largeur,hauteur).	Укажите противоположный угол или введите размеры (ширина,высота).	Gegenüberliegende Ecke wählen oder Maße eingeben (Breite,Höhe).	选择对角或输入尺寸（宽,高）。	Seleccione la esquina opuesta o introduzca las dimensiones (ancho,alto).
+Click and drag to draw a freehand curve.	Cliquez et faites glisser pour dessiner une courbe à main levée.	Нажмите и тяните, чтобы нарисовать кривую от руки.	Klicken und ziehen, um eine Freihandkurve zu zeichnen.	点击并拖动以绘制手绘曲线。	Haga clic y arrastre para dibujar una curva a mano alzada.
+Click the first solid component to combine.	Cliquez le premier composant solide à combiner.	Укажите первый твердотельный компонент для объединения.	Ersten Volumenkörper zum Kombinieren anklicken.	点击要合并的第一个实体组件。	Haga clic en el primer componente sólido a combinar.
+Click the solid component that cuts; it is kept.	Cliquez le composant solide qui coupe ; il est conservé.	Укажите режущий твердотельный компонент; он сохранится.	Schneidenden Volumenkörper anklicken; er bleibt erhalten.	点击用于切割的实体组件；它会被保留。	Haga clic en el componente sólido que corta; se conserva.
+Click the solid to cut it out of. Esc = start over.	Cliquez le solide à découper. Échap = recommencer.	Укажите тело, из которого вырезать. Esc — начать заново.	Körper anklicken, aus dem ausgeschnitten wird. Esc = neu beginnen.	点击要从中切除的实体。Esc = 重新开始。	Haga clic en el sólido del que recortar. Esc = empezar de nuevo.
+Click the solid to trim with it. Esc = start over.	Cliquez le solide à ajuster avec. Échap = recommencer.	Укажите тело, которое обрезать. Esc — начать заново.	Körper anklicken, der damit getrimmt wird. Esc = neu beginnen.	点击要用它修剪的实体。Esc = 重新开始。	Haga clic en el sólido a recortar con él. Esc = empezar de nuevo.
+Click the point it aims at. Esc cancels.	Cliquez le point visé. Échap annule.	Укажите точку, на которую направить. Esc — отмена.	Zielpunkt anklicken. Esc bricht ab.	点击其瞄准的点。Esc 取消。	Haga clic en el punto al que apunta. Esc cancela.
+Copy: pick the base point. Ctrl toggles copy.	Copie : choisissez le point de base. Ctrl bascule la copie.	Копия: укажите базовую точку. Ctrl — копировать/нет.	Kopie: Basispunkt wählen. Strg schaltet Kopieren um.	复制：选择基点。Ctrl 切换复制。	Copia: elija el punto base. Ctrl alterna la copia.
+Pick the start of the rotation angle.	Choisissez le début de l'angle de rotation.	Укажите начало угла поворота.	Anfang des Drehwinkels wählen.	选择旋转角的起点。	Elija el inicio del ángulo de rotación.
+Rotating (snaps every 15°). Type an angle in degrees.	Rotation (accroche tous les 15°). Saisissez un angle en degrés.	Поворот (шаг 15°). Введите угол в градусах.	Drehen (rastet alle 15° ein). Winkel in Grad eingeben.	旋转中（每 15° 吸附）。输入角度（度）。	Rotando (se ajusta cada 15°). Escriba un ángulo en grados.
+Skewing. Type an angle in degrees.	Inclinaison. Saisissez un angle en degrés.	Скос. Введите угол в градусах.	Scheren. Winkel in Grad eingeben.	倾斜中。输入角度（度）。	Sesgando. Escriba un ángulo en grados.
+Stretching: Ctrl = about the centre. Type a factor.	Étirement : Ctrl = autour du centre. Saisissez un facteur.	Растяжение: Ctrl — от центра. Введите коэффициент.	Strecken: Strg = um die Mitte. Faktor eingeben.	拉伸中：Ctrl = 绕中心。输入比例。	Estirando: Ctrl = respecto al centro. Escriba un factor.
+Moving the texture. Type distances along it: 0.5,0.2.	Déplacement de la texture. Saisissez les distances : 0.5,0.2.	Перемещение текстуры. Введите смещения: 0.5,0.2.	Textur verschieben. Abstände eingeben: 0.5,0.2.	正在移动纹理。输入沿其方向的距离：0.5,0.2。	Moviendo la textura. Escriba distancias: 0.5,0.2.
+Drag a window around the area to zoom into.	Tracez un cadre autour de la zone à agrandir.	Обведите рамкой область для увеличения.	Ein Fenster um den zu vergrößernden Bereich ziehen.	拖出窗口框选要放大的区域。	Arrastre una ventana alrededor de la zona a ampliar.
+Drag to orbit. Shift = pan.	Faites glisser pour orbiter. Maj = panoramique.	Тяните для вращения. Shift — панорама.	Ziehen zum Kreisen. Umschalt = verschieben.	拖动以环绕。Shift = 平移。	Arrastre para orbitar. Mayús = desplazar.
+Drag to pan.	Faites glisser pour un panoramique.	Тяните для панорамирования.	Ziehen zum Verschieben.	拖动以平移。	Arrastre para desplazar.
+Drag up or down to zoom. Type a field of view in degrees.	Faites glisser vers le haut ou le bas pour zoomer. Saisissez un champ de vision en degrés.	Тяните вверх или вниз для масштаба. Введите поле зрения в градусах.	Nach oben oder unten ziehen zum Zoomen. Sichtfeld in Grad eingeben.	上下拖动以缩放。输入视野角度。	Arrastre arriba o abajo para hacer zoom. Escriba un campo de visión en grados.
+Drop the material on a face.	Déposez le matériau sur une face.	Перетащите материал на грань.	Material auf eine Fläche ziehen.	将材质拖放到面上。	Suelte el material sobre una cara.
+Stop editing the component (Esc, or click outside it).	Arrêter de modifier le composant (Échap, ou clic en dehors).	Закончить редактирование компонента (Esc или щелчок вне его).	Bearbeiten der Komponente beenden (Esc oder außerhalb klicken).	停止编辑组件（Esc 或在其外部点击）。	Dejar de editar el componente (Esc, o clic fuera).
+Open the component first: double-click it in the model	Ouvrez d'abord le composant : double-cliquez dessus dans le modèle	Сначала откройте компонент: дважды щёлкните его в модели	Zuerst die Komponente öffnen: im Modell doppelklicken	请先打开组件：在模型中双击它	Abra primero el componente: haga doble clic en él en el modelo
+A component cannot go inside itself.	Un composant ne peut pas aller en lui-même.	Компонент не может находиться внутри самого себя.	Eine Komponente kann nicht in sich selbst liegen.	组件不能放入自身。	Un componente no puede ir dentro de sí mismo.
+Take the selected group or component apart	Décomposer le groupe ou composant sélectionné	Разобрать выделенную группу или компонент	Ausgewählte Gruppe oder Komponente auflösen	拆开所选的组或组件	Descomponer el grupo o componente seleccionado
+Turn the selected components back into loose geometry.	Retransformer les composants sélectionnés en géométrie libre.	Превратить выделенные компоненты обратно в свободную геометрию.	Ausgewählte Komponenten wieder in lose Geometrie verwandeln.	将所选组件还原为松散几何体。	Convertir los componentes seleccionados de nuevo en geometría suelta.
+Puts the geometry in the selected state (also double-click)	Met la géométrie dans l'état sélectionné (aussi double-clic)	Переводит геометрию в выбранное состояние (также двойной щелчок)	Versetzt die Geometrie in den gewählten Zustand (auch Doppelklick)	将几何体置于所选状态（也可双击）	Pone la geometría en el estado seleccionado (también doble clic)
+Select something to see its sizes and set new ones.	Sélectionnez quelque chose pour voir ses dimensions et en définir de nouvelles.	Выделите что-нибудь, чтобы увидеть размеры и задать новые.	Etwas auswählen, um seine Maße zu sehen und neue festzulegen.	选择对象以查看其尺寸并设置新尺寸。	Seleccione algo para ver sus medidas y fijar otras.
+Sizes of the selection's box. Type a new one to rescale it.	Dimensions de la boîte de la sélection. Saisissez-en une nouvelle pour la redimensionner.	Размеры габарита выделения. Введите новый, чтобы изменить масштаб.	Maße der Auswahlbox. Neues Maß eingeben zum Skalieren.	所选内容包围盒的尺寸。输入新尺寸以缩放。	Medidas de la caja de la selección. Escriba una nueva para reescalarla.
+Type a size (any unit: 120, 12cm, 1.2m, 4'), then Enter	Saisissez une taille (toute unité : 120, 12cm, 1.2m, 4'), puis Entrée	Введите размер (любые единицы: 120, 12cm, 1.2m, 4'), затем Enter	Größe eingeben (beliebige Einheit: 120, 12cm, 1.2m, 4'), dann Eingabe	输入尺寸（任意单位：120、12cm、1.2m、4'），然后按 Enter	Escriba un tamaño (cualquier unidad: 120, 12cm, 1.2m, 4'), luego Intro
+Any length: 1m, 10cm, 5mm, 1/16", 6"	Toute longueur : 1m, 10cm, 5mm, 1/16", 6"	Любая длина: 1m, 10cm, 5mm, 1/16", 6"	Beliebige Länge: 1m, 10cm, 5mm, 1/16", 6"	任意长度：1m、10cm、5mm、1/16"、6"	Cualquier longitud: 1m, 10cm, 5mm, 1/16", 6"
+Ready: try it in Game Mode (Ctrl+G).	Prêt : essayez-le en mode jeu (Ctrl+G).	Готово: попробуйте в игровом режиме (Ctrl+G).	Fertig: im Spielmodus ausprobieren (Strg+G).	就绪：在游戏模式中试试（Ctrl+G）。	Listo: pruébelo en el modo juego (Ctrl+G).
+Looking through "%1".	Vue à travers « %1 ».	Вид через «%1».	Blick durch „%1“.	正透过“%1”查看。	Mirando a través de «%1».

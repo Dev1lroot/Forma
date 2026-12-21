@@ -1,0 +1,272 @@
+# English	Français	Русский	Deutsch	中文	Español
+File	Fichier	Файл	Datei	文件	Archivo
+Edit	Édition	Правка	Bearbeiten	编辑	Editar
+View	Affichage	Вид	Ansicht	视图	Ver
+Draw	Dessiner	Рисование	Zeichnen	绘制	Dibujar
+Tools	Outils	Инструменты	Werkzeuge	工具	Herramientas
+Window	Fenêtre	Окно	Fenster	窗口	Ventana
+Help	Aide	Справка	Hilfe	帮助	Ayuda
+Render	Rendu	Рендер	Rendern	渲染	Renderizar
+Export	Exporter	Экспорт	Exportieren	导出	Exportar
+Import	Importer	Импорт	Importieren	导入	Importar
+New	Nouveau	Создать	Neu	新建	Nuevo
+New…	Nouveau…	Создать…	Neu…	新建…	Nuevo…
+Open…	Ouvrir…	Открыть…	Öffnen…	打开…	Abrir…
+Open Recent	Ouvrir récent	Недавние файлы	Zuletzt geöffnet	最近打开	Abrir reciente
+Open Folder	Ouvrir le dossier	Открыть папку	Ordner öffnen	打开文件夹	Abrir carpeta
+Open Log Folder	Ouvrir le dossier des journaux	Открыть папку журналов	Protokollordner öffnen	打开日志文件夹	Abrir carpeta de registros
+Clear Recent Files	Effacer les fichiers récents	Очистить список недавних	Liste leeren	清除最近文件	Borrar archivos recientes
+No recent files	Aucun fichier récent	Нет недавних файлов	Keine zuletzt geöffneten Dateien	没有最近文件	No hay archivos recientes
+Save	Enregistrer	Сохранить	Speichern	保存	Guardar
+Save…	Enregistrer…	Сохранить…	Speichern…	保存…	Guardar…
+Save As…	Enregistrer sous…	Сохранить как…	Speichern unter…	另存为…	Guardar como…
+Save as Prefab…	Enregistrer comme préfabriqué…	Сохранить как префаб…	Als Fertigteil speichern…	另存为预制件…	Guardar como prefabricado…
+Save as Preset…	Enregistrer comme préréglage…	Сохранить как пресет…	Als Vorgabe speichern…	另存为预设…	Guardar como ajuste…
+Export Selection	Exporter la sélection	Экспорт выделенного	Auswahl exportieren	导出所选	Exportar selección
+Write only what is selected to a file	N'écrire que la sélection dans un fichier	Записать в файл только выделенное	Nur die Auswahl in eine Datei schreiben	仅将所选内容写入文件	Escribir solo lo seleccionado en un archivo
+Exit	Quitter	Выход	Beenden	退出	Salir
+Close	Fermer	Закрыть	Schließen	关闭	Cerrar
+Undo	Annuler	Отменить	Rückgängig	撤销	Deshacer
+Redo	Rétablir	Повторить	Wiederholen	重做	Rehacer
+Undo %1	Annuler : %1	Отменить: %1	Rückgängig: %1	撤销 %1	Deshacer %1
+Redo %1	Rétablir : %1	Повторить: %1	Wiederholen: %1	重做 %1	Rehacer %1
+Cut	Couper	Вырезать	Ausschneiden	剪切	Cortar
+Copy	Copier	Копировать	Kopieren	复制	Copiar
+Paste	Coller	Вставить	Einfügen	粘贴	Pegar
+Delete	Supprimer	Удалить	Löschen	删除	Eliminar
+Select All	Tout sélectionner	Выделить всё	Alles auswählen	全选	Seleccionar todo
+Select None	Ne rien sélectionner	Снять выделение	Nichts auswählen	取消选择	No seleccionar nada
+Hide	Masquer	Скрыть	Ausblenden	隐藏	Ocultar
+Show	Afficher	Показать	Einblenden	显示	Mostrar
+Unhide All	Tout afficher	Показать всё	Alles einblenden	全部取消隐藏	Mostrar todo
+Lock	Verrouiller	Заблокировать	Sperren	锁定	Bloquear
+Group	Grouper	Сгруппировать	Gruppieren	编组	Agrupar
+Ungroup	Dégrouper	Разгруппировать	Gruppierung aufheben	取消编组	Desagrupar
+Explode	Éclater	Разбить	Auflösen	炸开	Descomponer
+Make Component…	Créer un composant…	Создать компонент…	Komponente erstellen…	创建组件…	Crear componente…
+Make Unique	Rendre unique	Сделать уникальным	Eindeutig machen	设为唯一	Hacer único
+Edit Component	Modifier le composant	Редактировать компонент	Komponente bearbeiten	编辑组件	Editar componente
+Close Component	Fermer le composant	Закрыть компонент	Komponente schließen	关闭组件	Cerrar componente
+Editing Component	Modification du composant	Редактирование компонента	Komponente wird bearbeitet	正在编辑组件	Editando componente
+Component	Composant	Компонент	Komponente	组件	Componente
+Solid Component	Composant solide	Твердотельный компонент	Volumenkomponente	实体组件	Componente sólido
+Reverse Faces	Inverser les faces	Развернуть грани	Flächen umkehren	反转面	Invertir caras
+Soften/Smooth Edges	Adoucir/lisser les arêtes	Смягчить/сгладить рёбра	Kanten glätten	柔化/平滑边线	Suavizar aristas
+Unsoften Edges	Durcir les arêtes	Отменить сглаживание рёбер	Glättung aufheben	取消柔化边线	Quitar suavizado de aristas
+Repair Geometry	Réparer la géométrie	Исправить геометрию	Geometrie reparieren	修复几何体	Reparar geometría
+Repeat Effect	Répéter l'effet	Повторить эффект	Effekt wiederholen	重复效果	Repetir efecto
+Repeat Decimate	Répéter la décimation	Повторить упрощение	Reduzieren wiederholen	重复简化	Repetir reducción
+Settings…	Paramètres…	Настройки…	Einstellungen…	设置…	Configuración…
+Settings	Paramètres	Настройки	Einstellungen	设置	Configuración
+Keyboard Shortcuts	Raccourcis clavier	Сочетания клавиш	Tastenkürzel	键盘快捷键	Atajos de teclado
+About Forma	À propos de Forma	О программе Forma	Über Forma	关于 Forma	Acerca de Forma
+Forma is free software	Forma est un logiciel libre	Forma — свободная программа	Forma ist freie Software	Forma 是自由软件	Forma es software libre
+Untitled - Forma	Sans titre - Forma	Без имени - Forma	Unbenannt - Forma	未命名 - Forma	Sin título - Forma
+Camera	Caméra	Камера	Kamera	相机	Cámara
+Standard Views	Vues standard	Стандартные виды	Standardansichten	标准视图	Vistas estándar
+Top	Dessus	Сверху	Oben	顶视图	Superior
+Bottom	Dessous	Снизу	Unten	底视图	Inferior
+Front	Face	Спереди	Vorne	前视图	Frontal
+Back	Arrière	Сзади	Hinten	后视图	Posterior
+Left	Gauche	Слева	Links	左视图	Izquierda
+Right	Droite	Справа	Rechts	右视图	Derecha
+Iso	Iso	Изо	Iso	等轴	Iso
+Isometric view	Vue isométrique	Изометрия	Isometrische Ansicht	等轴测视图	Vista isométrica
+Perspective	Perspective	Перспектива	Perspektive	透视	Perspectiva
+Parallel Projection	Projection parallèle	Параллельная проекция	Parallelprojektion	平行投影	Proyección paralela
+Four Views	Quatre vues	Четыре вида	Vier Ansichten	四视图	Cuatro vistas
+New View Window	Nouvelle fenêtre de vue	Новое окно вида	Neues Ansichtsfenster	新建视图窗口	Nueva ventana de vista
+Look Through	Regarder à travers	Смотреть через	Durchsehen	透过查看	Mirar a través
+Look through a camera placed in the model	Regarder par une caméra placée dans le modèle	Смотреть через камеру, установленную в модели	Durch eine im Modell platzierte Kamera sehen	通过模型中放置的相机查看	Mirar a través de una cámara colocada en el modelo
+Zoom	Zoom	Масштаб	Zoomen	缩放	Zoom
+Zoom Extents	Zoom étendu	Показать всё	Alles zeigen	充满视窗	Zoom extensión
+Zoom Window	Zoom fenêtre	Масштаб рамкой	Zoomfenster	窗口缩放	Zoom ventana
+Orbit	Orbite	Орбита	Orbit	环绕	Órbita
+Orbit Mode	Mode orbite	Режим орбиты	Orbitmodus	环绕模式	Modo órbita
+Pan	Panoramique	Панорама	Verschieben	平移	Desplazar
+Face Style	Style des faces	Стиль граней	Flächenstil	面样式	Estilo de caras
+Edge Style	Style des arêtes	Стиль рёбер	Kantenstil	边线样式	Estilo de aristas
+Edges	Arêtes	Рёбра	Kanten	边线	Aristas
+Back Edges	Arêtes arrière	Задние рёбра	Verdeckte Kanten	背面边线	Aristas traseras
+Back Edges: the edges behind the faces, dashed	Arêtes arrière : les arêtes derrière les faces, en pointillés	Задние рёбра: рёбра за гранями, пунктиром	Verdeckte Kanten: Kanten hinter den Flächen, gestrichelt	背面边线：面后方的边线，以虚线显示	Aristas traseras: las aristas detrás de las caras, discontinuas
+Wireframe	Filaire	Каркас	Drahtgitter	线框	Alámbrico
+Wireframe: edges only, no faces	Filaire : arêtes seules, sans faces	Каркас: только рёбра, без граней	Drahtgitter: nur Kanten, keine Flächen	线框：仅边线，无面	Alámbrico: solo aristas, sin caras
+Hidden Line	Lignes cachées	Скрытые линии	Verdeckte Linien	隐藏线	Líneas ocultas
+Hidden Line: faces in the background colour, unlit	Lignes cachées : faces de la couleur du fond, sans éclairage	Скрытые линии: грани цвета фона, без освещения	Verdeckte Linien: Flächen in Hintergrundfarbe, unbeleuchtet	隐藏线：面为背景色，无光照	Líneas ocultas: caras del color del fondo, sin iluminar
+X-ray	Rayons X	Рентген	Röntgen	X 射线	Rayos X
+Colors	Couleurs	Цвета	Farben	颜色	Colores
+Shadows	Ombres	Тени	Schatten	阴影	Sombras
+Shadows: the sun casts shadows on the faces and the ground	Ombres : le soleil projette des ombres sur les faces et le sol	Тени: солнце отбрасывает тени на грани и землю	Schatten: Die Sonne wirft Schatten auf Flächen und Boden	阴影：太阳在面和地面上投射阴影	Sombras: el sol proyecta sombras sobre las caras y el suelo
+Textures	Textures	Текстуры	Texturen	纹理	Texturas
+Textures: the materials' images on the faces	Textures : les images des matériaux sur les faces	Текстуры: изображения материалов на гранях	Texturen: die Bilder der Materialien auf den Flächen	纹理：面上的材质图像	Texturas: las imágenes de los materiales en las caras
+Shaders	Shaders	Шейдеры	Shader	着色器	Sombreadores
+Shader	Shader	Шейдер	Shader	着色器	Sombreador
+Antialiasing	Anticrénelage	Сглаживание	Kantenglättung	抗锯齿	Antialiasing
+Backface Culling	Élimination des faces arrière	Отсечение задних граней	Rückseiten ausblenden	背面剔除	Ocultar caras traseras
+Global Illumination	Illumination globale	Глобальное освещение	Globale Beleuchtung	全局光照	Iluminación global
+Cinematic Lighting	Éclairage cinématique	Кинематографичный свет	Filmische Beleuchtung	电影级光照	Iluminación cinematográfica
+Cinematic	Cinématique	Кинематографичный	Filmisch	电影级	Cinematográfico
+Reflections	Réflexions	Отражения	Spiegelungen	反射	Reflejos
+Fade Far Detail	Estomper les détails lointains	Скрывать дальние детали	Ferne Details ausblenden	淡化远处细节	Atenuar detalle lejano
+Ambient Occlusion	Occlusion ambiante	Фоновое затенение	Umgebungsverdeckung	环境光遮蔽	Oclusión ambiental
+Darkens cavities in soft light.	Assombrit les creux en lumière douce.	Затемняет впадины в мягком свете.	Dunkelt Vertiefungen bei weichem Licht ab.	在柔光下加深凹陷处。	Oscurece las cavidades con luz suave.
+Hidden Geometry	Géométrie cachée	Скрытая геометрия	Verborgene Geometrie	隐藏的几何体	Geometría oculta
+Highlight Solids	Mettre en évidence les solides	Подсвечивать твёрдые тела	Volumenkörper hervorheben	高亮实体	Resaltar sólidos
+Guides	Guides	Направляющие	Hilfslinien	参考线	Guías
+Delete Guides	Supprimer les guides	Удалить направляющие	Hilfslinien löschen	删除参考线	Eliminar guías
+Axes	Axes	Оси	Achsen	坐标轴	Ejes
+Red axis	Axe rouge	Красная ось	Rote Achse	红轴	Eje rojo
+Green axis	Axe vert	Зелёная ось	Grüne Achse	绿轴	Eje verde
+Blue axis	Axe bleu	Синяя ось	Blaue Achse	蓝轴	Eje azul
+Toolbars	Barres d'outils	Панели инструментов	Werkzeugleisten	工具栏	Barras de herramientas
+Dock All Toolbars	Ancrer toutes les barres d'outils	Закрепить все панели	Alle Werkzeugleisten andocken	停靠所有工具栏	Acoplar todas las barras
+Large Tool Set	Grand jeu d'outils	Большой набор инструментов	Großer Werkzeugsatz	大工具集	Juego de herramientas grande
+Close (Window > Toolbars brings it back)	Fermer (Fenêtre > Barres d'outils pour la rouvrir)	Закрыть (вернуть: Окно > Панели инструментов)	Schließen (Fenster > Werkzeugleisten holt sie zurück)	关闭（窗口 > 工具栏可恢复）	Cerrar (Ventana > Barras de herramientas la recupera)
+Close (Window menu: open it again)	Fermer (menu Fenêtre : la rouvrir)	Закрыть (меню «Окно»: открыть снова)	Schließen (Menü Fenster: wieder öffnen)	关闭（窗口菜单：重新打开）	Cerrar (menú Ventana: volver a abrirla)
+Detach: a window of its own (again: put it back)	Détacher : une fenêtre à part (à nouveau : la remettre)	Открепить в отдельное окно (ещё раз: вернуть)	Lösen: ein eigenes Fenster (nochmals: zurücksetzen)	分离为独立窗口（再次点击：放回）	Separar: una ventana propia (de nuevo: devolverla)
+Minimize: only its title stays	Réduire : seul le titre reste	Свернуть: остаётся только заголовок	Minimieren: nur der Titel bleibt	最小化：仅保留标题	Minimizar: solo queda el título
+Hierarchy	Hiérarchie	Иерархия	Hierarchie	层级	Jerarquía
+History	Historique	История	Verlauf	历史记录	Historial
+Properties	Propriétés	Свойства	Eigenschaften	属性	Propiedades
+Properties…	Propriétés…	Свойства…	Eigenschaften…	属性…	Propiedades…
+Instructor	Instructeur	Подсказки	Anleitung	指导	Instructor
+Show Instructor	Afficher l'instructeur	Показать подсказки	Anleitung anzeigen	显示指导	Mostrar instructor
+Materials	Matériaux	Материалы	Materialien	材质	Materiales
+Material	Matériau	Материал	Material	材质	Material
+Material:	Matériau :	Материал:	Material:	材质：	Material:
+Material Browser	Navigateur de matériaux	Браузер материалов	Materialbrowser	材质浏览器	Explorador de materiales
+Material Browser…	Navigateur de matériaux…	Браузер материалов…	Materialbrowser…	材质浏览器…	Explorador de materiales…
+Material Editor	Éditeur de matériaux	Редактор материалов	Materialeditor	材质编辑器	Editor de materiales
+Material Editor…	Éditeur de matériaux…	Редактор материалов…	Materialeditor…	材质编辑器…	Editor de materiales…
+Material Brush	Pinceau de matériau	Кисть материала	Materialpinsel	材质画笔	Pincel de material
+Prefab Browser	Navigateur de préfabriqués	Браузер префабов	Fertigteilbrowser	预制件浏览器	Explorador de prefabricados
+Prefab Browser…	Navigateur de préfabriqués…	Браузер префабов…	Fertigteilbrowser…	预制件浏览器…	Explorador de prefabricados…
+Plugins…	Extensions…	Плагины…	Plugins…	插件…	Complementos…
+Script Console	Console de scripts	Консоль скриптов	Skriptkonsole	脚本控制台	Consola de scripts
+Scripts	Scripts	Скрипты	Skripte	脚本	Scripts
+Local API	API locale	Локальный API	Lokale API	本地 API	API local
+Copy API Socket Path	Copier le chemin du socket API	Копировать путь сокета API	API-Socketpfad kopieren	复制 API 套接字路径	Copiar ruta del socket de la API
+Collaborate	Collaborer	Совместная работа	Zusammenarbeiten	协作	Colaborar
+Host Session	Héberger une session	Создать сеанс	Sitzung hosten	主持会话	Alojar sesión
+Host Session...	Héberger une session...	Создать сеанс...	Sitzung hosten...	主持会话...	Alojar sesión...
+Join Session	Rejoindre une session	Присоединиться к сеансу	Sitzung beitreten	加入会话	Unirse a sesión
+Join Session...	Rejoindre une session...	Присоединиться к сеансу...	Sitzung beitreten...	加入会话...	Unirse a sesión...
+Leave Session	Quitter la session	Покинуть сеанс	Sitzung verlassen	离开会话	Salir de la sesión
+Send Message	Envoyer un message	Отправить сообщение	Nachricht senden	发送消息	Enviar mensaje
+Send Message...	Envoyer un message...	Отправить сообщение...	Nachricht senden...	发送消息...	Enviar mensaje...
+People	Personnes	Участники	Personen	成员	Personas
+(nobody)	(personne)	(никого)	(niemand)	（无人）	(nadie)
+Model Info…	Infos sur le modèle…	Сведения о модели…	Modellinfo…	模型信息…	Información del modelo…
+Model	Modèle	Модель	Modell	模型	Modelo
+In Model	Dans le modèle	В модели	Im Modell	在模型中	En el modelo
+Selection	Sélection	Выделение	Auswahl	选择	Selección
+No Selection	Aucune sélection	Ничего не выделено	Keine Auswahl	未选择	Sin selección
+Lights and Cameras	Lumières et caméras	Свет и камеры	Lichter und Kameras	灯光和相机	Luces y cámaras
+Lights	Lumières	Свет	Lichter	灯光	Luces
+Environment	Environnement	Окружение	Umgebung	环境	Entorno
+Mechanical	Mécanique	Механика	Mechanik	机械	Mecánica
+Nature	Nature	Природа	Natur	自然	Naturaleza
+Shapes	Formes	Фигуры	Formen	形状	Formas
+Solid Tools	Outils solides	Твердотельные операции	Volumenwerkzeuge	实体工具	Herramientas de sólidos
+Effects	Effets	Эффекты	Effekte	效果	Efectos
+Rigging	Squelette	Риггинг	Rigging	绑定	Rigging
+Rigging:	Squelette :	Риггинг:	Rigging:	绑定：	Rigging:
+Animation	Animation	Анимация	Animation	动画	Animación
+Animator	Animateur	Аниматор	Animator	动画器	Animador
+Record Animation State	Enregistrer l'état d'animation	Записать состояние анимации	Animationszustand aufnehmen	记录动画状态	Grabar estado de animación
+Profiles	Profils	Профили	Profile	轮廓	Perfiles
+Styles	Styles	Стили	Stile	样式	Estilos
+Engineering	Ingénierie	Инженерия	Technik	工程	Ingeniería
+Engineering settings	Paramètres d'ingénierie	Инженерные настройки	Technische Einstellungen	工程设置	Ajustes de ingeniería
+Capture View…	Capturer la vue…	Снимок вида…	Ansicht aufnehmen…	捕获视图…	Capturar vista…
+Saves the 3D view, as you see it, as an image	Enregistre la vue 3D telle que vous la voyez, comme image	Сохраняет 3D-вид, как вы его видите, в изображение	Speichert die 3D-Ansicht, wie Sie sie sehen, als Bild	将所见的 3D 视图保存为图像	Guarda la vista 3D, tal como la ve, como imagen
+Capture from Camera	Capturer depuis la caméra	Снимок с камеры	Von Kamera aufnehmen	从相机捕获	Capturar desde la cámara
+Vector Picture…	Image vectorielle…	Векторное изображение…	Vektorbild…	矢量图…	Imagen vectorial…
+Blueprint	Plan	Чертёж	Bauplan	图纸	Plano
+Blueprint of the Model…	Plan du modèle…	Чертёж модели…	Bauplan des Modells…	模型图纸…	Plano del modelo…
+Create Blueprint…	Créer un plan…	Создать чертёж…	Bauplan erstellen…	创建图纸…	Crear plano…
+Game Mode	Mode jeu	Игровой режим	Spielmodus	游戏模式	Modo juego
+Forma - Game Mode	Forma - Mode jeu	Forma - Игровой режим	Forma - Spielmodus	Forma - 游戏模式	Forma - Modo juego
+Game Properties…	Propriétés du jeu…	Игровые свойства…	Spieleigenschaften…	游戏属性…	Propiedades de juego…
+Physics	Physique	Физика	Physik	物理	Física
+Bake Shadows	Précalculer les ombres	Запечь тени	Schatten backen	烘焙阴影	Hornear sombras
+Bake Shadows...	Précalculer les ombres...	Запечь тени...	Schatten backen...	烘焙阴影...	Hornear sombras...
+Bake Materials	Précalculer les matériaux	Запечь материалы	Materialien backen	烘焙材质	Hornear materiales
+Bake Materials...	Précalculer les matériaux...	Запечь материалы...	Materialien backen...	烘焙材质...	Hornear materiales...
+Bake	Précalculer	Запечь	Backen	烘焙	Hornear
+Baking shadows...	Précalcul des ombres...	Запекание теней...	Schatten werden gebacken...	正在烘焙阴影...	Horneando sombras...
+Not baked.	Non précalculé.	Не запечено.	Nicht gebacken.	未烘焙。	Sin hornear.
+Restart Forma Now	Redémarrer Forma maintenant	Перезапустить Forma сейчас	Forma jetzt neu starten	立即重启 Forma	Reiniciar Forma ahora
+Restart Now	Redémarrer maintenant	Перезапустить сейчас	Jetzt neu starten	立即重启	Reiniciar ahora
+Later	Plus tard	Позже	Später	稍后	Más tarde
+Language	Langue	Язык	Sprache	语言	Idioma
+Language:	Langue :	Язык:	Sprache:	语言：	Idioma:
+The language changes when Forma starts again. Restart now?	La langue change au prochain démarrage de Forma. Redémarrer maintenant ?	Язык сменится при следующем запуске Forma. Перезапустить сейчас?	Die Sprache ändert sich beim nächsten Start von Forma. Jetzt neu starten?	语言将在 Forma 重新启动后更改。现在重启吗？	El idioma cambia cuando Forma se vuelva a iniciar. ¿Reiniciar ahora?
+The language of menus, panels and dialogs. It changes when Forma starts again.	La langue des menus, panneaux et boîtes de dialogue. Elle change au prochain démarrage de Forma.	Язык меню, панелей и диалогов. Меняется при следующем запуске Forma.	Die Sprache von Menüs, Bedienfeldern und Dialogen. Sie ändert sich beim nächsten Start von Forma.	菜单、面板和对话框的语言。将在 Forma 重新启动后更改。	El idioma de menús, paneles y diálogos. Cambia cuando Forma se vuelva a iniciar.
+System	Système	Системный	System	系统	Sistema
+Interface:	Interface :	Интерфейс:	Oberfläche:	界面：	Interfaz:
+Dark	Sombre	Тёмная	Dunkel	深色	Oscuro
+Light	Clair	Светлая	Hell	浅色	Claro
+Icons:	Icônes :	Значки:	Symbole:	图标：	Iconos:
+Duotone	Bicolore	Двухцветные	Zweifarbig	双色	Bitono
+Full colour	Couleurs complètes	Полноцветные	Vollfarbig	全彩	A todo color
+Primary colour (lines):	Couleur principale (lignes) :	Основной цвет (линии):	Primärfarbe (Linien):	主色（线条）：	Color principal (líneas):
+Secondary colour (fills):	Couleur secondaire (remplissages) :	Дополнительный цвет (заливка):	Sekundärfarbe (Füllungen):	辅色（填充）：	Color secundario (rellenos):
+Secondary strength:	Intensité secondaire :	Яркость дополнительного:	Stärke der Sekundärfarbe:	辅色强度：	Intensidad secundaria:
+Font size:	Taille de police :	Размер шрифта:	Schriftgröße:	字号：	Tamaño de fuente:
+Toolbar icons:	Icônes de barre d'outils :	Значки панелей:	Werkzeugleistensymbole:	工具栏图标：	Iconos de barra de herramientas:
+Presets:	Préréglages :	Пресеты:	Vorgaben:	预设：	Ajustes predefinidos:
+Icon colour	Couleur des icônes	Цвет значков	Symbolfarbe	图标颜色	Color de iconos
+Blue	Bleu	Синий	Blau	蓝色	Azul
+Amber	Ambre	Янтарный	Bernstein	琥珀色	Ámbar
+Green	Vert	Зелёный	Grün	绿色	Verde
+Violet	Violet	Фиолетовый	Violett	紫色	Violeta
+Mono	Mono	Моно	Mono	单色	Mono
+OK	OK	ОК	OK	确定	Aceptar
+Cancel	Annuler	Отмена	Abbrechen	取消	Cancelar
+Apply	Appliquer	Применить	Anwenden	应用	Aplicar
+Reset	Réinitialiser	Сбросить	Zurücksetzen	重置	Restablecer
+Defaults	Par défaut	По умолчанию	Standard	默认值	Valores predeterminados
+Restore Defaults	Restaurer les valeurs par défaut	По умолчанию	Standardwerte wiederherstellen	恢复默认值	Restaurar valores predeterminados
+Reset to Defaults	Rétablir les valeurs par défaut	Сбросить по умолчанию	Auf Standard zurücksetzen	重置为默认值	Restablecer valores predeterminados
+Default	Par défaut	По умолчанию	Standard	默认	Predeterminado
+<Default>	<Par défaut>	<По умолчанию>	<Standard>	<默认>	<Predeterminado>
+Refresh	Actualiser	Обновить	Aktualisieren	刷新	Actualizar
+Remove	Retirer	Убрать	Entfernen	移除	Quitar
+Clear	Effacer	Очистить	Leeren	清除	Borrar
+Rename…	Renommer…	Переименовать…	Umbenennen…	重命名…	Renombrar…
+Edit…	Modifier…	Изменить…	Bearbeiten…	编辑…	Editar…
+Search…	Rechercher…	Поиск…	Suchen…	搜索…	Buscar…
+Browser…	Navigateur…	Браузер…	Browser…	浏览器…	Explorador…
+Files…	Fichiers…	Файлы…	Dateien…	文件…	Archivos…
+Example	Exemple	Пример	Beispiel	示例	Ejemplo
+Name	Nom	Имя	Name	名称	Nombre
+Name:	Nom :	Имя:	Name:	名称：	Nombre:
+Type:	Type :	Тип:	Typ:	类型：	Tipo:
+Class:	Classe :	Класс:	Klasse:	类：	Clase:
+Tags	Étiquettes	Теги	Tags	标签	Etiquetas
+Title	Titre	Название	Titel	标题	Título
+Owner	Propriétaire	Владелец	Eigentümer	所有者	Propietario
+Parent	Parent	Родитель	Übergeordnet	父级	Padre
+Drawn by	Dessiné par	Чертил	Gezeichnet von	绘制者	Dibujado por
+Check	Vérifier	Проверить	Prüfen	检查	Comprobar
+Finish	Terminer	Готово	Fertig	完成	Terminar
+Place	Placer	Разместить	Platzieren	放置	Colocar
+Go To	Aller à	Перейти	Gehe zu	转到	Ir a
+Record	Enregistrer	Запись	Aufnehmen	录制	Grabar
+Auto	Auto	Авто	Auto	自动	Auto
+Automatic	Automatique	Автоматически	Automatisch	自动	Automático
+None	Aucun	Нет	Keine	无	Ninguno
+Normal	Normal	Обычный	Normal	普通	Normal
+Standard	Standard	Стандартный	Standard	标准	Estándar
+Custom	Personnalisé	Свой	Benutzerdefiniert	自定义	Personalizado
+Other	Autre	Другое	Andere	其他	Otro
+mixed	mixte	разные	gemischt	混合	mixto
+Hidden	Masqué	Скрыто	Verborgen	隐藏	Oculto
+Visibility:	Visibilité :	Видимость:	Sichtbarkeit:	可见性：	Visibilidad:
+Help…	Aide…	Справка…	Hilfe…	帮助…	Ayuda…
+Yes	Oui	Да	Ja	是	Sí
+No	Non	Нет	Nein	否	No
+Save changes to %1?	Enregistrer les modifications de %1 ?	Сохранить изменения в %1?	Änderungen an %1 speichern?	保存对 %1 的更改吗？	¿Guardar los cambios en %1?
+Don't Save	Ne pas enregistrer	Не сохранять	Nicht speichern	不保存	No guardar
+Discard	Abandonner	Не сохранять	Verwerfen	放弃	Descartar

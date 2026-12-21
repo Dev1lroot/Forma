@@ -13,6 +13,12 @@ See the [README](https://github.com/Dev1lroot/Forma#readme) and the
   desktop shortcut, opens .scena and .forma files); or unpack `Forma-*-windows-x64.zip`
   anywhere and run `bin\forma.exe`. Needs a graphics driver with OpenGL 3.3.
 
+### New in 0.5.2
+- **Languages:** the interface in **Français, Русский, Deutsch, 中文 and Español** besides English
+  (Window → Settings → Language, or the system's). Menus, tools, panels, dialogs, tool hints and status
+  messages; longer explanations are still partly English. How to add or improve a translation:
+  [i18n/README.md](https://github.com/Dev1lroot/Forma/blob/main/i18n/README.md).
+
 ### New in 0.5.1
 - **Make Gears from Selected** (Draw > Mechanical, or right-click): draw plain round parts (discs, rods, tubes)
   where they belong, select them, and they become gears that mesh: each keeps its size, the tooth size is

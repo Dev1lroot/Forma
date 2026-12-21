@@ -70,6 +70,8 @@ public:
     void setIconSize(int pixels);
     // Esc, the window's close button and Cancel all undo the live preview.
     void reject() override;
+    // The interface language was changed (saved; it applies when Forma starts again).
+    bool languageChanged() const { return languageChanged_; }
 
 private:
     void refresh();
@@ -83,6 +85,8 @@ private:
     QSlider* opacity_ = nullptr;
     QSpinBox* fontSize_ = nullptr;
     QComboBox* iconSize_ = nullptr;
+    QComboBox* language_ = nullptr;
+    bool languageChanged_ = false;
     QWidget* preview_ = nullptr;
 };
 

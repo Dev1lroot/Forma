@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "MainWindow.h"
+#include "I18n.h"
 
 #include "BusyWindow.h"
 #include "GearUpDialog.h"
@@ -141,7 +142,7 @@ MainWindow::MainWindow() {
     // (a step that would have changed something locked: not kept, and why)
     doc_.onRefused = [this](const std::string& why) {
         qWarning("%s", why.c_str());
-        statusBar()->showMessage(QString::fromStdString(why), 6000);
+        say(QString::fromStdString(why), 6000);
     };
 
     buildActions();
@@ -151,9 +152,9 @@ MainWindow::MainWindow() {
     buildStatusBar();
     buildCollab();
 
-    connect(viewport_, &Viewport::statusText, this, [this](const QString& t) { statusLabel_->setText(t); });
+    connect(viewport_, &Viewport::statusText, this, [this](const QString& t) { statusLabel_->setText(i18n::tr(t)); });
     connect(viewport_, &Viewport::vcbChanged, this, [this](const QString& label, const QString& value) {
-        if (!label.isEmpty()) vcbLabel_->setText(label);
+        if (!label.isEmpty()) vcbLabel_->setText(i18n::tr(label));
         if (!vcbEdit_->hasFocus()) vcbEdit_->setText(value);
     });
     connect(viewport_, &Viewport::toolChanged, this, [this](ToolId id) {
@@ -867,7 +868,7 @@ void MainWindow::buildMenus() {
         bake->setStatusTip(QStringLiteral("Work out the sun's shadows and the creases' darkening once, saved with the model for Spatia"));
         connect(bake, &QAction::triggered, this, [this] {
             BakeDialog dlg(&doc_, this);
-            connect(&dlg, &BakeDialog::baked, this, [this] { statusBar()->showMessage(QStringLiteral("Shadows baked: saved with the model")); });
+            connect(&dlg, &BakeDialog::baked, this, [this] { say(QStringLiteral("Shadows baked: saved with the model")); });
             dlg.exec();
         });
     }
@@ -933,7 +934,7 @@ void MainWindow::buildMenus() {
             doc_.commitOp();
             onDocChanged();
             qInfo("bake materials: %s", rep.text().c_str());
-            statusBar()->showMessage(QStringLiteral("Materials baked: %1").arg(QString::fromStdString(rep.text())));
+            say(QStringLiteral("Materials baked: %1").arg(QString::fromStdString(rep.text())));
         });
     }
     tools->addSeparator();
@@ -2275,10 +2276,25 @@ bool MainWindow::importPrintFile(const QString& path, bool intoEmpty) {
     return true;
 }
 
+void MainWindow::say(const QString& message, int ms) { statusBar()->showMessage(i18n::tr(message), ms); }
+
 void MainWindow::showSettings() {
     SettingsDialog dlg(this);
     dlg.exec();
     viewport_->update();
+    if (!dlg.languageChanged()) return;
+    // The language changes when Forma starts again: now, if asked (the model saved or not, as on closing).
+    QMessageBox ask(QMessageBox::Question, QStringLiteral("Language"),
+                    QStringLiteral("The language changes when Forma starts again. Restart now?"), QMessageBox::NoButton, this);
+    QPushButton* now = ask.addButton(QStringLiteral("Restart Now"), QMessageBox::AcceptRole);
+    ask.addButton(QStringLiteral("Later"), QMessageBox::RejectRole);
+    ask.exec();
+    if (ask.clickedButton() != now) return;
+    const QString file = QString::fromStdString(doc_.filePath);
+    if (!close()) return; // (Cancel on "save changes?")
+    QStringList args;
+    if (!file.isEmpty() && QFileInfo::exists(file)) args << file;
+    QProcess::startDetached(QCoreApplication::applicationFilePath(), args);
 }
 
 QStringList MainWindow::recentFiles() const {
@@ -2627,7 +2643,7 @@ void MainWindow::textureFitSelection(bool fit) {
 
 void MainWindow::shareTextureSelection() {
     if (doc_.selection.faces.empty()) {
-        statusBar()->showMessage(QStringLiteral("Shared UV Map: select the faces that are to show the texture as one surface"));
+        say(QStringLiteral("Shared UV Map: select the faces that are to show the texture as one surface"));
         return;
     }
     doc_.beginOp("Shared UV Map");
@@ -2636,12 +2652,12 @@ void MainWindow::shareTextureSelection() {
     QString msg = QStringLiteral("Shared UV Map: %1 faces as %2").arg(r.faces).arg(r.surfaces == 1 ? QStringLiteral("one surface") : QStringLiteral("%1 surfaces").arg(r.surfaces));
     if (r.tilesAround > 0) msg += QStringLiteral(", closing around in %1 whole tiles").arg(r.tilesAround);
     if (r.tilesAround2 > 0) msg += QStringLiteral(" (and %1 the other way)").arg(r.tilesAround2);
-    statusBar()->showMessage(msg);
+    say(msg);
 }
 
 void MainWindow::mapTextureDialog() {
     if (doc_.selection.faces.empty()) {
-        statusBar()->showMessage(QStringLiteral("Map Texture: select the faces to lay the texture over"));
+        say(QStringLiteral("Map Texture: select the faces to lay the texture over"));
         return;
     }
     viewport_->cancelTool();
@@ -2752,7 +2768,7 @@ void MainWindow::mapTextureDialog() {
     doc_.beginOp("Map Texture");
     mapTexture(m, faces, doc_.materials(), options());
     doc_.commitOp();
-    statusBar()->showMessage(QStringLiteral("Map Texture: ") + info->text());
+    say(QStringLiteral("Map Texture: ") + info->text());
 }
 
 void MainWindow::deleteGuides() {
@@ -2782,7 +2798,7 @@ void MainWindow::repairGeometry() {
     m.touch();
     doc_.commitOp();
     doc_.validateSelection();
-    statusBar()->showMessage(QStringLiteral("Repair Geometry: %1 fixes; faces %2 → %3, edges %4 → %5, vertices %6 → %7")
+    say(QStringLiteral("Repair Geometry: %1 fixes; faces %2 → %3, edges %4 → %5, vertices %6 → %7")
                                  .arg(changes).arg(faces).arg(m.aliveFaceCount()).arg(edges).arg(m.aliveEdgeCount())
                                  .arg(verts).arg(m.aliveVertexCount()), 8000);
     viewport_->update();
@@ -2843,7 +2859,7 @@ void MainWindow::runEffect(const EffectDef& def, bool repeat) {
                        : whole ? int(original.faces.size() + original.instances.size())
                                : effectFaceCount(doc_.state, original);
     if (before == 0) {
-        statusBar()->showMessage(lines ? QStringLiteral("Select faces, curves or lines for %1 first.").arg(def.name)
+        say(lines ? QStringLiteral("Select faces, curves or lines for %1 first.").arg(def.name)
                                        : QStringLiteral("Select faces or components for the effect first."),
                                  5000);
         return;
@@ -2918,11 +2934,11 @@ void MainWindow::runEffect(const EffectDef& def, bool repeat) {
         doc_.commitOp();
         lastEffect_ = &def;
         acts_["repeateffect"]->setText(QStringLiteral("&Repeat %1").arg(def.name));
-        statusBar()->showMessage(QStringLiteral("%1: %2").arg(def.name, lastMessage), 5000);
+        say(QStringLiteral("%1: %2").arg(def.name, lastMessage), 5000);
     } else {
         doc_.cancelOp();
         doc_.selection = original;
-        if (!lastMessage.isEmpty()) statusBar()->showMessage(lastMessage, 5000);
+        if (!lastMessage.isEmpty()) say(lastMessage, 5000);
     }
     doc_.notifySelection();
     viewport_->update();
@@ -2991,7 +3007,7 @@ void MainWindow::roundCorners() {
     for (Id f : doc_.selection.faces)
         for (Id e : doc_.mesh().faceEdges(f)) edges.insert(e);
     if (edges.empty()) {
-        statusBar()->showMessage(QStringLiteral("Select the edges or faces to round first."), 5000);
+        say(QStringLiteral("Select the edges or faces to round first."), 5000);
         return;
     }
 
@@ -3421,7 +3437,7 @@ private:
 void MainWindow::makeGearsFromSelected() {
     viewport_->cancelTool();
     QString said;
-    if (makeGearsDialog(this, doc_, viewport_, &said)) statusBar()->showMessage(said, 15000);
+    if (makeGearsDialog(this, doc_, viewport_, &said)) say(said, 15000);
 }
 
 void MainWindow::insertPart(PartFamily family) {
@@ -3770,7 +3786,7 @@ void MainWindow::traceImage() {
         }
     }
     if (targets.empty()) {
-        statusBar()->showMessage(QStringLiteral("Select a face that shows an image (drop an image file into the scene to make one)."), 6000);
+        say(QStringLiteral("Select a face that shows an image (drop an image file into the scene to make one)."), 6000);
         return;
     }
     std::map<Id, QImage> images;
@@ -4142,10 +4158,10 @@ void MainWindow::wireView(Viewport* v) {
     });
     if (v != mainView_) {
         connect(v, &Viewport::boneChosen, mainView_, &Viewport::boneChosen);
-        connect(v, &Viewport::statusText, this, [this](const QString& t) { statusLabel_->setText(t); });
+        connect(v, &Viewport::statusText, this, [this](const QString& t) { statusLabel_->setText(i18n::tr(t)); });
         connect(v, &Viewport::vcbChanged, this, [this, v](const QString& label, const QString& value) {
             if (v != viewport_) return;
-            if (!label.isEmpty()) vcbLabel_->setText(label);
+            if (!label.isEmpty()) vcbLabel_->setText(i18n::tr(label));
             if (!vcbEdit_->hasFocus()) vcbEdit_->setText(value);
         });
         connect(v, &Viewport::materialPicked, this, [this] { materials_->refresh(); entityInfo_->refresh(); });

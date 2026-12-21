@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Forma - Make Gears from Selected (see GearUpDialog.h).
 #include "GearUpDialog.h"
+#include "I18n.h"
 
 #include "Viewport.h"
 #include "core/GearAdapt.h"
@@ -35,46 +36,45 @@ QString mmText(double meters) { return QLocale::c().toString(std::round(meters *
 
 // How a part turns, said simply, against its group's part that stays put.
 QString speedText(const GearUpPart& P, const GearUpPlan& plan) {
-    if (P.anchor) return QStringLiteral("stays put; the others turn against it");
+    if (P.anchor) return i18n::tr(QStringLiteral("stays put; the others turn against it"));
     const GearUpPart* A = nullptr;
     for (const GearUpPart& Q : plan.parts)
         if (Q.anchor && Q.group == P.group) A = &Q;
     const double s = std::fabs(P.speed);
-    const QString name = A ? QString::fromStdString(A->name) : QStringLiteral("it");
+    const QString name = A ? QString::fromStdString(A->name) : i18n::tr(QStringLiteral("it"));
     // The way it turns, seen along the anchor's axis (parts at right angles: no "way" to compare).
     QString way;
     if (A && std::fabs(P.axis.dot(A->axis)) > 0.999)
-        way = P.speed * P.axis.dot(A->axis) < 0 ? QStringLiteral(", the other way") : QStringLiteral(", the same way");
-    if (std::fabs(s - 1) < 1e-9) return QStringLiteral("as fast as %1%2").arg(name, way);
-    if (s < 1) return QStringLiteral("once per %1 turns of %2%3").arg(num(1 / s, 4), name, way);
-    return QStringLiteral("%1× as fast as %2%3").arg(num(s), name, way);
+        way = P.speed * P.axis.dot(A->axis) < 0 ? i18n::tr(QStringLiteral(", the other way")) : i18n::tr(QStringLiteral(", the same way"));
+    if (std::fabs(s - 1) < 1e-9) return i18n::tr(QStringLiteral("as fast as %1%2")).arg(name, way);
+    if (s < 1) return i18n::tr(QStringLiteral("once per %1 turns of %2%3")).arg(num(1 / s, 4), name, way);
+    return i18n::tr(QStringLiteral("%1× as fast as %2%3")).arg(num(s), name, way);
 }
 
 // What a part becomes, in a few words.
 QString becomes(const GearUpPart& P) {
-    auto hand = [](double h) { return h > 0 ? QStringLiteral("right hand") : QStringLiteral("left hand"); };
+    auto hand = [](double h) { return i18n::tr(h > 0 ? QStringLiteral("right hand") : QStringLiteral("left hand")); };
     switch (P.role) {
     case GearRole::Worm:
-        return QStringLiteral("worm, %1 start%2, thread %3 apart (%4° slant)")
-            .arg(P.starts)
-            .arg(P.starts > 1 ? QStringLiteral("s") : QString())
+        return (P.starts > 1 ? i18n::tr(QStringLiteral("worm, %1 starts, thread %2 apart (%3° slant)")).arg(P.starts)
+                             : i18n::tr(QStringLiteral("worm, 1 start, thread %1 apart (%2° slant)")))
             .arg(mmText(P.pitch), num(P.leadAngle, 2));
     case GearRole::LeadScrew:
-        return QStringLiteral("lead screw Tr %1×%2: a nut travels %3 per turn%4")
+        return i18n::tr(QStringLiteral("lead screw Tr %1×%2: a nut travels %3 per turn%4"))
             .arg(num(std::round(P.radius * 2e4) / 10, 4), num(std::round(P.lead * 1e4) / 10, 4), mmText(P.lead),
-                 P.teeth ? QStringLiteral("; %1 teeth where gears meet it").arg(P.teeth) : QString());
+                 P.teeth ? i18n::tr(QStringLiteral("; %1 teeth where gears meet it")).arg(P.teeth) : QString());
     case GearRole::WormWheel:
     case GearRole::Gear: {
-        QString t = QStringLiteral("%1 teeth, %2 across").arg(P.teeth).arg(mmText(2 * P.pitchRadius));
-        if (P.role == GearRole::WormWheel) t += QStringLiteral(", worm wheel");
+        QString t = i18n::tr(QStringLiteral("%1 teeth, %2 across")).arg(P.teeth).arg(mmText(2 * P.pitchRadius));
+        if (P.role == GearRole::WormWheel) t += i18n::tr(QStringLiteral(", worm wheel"));
         double helix = 0;
         for (const GearUpBand& b : P.bands)
             if (!b.worm && b.helix != 0) helix = b.helix;
-        if (helix != 0) t += QStringLiteral(", slanted %1° %2").arg(num(std::fabs(helix), 3), hand(helix));
-        if (!P.bands.empty() && P.pieces.size() > 1) t += QStringLiteral(", teeth where it meets");
+        if (helix != 0) t += i18n::tr(QStringLiteral(", slanted %1° %2")).arg(num(std::fabs(helix), 3), hand(helix));
+        if (!P.bands.empty() && P.pieces.size() > 1) t += i18n::tr(QStringLiteral(", teeth where it meets"));
         return t;
     }
-    default: return QStringLiteral("left as it is");
+    default: return i18n::tr(QStringLiteral("left as it is"));
     }
 }
 
@@ -167,7 +167,9 @@ bool makeGearsDialog(QWidget* parent, Document& doc, Viewport* vp, QString* said
             says->setObjectName(QStringLiteral("gearUpBecomes_%1").arg(inst));
             says->setWordWrap(true);
             says->setMinimumWidth(260);
-            rolesBox->addWidget(new QLabel(name, &dlg), row, 0);
+            auto* nameLabel = new QLabel(name, &dlg);
+            nameLabel->setProperty("i18nSkip", true); // (the part's own name)
+            rolesBox->addWidget(nameLabel, row, 0);
             rolesBox->addWidget(combo, row, 1);
             rolesBox->addWidget(says, row, 2);
             rolesBox->setColumnStretch(2, 1);
@@ -222,6 +224,7 @@ bool makeGearsDialog(QWidget* parent, Document& doc, Viewport* vp, QString* said
                                     "Nothing is kept turned."));
     fl->addRow(QStringLiteral("Try it, turn:"), turn);
     auto* summary = new QLabel(&dlg);
+    summary->setProperty("i18nSkip", true); // (translated as it is written: the parts' names stay theirs)
     summary->setObjectName(QStringLiteral("gearUpSummary"));
     summary->setTextFormat(Qt::RichText);
     summary->setWordWrap(true);
@@ -434,7 +437,7 @@ bool makeGearsDialog(QWidget* parent, Document& doc, Viewport* vp, QString* said
             rows += QStringLiteral("<tr><td><b>%1</b></td><td>&nbsp;%2</td></tr>")
                         .arg(QString::fromStdString(P.name).toHtmlEscaped(), speedText(P, plan));
         }
-        summary->setText(rows.isEmpty() ? QString() : QStringLiteral("<b>Turning</b><table>%1</table>").arg(rows));
+        summary->setText(rows.isEmpty() ? QString() : QStringLiteral("<b>%1</b><table>%2</table>").arg(i18n::tr(QStringLiteral("Turning")), rows));
         QStringList ns;
         for (const std::string& n : plan.notes) ns << QString::fromStdString(n);
         notes->setText(ns.join(QLatin1Char('\n')));

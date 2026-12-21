@@ -67,6 +67,8 @@ public:
     MainWindow();
     ~MainWindow() override;
     bool openFile(const QString& path);
+    // A message in the status bar, in the interface's language (for ms milliseconds; 0: until the next).
+    void say(const QString& message, int ms = 0);
     // Writes a prefab file of the instance's component; returns its path, or
     // empty with a message in the status bar.
     QString savePrefabOf(Id instance, const QString& name);
