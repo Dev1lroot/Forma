@@ -211,7 +211,7 @@ private:
     mutable std::unordered_map<const Mesh*, MeshBvh> bvh_;
     const MeshBvh& bvhOf(const Mesh& m) const;
     static void buildBvhNode(Bvh& b, const std::vector<Box>& boxes, const std::vector<Vec3>& centres,
-                             std::vector<uint32_t>& order, uint32_t node, uint32_t lo, uint32_t hi);
+                             std::vector<uint32_t>& order, uint32_t node, uint32_t lo, uint32_t hi, int split);
     template <class Test, class Visit>
     static void queryBvh(const Bvh& b, Test&& test, Visit&& visit);
     // Every item of b whose box is inside the frustum (local to the mesh).
@@ -228,7 +228,9 @@ private:
     // once, and its vertices, edges and faces binned by screen box in a grid
     // of cells. Rebuilt when the mesh or the camera changes, so a mouse move
     // tests only what lies near the cursor instead of the whole mesh (a big
-    // loose terrain has hundreds of thousands of edges and faces).
+    // loose terrain has hundreds of thousands of edges and faces). While only
+    // the camera moves (zooming, orbiting: a pick at each step) the mesh's
+    // tree serves instead, which no camera changes: nearby() chooses.
     struct ScreenIndex {
         const Mesh* mesh = nullptr;
         uint64_t revision = 0;
@@ -252,6 +254,7 @@ private:
     mutable ScreenIndex screen_;
     mutable std::vector<uint32_t> stamp_;
     mutable uint32_t stampGen_ = 0;
+    bool screenServes(const Mesh& m, bool anyCamera) const; // screen_ holds this mesh as it is, seen as it is (or from anywhere)
     const ScreenIndex& screenIndex() const;
     // Ids (ascending) of the active mesh's vertices, edges or faces whose
     // screen box comes within tolPx of the cursor: nothing farther can be

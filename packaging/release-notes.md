@@ -13,6 +13,19 @@ See the [README](https://github.com/Dev1lroot/Forma#readme) and the
   desktop shortcut, opens .scena and .forma files); or unpack `Forma-*-windows-x64.zip`
   anywhere and run `bin\forma.exe`. Needs a graphics driver with OpenGL 3.3.
 
+### New in 0.5.3
+- **Large models:** orbiting and zooming a model of a million faces went from about 155 ms a frame to about 5 ms
+  (measured on an RTX 4070), with nothing left out of the picture: edges are kept on the graphics card, which picks
+  the outlines, and snapping no longer prepares the model again whenever the camera moves.
+- **Binary files:** `.scena` and `.forma` hold their meshes in binary: a 231,000-face scene opens in 0.23 s instead of
+  2.1 s. Older files open as before and become binary the first time they are saved.
+  **Forma 0.5.2 and older can't open files saved by this version**, nor can a Spatia from before it. The format is
+  described in [FORMATS.md](https://github.com/Dev1lroot/Forma/blob/main/docs/FORMATS.md).
+- **Solidify** (Effects > Solid) makes a closed solid of nearly anything: it repairs what it can (holes of any size
+  filled, doubled faces and fins removed), and where a model is too broken for that, such as a CAD import in
+  thousands of pieces, draws a new closed skin tight round it, or at worst its convex hull. Method chooses one of them.
+  A new skin keeps the materials, but not textures laid by hand.
+
 ### New in 0.5.2
 - **Languages:** the interface in **Français, Русский, Deutsch, 中文 and Español** besides English
   (Window → Settings → Language, or the system's). Menus, tools, panels, dialogs, tool hints and status

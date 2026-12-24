@@ -82,7 +82,8 @@ bool isPackage(const QByteArray& bytes);   // (a zip: a .scena, or a .forma of v
 
 // The formats as FORMATS.md (the ecosystem's root) declares them:
 //   .scena    a zip: scene.json, body.forma, skeleton.spina, materials/*.materia, lightmaps/ (what saveNative writes)
-//   .forma    a body: the shape alone (version 3); versions 1 (everything, plain JSON) and 2 (a zip) still read
+//   .forma    a body: the shape alone (version 4: its meshes binary, core/BodyFile.h); versions 1 (everything, plain
+//             JSON), 2 (a zip) and 3 (the shape, plain JSON) still read
 //   .materia  a material: a zip, material.json and its pictures and shader
 //   .spina    bones: the skeletons and their weights, for the same body
 QByteArray modelToScena(const ModelState& state, const QJsonObject& view = {}, bool thumbnail = false);

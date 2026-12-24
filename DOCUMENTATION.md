@@ -321,7 +321,7 @@ and one undo step (Ctrl+F repeats the last one).
 | ![Gear Notches](docs/media/fx_gear.png) | **Gear Notches** (Effects → Shape) puts teeth or notches on whatever is selected: a circle or any flat shape (its outline), a curve, a rectangle's sides, a single line. Settings: tooth shape (square, trapezoid, triangle, sawtooth, rounded, gear with curved flanks), number of teeth or distance between them, depth, tooth and tip width, teeth outward or notches inward, offset along a closed curve, corner angle (each straight side between corners gets its own whole number of teeth, so corners stay clean), holes too, and which side of a free line. Push/pull the result into a gear, a notched plate or a rack. Work on the flat shape before push/pull; overlapping teeth are refused with a message. **Spacing by: Standard tooth size** makes real gear teeth of a module instead (only the module, pressure angle and *Resize circles* show): the selected line or circle is the pitch line, a circle is resized to the nearest whole number of teeth and becomes an exact involute gear (the same shape as Draw → Mechanical → Spur Gear), straight sides get rack teeth exactly π × module apart. Everything with the same tooth size meshes, whether drawn here or placed from Draw → Mechanical. |
 | ![Screw Thread](docs/media/fx_screw.png) | **Screw Thread** (Effects → Shape) winds a helical thread around a round surface: click the side of a rod for a bolt or a carved beam, or the inside of a round hole for a nut, then apply. **Carve in** cuts grooves into the material, **raise out** stands ridges out of it; both go by the side the faces face, so carving into a rod makes it thinner and carving into a hole's wall makes the hole wider. Settings: profile (V, ISO metric 60°, square, trapezoid/Acme, buttress, rounded/knuckle), pitch, depth (ISO metric: about 0.61 × pitch), number of starts, right- or left-hand, segments around. The flat faces at the ends (a rod's caps, the faces a hole goes through) are reshaped to meet the thread, so a solid stays closed; any other face joined to the surface is refused with a message. Crest and root lines are drawn, the flanks are smooth, and one click selects the whole thread. |
 | ![Slicer](docs/media/fx_slicer.png) | **Slicer** (Effects → Solid) cuts a solid, its selected faces or components, into pieces no larger than a width, length and height: a giant model into parts that fit a 3D printer's build plate. Each piece becomes a component in place (or pulled apart by a gap). Equal pieces divides every axis evenly; otherwise full-size parts and a remainder. **Connectors**: round pegs, square keys or ribs (tongue and groove) stand out of one cut face and sink into a matching socket, larger by the clearance, in the next piece, so the glued parts only fit one way and hold on more surface. They are placed only where the solid leaves the set wall around them. The model must be closed (Solidify closes small holes). Sculpted and imported models cut cleanly: their slightly bent faces are split into flat triangles where a cut passes (the new edges are smooth). |
-| ![Hollow](docs/media/hollow.png) | **Hollow** makes a closed solid hollow with walls of an exact thickness, for any shape. **Solidify** leaves one clean solid: small holes are closed (up to four grid cells across: flat faces, or smooth triangles where the hole is bent), overlapping parts merge, inner walls, sealed hollows and loose sheets go. |
+| ![Hollow](docs/media/hollow.png) | **Hollow** makes a closed solid hollow with walls of an exact thickness, for any shape. **Solidify** makes one clean solid of any model: holes are closed, overlapping parts merge, inner walls, sealed hollows, loose sheets and faces in the way go; what is too broken to repair (an import in thousands of pieces) gets a new closed skin drawn tight round it. |
 
 **Round Corners** and **Trace Image** (outlines from a face's picture: alpha cutouts or
 dark/light shapes) are in the Effects menu too.
@@ -797,7 +797,14 @@ Translations are built in; how to add or improve one: [i18n/README.md](i18n/READ
   from outside: small holes are closed (Close small holes: up to four grid cells
   across), overlapping parts merge, inner walls, sealed hollows and loose sheets
   go, faces showing their back outside are turned round. A face is never removed
-  where that would open the surface.
+  where that would open the surface. If that leaves it open, larger holes are
+  filled too, and doubled faces and fins (a third face on an edge) go. A model too
+  broken for that (an import in thousands of pieces that don't meet) is
+  replaced by a new skin, drawn tight round it as a ball rolling over it would
+  touch it: always closed, its sharp edges kept, solid inside. **Method** chooses:
+  Automatic (all of these, in that order), Repair only, New skin (concave), or
+  Convex hull. **Detail** is the grid: more cells follow finer details, fewer
+  close wider openings (up to four cells across). The message says which it was.
 * **Panels** (Window menu): **Hierarchy**, **Properties** (the equipped tool's
   settings: terraform brushes, light tools; otherwise the selection: a light or
   camera to edit, faces, edges, components), **Materials** and **Instructor** open
@@ -1048,7 +1055,8 @@ the image is traced, so on a tiled texture fit the image to the face first.
 
 ### File formats
 
-* **`.forma` (native)** is plain, documented JSON (see `src/io/NativeFormat.h`). It
+* **`.scena` and `.forma` (native)** are documented in [FORMATS.md](docs/FORMATS.md). Meshes
+  are binary since 0.5.3; older files (JSON) still open, and become binary when saved. The body
   stores vertices, edges (soft/smooth/hidden/curve flags), n-gon faces with holes,
   per-side materials (with PBR maps and shader code) and planar UV mappings, guides,
   lights and cameras, view camera and style. Textures are embedded as their original PNG/JPEG bytes (base64).

@@ -1845,7 +1845,7 @@ ScaleTool::Box ScaleTool::selectionBox() const {
         // One component: its own axes.
         Id i = *sel.instances.begin();
         Vec3 c[8];
-        if (instanceBoxCorners(d.state, i, c)) {
+        if (instanceBoxCorners(d.state, i, c, true)) {
             Mat4 xf = instanceWorldXf(d.state, i);
             Vec3 e[3] = {c[1] - c[0], c[2] - c[0], c[4] - c[0]};
             Vec3 col[3] = {xf.transformDir(Vec3(1, 0, 0)), xf.transformDir(Vec3(0, 1, 0)), xf.transformDir(Vec3(0, 0, 1))};
@@ -1874,7 +1874,7 @@ ScaleTool::Box ScaleTool::selectionBox() const {
     for (Id v : selectionVertices(m, sel)) grow(m.pos(v));
     for (Id i : sel.instances) {
         Vec3 a, c;
-        if (!instanceBounds(d.state, i, a, c)) continue;
+        if (!instanceBounds(d.state, i, a, c, true)) continue;
         grow(a);
         grow(c);
     }

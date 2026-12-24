@@ -2887,7 +2887,7 @@ void MainWindow::runEffect(const EffectDef& def, bool repeat) {
         result = original;
         bool limited = false;
         std::string err;
-        QString text;
+        QString text, note;
         if (lines) {
             result.instances.clear();
             result.objects.clear();
@@ -2898,13 +2898,16 @@ void MainWindow::runEffect(const EffectDef& def, bool repeat) {
             ok = def.applyModel(doc_.state, result, v, text, &err);
         } else {
             ok = applyEffect(doc_.state, result, [&](Mesh& m, const std::set<Id>& faces, EffectResult* out, std::string* e) {
-                return def.apply(m, faces, v, out, e);
+                const bool fine = def.apply(m, faces, v, out, e);
+                if (fine && out) note = QString::fromStdString(out->note);
+                return fine;
             }, &limited, &err);
         }
         if (ok && (lines || whole)) {
             doc_.mesh().touch();
         } else if (ok) {
             text = QStringLiteral("Polygons: %1 → %2").arg(before).arg(effectFaceCount(doc_.state, result));
+            if (!note.isEmpty()) text += QStringLiteral(" (%1)").arg(note);
             if (limited) text += QStringLiteral(". Detail reduced: the area is too large for this density.");
         } else {
             // Nothing half-done is left on screen.

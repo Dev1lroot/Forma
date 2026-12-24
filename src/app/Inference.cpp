@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <future>
 #include <limits>
 
 namespace forma {
@@ -133,7 +134,7 @@ bool InferenceEngine::boxInFrustum(const Box& b, const Frustum& f) {
 }
 
 void InferenceEngine::buildBvhNode(Bvh& b, const std::vector<Box>& boxes, const std::vector<Vec3>& centres,
-                                   std::vector<uint32_t>& order, uint32_t node, uint32_t lo, uint32_t hi) {
+                                   std::vector<uint32_t>& order, uint32_t node, uint32_t lo, uint32_t hi, int split) {
     const double big = std::numeric_limits<double>::infinity();
     Box box{Vec3(big, big, big), Vec3(-big, -big, -big)};
     Vec3 cmn(big, big, big), cmx(-big, -big, -big);
@@ -162,8 +163,22 @@ void InferenceEngine::buildBvhNode(Bvh& b, const std::vector<Box>& boxes, const 
     b.nodes.emplace_back();
     b.nodes[node].first = left;
     b.nodes[node].count = 0;
-    buildBvhNode(b, boxes, centres, order, left, lo, mid);
-    buildBvhNode(b, boxes, centres, order, left + 1, mid, hi);
+    if (split > 0 && hi - lo > 50000) { // a big half on another thread, as a tree of its own put in after
+        Bvh other;
+        other.nodes.reserve((hi - mid) / 2 + 2);
+        other.nodes.emplace_back();
+        auto done = std::async(std::launch::async, [&] { buildBvhNode(other, boxes, centres, order, 0, mid, hi, split - 1); });
+        buildBvhNode(b, boxes, centres, order, left, lo, mid, split - 1);
+        done.get();
+        const uint32_t base = (uint32_t)b.nodes.size() - 1; // (its root goes to left + 1, the rest to the end)
+        for (Bvh::Node& n : other.nodes)
+            if (!n.count) n.first += base;
+        b.nodes[left + 1] = other.nodes[0];
+        b.nodes.insert(b.nodes.end(), other.nodes.begin() + 1, other.nodes.end());
+        return;
+    }
+    buildBvhNode(b, boxes, centres, order, left, lo, mid, 0);
+    buildBvhNode(b, boxes, centres, order, left + 1, mid, hi, 0);
 }
 
 const InferenceEngine::MeshBvh& InferenceEngine::bvhOf(const Mesh& m) const {
@@ -209,7 +224,7 @@ const InferenceEngine::MeshBvh& InferenceEngine::bvhOf(const Mesh& m) const {
         for (uint32_t i = 0; i < (uint32_t)order.size(); ++i) order[i] = i;
         b.nodes.reserve(ids.size() / 2 + 2);
         b.nodes.emplace_back();
-        buildBvhNode(b, boxes, centres, order, 0, 0, (uint32_t)ids.size());
+        buildBvhNode(b, boxes, centres, order, 0, 0, (uint32_t)ids.size(), 2);
         b.ids.resize(ids.size());
         b.boxes.resize(ids.size());
         for (size_t i = 0; i < order.size(); ++i) {
@@ -217,11 +232,19 @@ const InferenceEngine::MeshBvh& InferenceEngine::bvhOf(const Mesh& m) const {
             b.boxes[i] = boxes[order[i]];
         }
     };
-    build(t.verts, t.nv, [&](size_t v) { return m.vertices[v].alive; }, [&](size_t v, auto&& f) { f((Id)v); });
-    build(t.edges, t.ne, [&](size_t e) { return m.edges[e].alive; },
-          [&](size_t e, auto&& f) { f(m.edges[e].v[0]); f(m.edges[e].v[1]); });
+    // (the three at once for a big mesh; a small one's are done before a thread would have started)
+    const auto how = t.ne > 20000 ? std::launch::async : std::launch::deferred;
+    auto verts = std::async(how, [&] {
+        build(t.verts, t.nv, [&](size_t v) { return m.vertices[v].alive; }, [&](size_t v, auto&& f) { f((Id)v); });
+    });
+    auto edges = std::async(how, [&] {
+        build(t.edges, t.ne, [&](size_t e) { return m.edges[e].alive; },
+              [&](size_t e, auto&& f) { f(m.edges[e].v[0]); f(m.edges[e].v[1]); });
+    });
     build(t.faces, t.nf, [&](size_t f) { return m.faces[f].alive; },
           [&](size_t f, auto&& fn) { for (Id v : m.faces[f].outer) fn(v); }); // holes lie inside the outline
+    verts.get();
+    edges.get();
     return t;
 }
 
@@ -263,14 +286,21 @@ InferenceEngine::PlacedScope::~PlacedScope() {
     e.sourcesMemo_.reset();
 }
 
+bool InferenceEngine::screenServes(const Mesh& m, bool anyCamera) const {
+    const ScreenIndex& s = screen_;
+    if (!s.built || s.mesh != &m || !fresh(m, s.revision) || s.nv != m.vertices.size() || s.ne != m.edges.size() || s.nf != m.faces.size())
+        return false;
+    if (anyCamera) return true;
+    const Mat4& vp = cam_.viewProjection();
+    return s.width == cam_.width && s.height == cam_.height && s.perspective == cam_.perspective &&
+           std::equal(std::begin(vp.m), std::end(vp.m), std::begin(s.vp.m));
+}
+
 const InferenceEngine::ScreenIndex& InferenceEngine::screenIndex() const {
     const Mesh& m = doc_.mesh();
     ScreenIndex& s = screen_;
     const Mat4& vp = cam_.viewProjection();
-    if (s.built && s.mesh == &m && fresh(m, s.revision) && s.nv == m.vertices.size() && s.ne == m.edges.size() &&
-        s.nf == m.faces.size() && s.width == cam_.width && s.height == cam_.height && s.perspective == cam_.perspective &&
-        std::equal(std::begin(vp.m), std::end(vp.m), std::begin(s.vp.m)))
-        return s;
+    if (screenServes(m, false)) return s;
     s.built = true;
     s.mesh = &m;
     s.revision = m.shapeRevision();
@@ -372,6 +402,18 @@ std::vector<Id> InferenceEngine::nearby(Kind k, double px, double py, double tol
     const Mesh& m = doc_.mesh();
     const size_t count = k == Kind::Vert ? m.vertices.size() : k == Kind::Edge ? m.edges.size() : m.faces.size();
     std::vector<Id> out;
+    if (!screenServes(m, false)) {
+        // The camera moved, the mesh did not: its tree, made once, rather than every vertex projected again.
+        const auto it = bvh_.find(&m);
+        const bool tree = it != bvh_.end() && it->second.built && fresh(m, it->second.revision) && it->second.nv == m.vertices.size() &&
+                          it->second.ne == m.edges.size() && it->second.nf == m.faces.size();
+        if (tree || screenServes(m, true)) {
+            const MeshBvh& t = bvhOf(m);
+            queryFrustum(k == Kind::Vert ? t.verts : k == Kind::Edge ? t.edges : t.faces, cursorFrustum(px, py, tolPx), [&](Id id) { out.push_back(id); });
+            std::sort(out.begin(), out.end()); // (as below)
+            return out;
+        }
+    }
     const ScreenIndex& s = screenIndex();
     const double gx1 = s.x0 + s.cols * kCellPx, gy1 = s.y0 + s.rows * kCellPx;
     if (!(px - tolPx >= s.x0 && py - tolPx >= s.y0 && px + tolPx < gx1 && py + tolPx < gy1)) {

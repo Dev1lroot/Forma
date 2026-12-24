@@ -298,12 +298,23 @@ QImage GpuWidget::grabFramebuffer() {
     return img;
 }
 
-QImage GpuWidget::overlayImage() const {
+QImage& GpuWidget::overlayImage() {
+    // (a screen of pixels made and emptied anew was a good part of a frame's time: only the rows painted are)
     const qreal dpr = devicePixelRatioF();
-    QImage img(qMax(1, qRound(width() * dpr)), qMax(1, qRound(height() * dpr)), QImage::Format_RGBA8888_Premultiplied);
-    img.setDevicePixelRatio(dpr);
-    img.fill(Qt::transparent);
-    return img;
+    const QSize size(qMax(1, qRound(width() * dpr)), qMax(1, qRound(height() * dpr)));
+    if (overlay_.size() != size) {
+        overlay_ = QImage(size, QImage::Format_RGBA8888_Premultiplied);
+        overlay_.fill(Qt::transparent);
+    } else if (overlayRows_.second > overlayRows_.first) {
+        std::memset(overlay_.scanLine(overlayRows_.first), 0, size_t(overlayRows_.second - overlayRows_.first) * size_t(overlay_.bytesPerLine()));
+    }
+    overlay_.setDevicePixelRatio(dpr);
+    overlayRows_ = {0, overlay_.height()};   // (till showOverlay tells which)
+    return overlay_;
+}
+
+void GpuWidget::showOverlay() {
+    if (renderer_.ready()) overlayRows_ = renderer_.drawOverlay(overlay_);
 }
 
 void GpuWidget::showEvent(QShowEvent* e) {

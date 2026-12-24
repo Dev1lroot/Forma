@@ -269,7 +269,7 @@ void GameWindow::drawFrame() {
     camera_.up = Vec3(0, 0, 1);
     renderer().render(doc_, camera_, Preview(), devicePixelRatioF());
 
-    QImage overlay = overlayImage();   // (the HUD: painted by Qt, drawn over the frame)
+    QImage& overlay = overlayImage();   // (the HUD: painted by Qt, drawn over the frame)
     hud.begin(&overlay);
     hud.setRenderHint(QPainter::Antialiasing, true);
     const QPoint c = rect().center();
@@ -306,7 +306,7 @@ void GameWindow::drawFrame() {
         }
     }
     hud.end();
-    renderer().drawOverlay(overlay);
+    showOverlay();
 }
 
 int GameWindow::actionOf(const QKeyEvent* e) {

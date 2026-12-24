@@ -47,7 +47,9 @@ protected:
     // The renderer is made (or could not be: renderOk()).
     virtual void renderReady() {}
     // A transparent picture the size of the frame, for QPainter (its device pixel ratio set).
-    QImage overlayImage() const;
+    // The same picture each frame, empty again: give it to showOverlay() when it is painted (its painter ended).
+    QImage& overlayImage();
+    void showOverlay();
     // The GPU's objects given back, while the device is there (a subclass's destructor, before its own go).
     void releaseGpu();
 
@@ -75,6 +77,8 @@ private:
     QWidget* container_ = nullptr;       // its place among the widgets
     QVulkanInstance* qvk_ = nullptr;
     class GpuGLChild* gl_ = nullptr;     // OpenGL
+    QImage overlay_;                      // (overlayImage's)
+    std::pair<int, int> overlayRows_{0, 0};   // its rows painted last, not emptied yet
     QImage readback_;                    // Vulkan without a window: the last frame
     bool drawing_ = false;
     bool pending_ = false;   // (a frame asked for, not drawn yet)

@@ -277,16 +277,26 @@ std::vector<EffectDef> buildRegistry() {
         d.name = d.menuText = QStringLiteral("Solidify");
         d.submenu = QStringLiteral("Solid");
         d.icon = QStringLiteral("fx_solidify");
-        d.tip = QStringLiteral("Leaves one solid seen from outside: small holes are closed, overlapping parts merge, inner walls, sealed hollows and loose sheets go, faces showing their back outside are turned around. Gaps narrower than a grid cell count as closed.");
-        d.params = {whole("detail", QStringLiteral("Detail"), 32, 400, 128), flag("merge", QStringLiteral("Merge overlapping parts"), true),
+        d.tip = QStringLiteral("Makes one closed solid, as seen from outside: holes are closed, overlapping parts merge, inner walls, sealed hollows, loose sheets and faces in the way go, faces showing their back outside are turned around. What is too broken to repair gets a new closed skin drawn tight round it.");
+        d.params = {whole("detail", QStringLiteral("Detail"), 32, 600, 256), flag("merge", QStringLiteral("Merge overlapping parts"), true),
                     flag("holes", QStringLiteral("Close small holes"), true)};
-        d.params.back().tip = QStringLiteral("Fills holes up to four grid cells across with new faces (flat if the hole's edges lie in a plane, else smooth triangles): the open edges of a model that is almost closed.");
-        d.params.front().tip = QStringLiteral("Grid cells along the longest side for finding the outside.");
+        d.params.back().tip = QStringLiteral("Fills holes up to four grid cells across with new faces (flat if the hole's edges lie in a plane, else smooth triangles): the open edges of a model that is almost closed. The Automatic method then fills larger ones too.");
+        d.params.front().tip = QStringLiteral("Grid cells along the longest side for finding the outside, and for a new skin: more follow finer details, fewer close wider openings.");
+        {
+            EffectParam how;
+            how.key = QStringLiteral("method");
+            how.label = QStringLiteral("Method");
+            how.type = EffectParam::Choice;
+            how.choices = {QStringLiteral("Automatic"), QStringLiteral("Repair only"), QStringLiteral("New skin (concave)"), QStringLiteral("Convex hull")};
+            how.tip = QStringLiteral("Automatic repairs the faces there are, and if that can't make a solid replaces them with a new skin drawn tight round them, or at worst their convex hull. The new skin is always closed, but its faces are all new: textures laid by hand are lost.");
+            d.params.insert(d.params.begin(), how);
+        }
         d.apply = [](Mesh& m, const std::set<Id>& f, const QVariantMap& v, EffectResult* out, std::string* err) {
             SolidifyParams p;
             p.detail = v["detail"].toInt();
             p.mergeParts = v["merge"].toBool();
             p.closeHoles = v.value("holes", true).toBool();
+            p.method = SolidifyParams::Method(std::clamp(v.value("method").toInt(), 0, 3));
             return effectSolidify(m, f, p, out, err);
         };
         r.push_back(std::move(d));

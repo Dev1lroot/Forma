@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Headless tests for file formats (needs QtGui for image codecs only).
+#include "core/BodyFile.h"
 #include "core/Components.h"
 #include "core/Document.h"
 #include "io/ArchMaterials.h"
@@ -534,8 +535,13 @@ int main(int argc, char** argv) {
             CHECK(isScena(zbytes) && files.count(QStringLiteral("scene.json")) == 1 && files.count(QStringLiteral("body.forma")) == 1);
             const QJsonObject sj = QJsonDocument::fromJson(files[QStringLiteral("scene.json")]).object();
             CHECK(sj["format"].toString() == "Scena" && sj["materials"].toArray().size() == 1 && sj.contains("objects") && !sj.contains("vertices"));
-            const QJsonObject bodyJ = QJsonDocument::fromJson(files[QStringLiteral("body.forma")]).object();
-            CHECK(bodyJ["format"].toString() == "Forma" && bodyJ["version"].toInt() == 3 && bodyJ.contains("faces") && !bodyJ.contains("materials") &&
+            // (the body: its JSON, and its meshes binary beside it)
+            const std::string bodyF = files[QStringLiteral("body.forma")].toStdString();
+            BodyFile bodyB;
+            CHECK(readBodyFile(bodyF, bodyB));
+            const QJsonObject bodyJ = QJsonDocument::fromJson(QByteArray(bodyB.json.data(), qsizetype(bodyB.json.size()))).object();
+            CHECK(bodyJ["format"].toString() == "Forma" && bodyJ["version"].toInt() == 4 && bodyJ["mesh"].toInt(-1) == 0 && !bodyJ.contains("faces") &&
+                  bodyB.meshes.size() == 1 + size_t(bodyJ["components"].toArray().size()) && !bodyJ.contains("materials") &&
                   !bodyJ.contains("objects"));
             const QByteArray mat0 = files[sj["materials"].toArray()[0].toString()];
             std::map<QString, QByteArray> mfiles;
@@ -543,6 +549,33 @@ int main(int argc, char** argv) {
             int pictures = 0;
             for (const auto& [n, b] : mfiles) pictures += n.startsWith(QStringLiteral("textures/"));
             CHECK(pictures >= 1 && !mfiles[QStringLiteral("material.json")].contains("\"data\""));   // (no picture inside the JSON)
+            {   // a .scena from before version 4 (its body plain JSON) still opens; the next save makes it binary
+                QJsonObject oldBody = QJsonDocument::fromJson(modelToJson(d.state)).object(), oldScene = sj;
+                for (const char* k : {"materials", "objects", "view", "guides"}) oldBody.remove(QLatin1String(k));
+                oldBody["version"] = 3;
+                oldScene.remove("binaryBody"), oldScene["body"] = "body.forma", oldScene["version"] = 1;
+                std::vector<std::pair<QString, QByteArray>> oldFiles;
+                for (const auto& [n, b] : files)
+                    oldFiles.push_back({n, n == "body.forma" ? QJsonDocument(oldBody).toJson() : n == "scene.json" ? QJsonDocument(oldScene).toJson() : b});
+                const QString op = dir.filePath("old.scena");
+                QFile of(op);
+                CHECK(of.open(QIODevice::WriteOnly) && of.write(makeZip(oldFiles)) > 0);
+                of.close();
+                Document od, nd;
+                CHECK(loadNative(od, op, nullptr) && od.mesh().faces.size() == d.mesh().faces.size() && od.state.materials.size() == 1);
+                CHECK(saveNative(od, op, {}) && loadNative(nd, op, nullptr) && nd.mesh().faces.size() == d.mesh().faces.size());
+                std::map<QString, QByteArray> now;
+                QFile rf(op);
+                CHECK(rf.open(QIODevice::ReadOnly) && readZip(rf.readAll(), now) && isBodyFile(now[QStringLiteral("body.forma")].toStdString()));
+                // a damaged mesh: said, never opened without it
+                QByteArray cut = files[QStringLiteral("body.forma")];
+                cut.chop(24);
+                for (auto& [n, b] : oldFiles)
+                    if (n == "body.forma") b = cut;
+                ModelState bad;
+                QString why;
+                CHECK(!modelFromBytes(makeZip(oldFiles), bad, nullptr, &why) && !why.isEmpty());
+            }
             // a .materia alone, as the library keeps one
             Material mback;
             CHECK(materialFromMateria(materialToMateria(d.state.materials[0]), mback) && sameMaterial(mback, d.state.materials[0]));

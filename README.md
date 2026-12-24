@@ -34,6 +34,15 @@ code, formats or artwork); models are stored as open, documented JSON.
 **[API: drive Forma from scripts and agents →](API.md)** ·
 **[Downloads (Linux AppImage, Windows) →](https://github.com/Dev1lroot/Forma/releases)**
 
+## New in 0.5.3
+
+- **Large models draw and turn smoothly:** the edges stay on the graphics card, and what is
+  under the cursor is found without going through the model again at every move.
+- **Binary `.scena` and `.forma`:** smaller, and faster to open. Older files still open, and
+  become binary at the first save (Forma 0.5.2 and older can't open those).
+- **Solidify always ends in a closed solid:** it fills holes of any size, removes faces in the
+  way, and draws a new tight skin round imports too broken to repair.
+
 ## New in 0.5.2
 
 - **Languages:** French, Russian, German, Chinese and Spanish besides English, in

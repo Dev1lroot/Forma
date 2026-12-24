@@ -30,7 +30,8 @@ public:
     // the model, into the device's screen (in its frame) or a target
     void render(const Document& doc, const Camera& cam, const Preview& preview, double dpr, const SceneRenderer::Target& target = {});
     // a picture painted by Qt over it (premultiplied, the size of the frame in pixels)
-    void drawOverlay(const QImage& image, const SceneRenderer::Target& target = {});
+    // (its rows with anything on them: animus::SceneRenderer::drawOverlay)
+    std::pair<int, int> drawOverlay(const QImage& image, const SceneRenderer::Target& target = {});
     void invalidate() { if (scene_) scene_->invalidate(); }
     bool compileSurfaceShader(const std::string& source, QString* log = nullptr);
     bool animated() const { return scene_ && scene_->animated(); }

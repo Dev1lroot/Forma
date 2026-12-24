@@ -152,7 +152,7 @@ void Viewport::cancelTool() {
 void Viewport::updateSceneBounds() {
     Vec3 mn, mx;
     bool any;
-    modelBounds(doc_->state, mn, mx, any);
+    modelBounds(doc_->state, mn, mx, any, true);   // (every frame)
     if (any) camera_.setSceneRadius((mn + mx) * 0.5, (mx - mn).length() * 0.5);
     else camera_.setSceneRadius(Vec3(), 10);
 }
@@ -272,7 +272,7 @@ void Viewport::drawFrame() {
     renderer().render(*doc_, camera_, pv, devicePixelRatioF());
 
     // what Qt paints over the model: into a picture, drawn over the frame
-    QImage overlay = overlayImage();
+    QImage& overlay = overlayImage();
     QPainter p(&overlay);
     p.setRenderHint(QPainter::Antialiasing, true);
     paintOverlay(p, pv);
@@ -309,7 +309,7 @@ void Viewport::drawFrame() {
         }
     }
     p.end();
-    renderer().drawOverlay(overlay);
+    showOverlay();
     emit painted();
 }
 

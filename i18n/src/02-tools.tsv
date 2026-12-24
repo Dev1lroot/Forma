@@ -163,3 +163,13 @@ Type a size (any unit: 120, 12cm, 1.2m, 4'), then Enter	Saisissez une taille (to
 Any length: 1m, 10cm, 5mm, 1/16", 6"	Toute longueur : 1m, 10cm, 5mm, 1/16", 6"	Любая длина: 1m, 10cm, 5mm, 1/16", 6"	Beliebige Länge: 1m, 10cm, 5mm, 1/16", 6"	任意长度：1m、10cm、5mm、1/16"、6"	Cualquier longitud: 1m, 10cm, 5mm, 1/16", 6"
 Ready: try it in Game Mode (Ctrl+G).	Prêt : essayez-le en mode jeu (Ctrl+G).	Готово: попробуйте в игровом режиме (Ctrl+G).	Fertig: im Spielmodus ausprobieren (Strg+G).	就绪：在游戏模式中试试（Ctrl+G）。	Listo: pruébelo en el modo juego (Ctrl+G).
 Looking through "%1".	Vue à travers « %1 ».	Вид через «%1».	Blick durch „%1“.	正透过“%1”查看。	Mirando a través de «%1».
+Repair only	Réparer seulement	Только исправить	Nur reparieren	仅修复	Solo reparar
+New skin (concave)	Nouvelle peau (concave)	Новая оболочка (вогнутая)	Neue Hülle (konkav)	新外壳（凹）	Nueva piel (cóncava)
+Convex hull	Enveloppe convexe	Выпуклая оболочка	Konvexe Hülle	凸包	Envolvente convexa
+Polygons: %1 → %2	Polygones : %1 → %2	Многоугольники: %1 → %2	Polygone: %1 → %2	多边形：%1 → %2	Polígonos: %1 → %2
+Polygons: %1 → %2 (%3)	Polygones : %1 → %2 (%3)	Многоугольники: %1 → %2 (%3)	Polygone: %1 → %2 (%3)	多边形：%1 → %2（%3）	Polígonos: %1 → %2 (%3)
+repaired	réparé	исправлено	repariert	已修复	reparado
+repaired: holes filled, faces in the way removed	réparé : trous comblés, faces gênantes supprimées	исправлено: отверстия закрыты, лишние грани удалены	repariert: Löcher gefüllt, störende Flächen entfernt	已修复：孔洞已填补，多余的面已移除	reparado: huecos rellenados, caras sobrantes eliminadas
+rebuilt as one closed skin	reconstruit en une seule peau fermée	перестроено в одну замкнутую оболочку	als eine geschlossene Hülle neu aufgebaut	已重建为一个封闭外壳	reconstruido como una sola piel cerrada
+replaced by its convex hull	remplacé par son enveloppe convexe	заменено выпуклой оболочкой	durch die konvexe Hülle ersetzt	已替换为其凸包	reemplazado por su envolvente convexa
+Method	Méthode	Метод	Methode	方法	Método

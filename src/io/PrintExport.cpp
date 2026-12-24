@@ -298,7 +298,7 @@ QByteArray makeZip(const std::vector<std::pair<QString, QByteArray>>& files, con
         const QByteArray fname = name.toUtf8();
         const uint32_t crc = crc32(data);
         // qCompress = 4-byte length + zlib stream (2-byte header ... 4-byte Adler-32).
-        QByteArray z = stored.contains(name) ? QByteArray() : qCompress(data, 9);
+        QByteArray z = stored.contains(name) ? QByteArray() : qCompress(data, data.size() > (1 << 20) ? 5 : 9);   // (big ones: most of the time for a few percent less)
         QByteArray deflated = z.size() > 10 ? z.mid(6, z.size() - 10) : QByteArray();
         uint16_t method = 8;
         if (deflated.isEmpty() || deflated.size() >= data.size()) { deflated = data; method = 0; }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "NativeFormat.h"
 
+#include "core/BodyFile.h"
 #include "core/Parallel.h"
 
 #include <cstring>
@@ -127,6 +128,17 @@ void progressStep() {
     if (IoProgress* p = gProgress.load()) ++p->done;
 }
 thread_local const std::map<QString, QByteArray>* gPackIn = nullptr;
+// The meshes of a binary .forma (core/BodyFile.h), being written or read: the JSON names each by its number here
+// ("mesh"). Null: they are in the JSON itself.
+thread_local std::vector<QByteArray>* gMeshesOut = nullptr;
+thread_local const std::vector<QByteArray>* gMeshesIn = nullptr;
+template <class T> struct Scoped {   // (set while it lives)
+    T*& at;
+    T* was;
+    Scoped(T*& at, T* now) : at(at), was(at) { at = now; }
+    ~Scoped() { at = was; }
+};
+std::string_view viewOf(const QByteArray& b) { return {b.constData(), size_t(b.size())}; }
 thread_local MaskBudget* gMaskBudget = nullptr;   // (the model being read: what its paint may still take)
 
 QJsonObject textureToJson(const Texture& tex) {
@@ -529,6 +541,15 @@ QJsonObject meshToJson(const Mesh& meshIn) {
     std::map<const FaceMask*, size_t> pngOf;
     for (size_t i = 0; i < masks.size(); ++i) pngOf[masks[i]] = i;
     QJsonObject root;
+    if (gMeshesOut) {
+        root["mesh"] = (int)gMeshesOut->size();
+        gMeshesOut->push_back(QByteArray::fromStdString(packMesh(mesh)));
+        QJsonArray painted;
+        for (Id f = 0; f < (Id)mesh.faces.size(); ++f)
+            if (const auto& mk = mesh.faces[f].mask; mk && !mk->tiles.empty()) painted.append(QJsonArray{f, maskToJson(*mk, pngs[pngOf.at(mk.get())])});
+        if (!painted.isEmpty()) root["masks"] = painted;
+        return root;
+    }
     QJsonArray verts, edges, faces;
     QJsonArray paint;
     for (Id i = 0; i < (Id)mesh.vertices.size(); ++i) {
@@ -571,6 +592,19 @@ QJsonObject meshToJson(const Mesh& meshIn) {
 
 bool meshFromJson(const QJsonObject& root, Mesh& mesh, int materials) {
     mesh = Mesh();
+    std::vector<std::pair<Id, QJsonObject>> maskJson;   // (the faces' paint, read after them)
+    const bool packed = gMeshesIn && root.contains("mesh");
+    if (packed) {
+        const int n = root["mesh"].toInt(-1);
+        std::vector<Id> fileFaces;
+        if (n < 0 || n >= (int)gMeshesIn->size() || !unpackMesh(viewOf((*gMeshesIn)[n]), mesh, &fileFaces)) return false;
+        std::set<Id> seen;
+        for (const auto& pj : root["masks"].toArray()) {
+            const QJsonArray a = pj.toArray();
+            const int f = a.size() == 2 ? a[0].toInt(-1) : -1;
+            if (f >= 0 && f < (int)fileFaces.size() && fileFaces[f] != kNone && seen.insert(f).second) maskJson.push_back({fileFaces[f], a[1].toObject()});
+        }
+    }
     for (const auto& v : root["vertices"].toArray()) {
         Vertex vx;
         vx.p = vec(v);
@@ -600,7 +634,6 @@ bool meshFromJson(const QJsonObject& root, Mesh& mesh, int materials) {
         e.curve = o.value("curve").toInt(kNone);
         mesh.edges.push_back(e);
     }
-    std::vector<std::pair<Id, QJsonObject>> maskJson;   // (the faces' paint, read after them)
     for (const auto& fj : root["faces"].toArray()) {
         QJsonObject o = fj.toObject();
         Face f;
@@ -644,11 +677,10 @@ bool meshFromJson(const QJsonObject& root, Mesh& mesh, int materials) {
         auto ensure = [&](const std::vector<Id>& L) {
             for (size_t i = 0; i < L.size(); ++i) mesh.addEdgeRaw(L[i], L[(i + 1) % L.size()]);
         };
-        Face copy = mesh.faces[f];
-        ensure(copy.outer);
-        for (const auto& h : copy.holes) ensure(h);
+        ensure(mesh.faces[f].outer);   // (it adds edges only: the faces stay where they are)
+        for (const auto& h : mesh.faces[f].holes) ensure(h);
     }
-    mesh.setNextCurve(std::max<Id>(root.value("nextCurve").toInt(1), 1));
+    if (!packed) mesh.setNextCurve(std::max<Id>(root.value("nextCurve").toInt(1), 1));
     for (const Edge& e : mesh.edges)
         if (e.curve >= mesh.nextCurve()) mesh.setNextCurve(e.curve + 1);
     mesh.touch();
@@ -765,7 +797,8 @@ void skeletonFromJson(const QJsonObject& sj, Skeleton& sk, size_t vertexCount, c
 
 } // namespace
 
-QByteArray modelToJson(const ModelState& stateIn, const QJsonObject& view) {
+namespace {
+QJsonObject modelRoot(const ModelState& stateIn, const QJsonObject& view) {
     const ModelState state = closedState(stateIn);
     QJsonObject root = meshToJson(state.mesh);
     root["format"] = "Forma";
@@ -1018,8 +1051,12 @@ QByteArray modelToJson(const ModelState& stateIn, const QJsonObject& view) {
     // Bones: only the living, renumbered; bindings to instances saved; weights by the file's vertex numbers.
     if (!state.skeleton.empty()) root["skeleton"] = skeletonToJson(state.skeleton, state.mesh, instMap);
     root["view"] = view;
-    return QJsonDocument(root).toJson(QJsonDocument::Compact);
+    return root;
 }
+bool modelFromRoot(const QJsonObject& root, ModelState& st, QJsonObject* view, QString* error);
+} // namespace
+
+QByteArray modelToJson(const ModelState& state, const QJsonObject& view) { return QJsonDocument(modelRoot(state, view)).toJson(QJsonDocument::Compact); }
 
 QByteArray modelToPackage(const ModelState& state, const QJsonObject& view) {
     PackOut pack;
@@ -1054,7 +1091,63 @@ bool modelFromPackage(const QByteArray& bytes, ModelState& state, QJsonObject* v
 // JSON (modelToJson) into them, read by putting them back together into it: one reader for every form ----
 namespace {
 
-const char* const kBodyKeys[] = {"vertices", "edges", "faces", "paint", "nextCurve", "components", "instances", "geometryLocked", "units", "up"};
+const char* const kBodyKeys[] = {"mesh", "masks", "vertices", "edges", "faces", "paint", "nextCurve", "components", "instances", "geometryLocked", "units", "up"};
+
+// The body's own mesh and each component's: f(object) for each, put back where it was.
+template <class F> void eachMesh(QJsonObject& root, F&& f) {
+    f(root);
+    QJsonArray comps = root["components"].toArray();
+    for (int i = 0; i < comps.size(); ++i) {
+        QJsonObject c = comps[i].toObject();
+        f(c);
+        comps[i] = c;
+    }
+    if (!comps.isEmpty()) root["components"] = comps;
+}
+
+// A .forma file (version 4, core/BodyFile.h) of a body's JSON: with it, those of the pool's meshes it names.
+QByteArray formaFile(QJsonObject body, const std::vector<QByteArray>& pool) {
+    std::vector<std::string_view> own;
+    eachMesh(body, [&](QJsonObject& o) {
+        const int n = o["mesh"].toInt(-1);
+        if (n < 0 || n >= (int)pool.size()) return;
+        o["mesh"] = (int)own.size();
+        own.push_back(viewOf(pool[n]));
+    });
+    body["format"] = "Forma", body["version"] = (int)kBodyVersion;
+    return QByteArray::fromStdString(writeBodyFile(viewOf(QJsonDocument(body).toJson(QJsonDocument::Compact)), own));
+}
+
+// Its JSON, from a .forma of version 4 (its meshes put into the pool, its "mesh" numbers theirs there) or plain.
+bool formaRoot(const QByteArray& bytes, QJsonObject& root, std::vector<QByteArray>& pool, QString* error) {
+    QByteArray json = bytes;
+    BodyFile file;
+    const bool binary = isBodyFile(viewOf(bytes));
+    if (binary) {
+        std::string why;
+        if (!readBodyFile(viewOf(bytes), file, &why)) {
+            if (error) *error = QStringLiteral("Invalid file: %1").arg(QString::fromStdString(why));
+            return false;
+        }
+        json = QByteArray(file.json.data(), (qsizetype)file.json.size());
+    }
+    QJsonParseError pe;
+    const QJsonDocument jd = QJsonDocument::fromJson(json, &pe);
+    if (!jd.isObject()) {
+        if (error) *error = QStringLiteral("Invalid file: %1").arg(pe.errorString());
+        return false;
+    }
+    root = jd.object();
+    const int first = (int)pool.size(), count = (int)file.meshes.size();
+    for (std::string_view m : file.meshes) pool.push_back(QByteArray(m.data(), (qsizetype)m.size()));
+    eachMesh(root, [&](QJsonObject& o) {
+        if (!o.contains("mesh")) return;
+        const int n = binary ? o["mesh"].toInt(-1) : -1;   // (plain JSON has none to name)
+        if (binary) o["mesh"] = n >= 0 && n < count ? first + n : -1;
+        else o.remove("mesh");
+    });
+    return true;
+}
 
 // (the thumbnail kept as it is: the system's file previews read it without unpacking, docs/FORMATS.md)
 QByteArray zipOf(const std::vector<std::pair<QString, QByteArray>>& files) { return makeZip(files, {QStringLiteral("thumbnail.png")}); }
@@ -1145,14 +1238,18 @@ namespace {
 QByteArray scenaBytes(const ModelState& state, const QJsonObject& view, const QByteArray& thumbnail) {
     progressStage(IoStage::Model);
     PackOut pack;
-    gPackOut = &pack;
-    QJsonObject full = QJsonDocument::fromJson(modelToJson(state, view)).object();
-    gPackOut = nullptr;
+    std::vector<QByteArray> meshes;
+    QJsonObject full;
+    {
+        const Scoped<PackOut> packing(gPackOut, &pack);
+        const Scoped<std::vector<QByteArray>> binary(gMeshesOut, &meshes);
+        full = modelRoot(state, view);
+    }
     std::map<QString, QByteArray> pool;
     for (const auto& [n, b] : pack.files) pool[n] = b;
     std::vector<std::pair<QString, QByteArray>> files;
     // the body: its shape; what instances do goes to the scene, the rigs to the bones
-    QJsonObject body{{"format", "Forma"}, {"version", 3}}, spina{{"format", "Spina"}, {"version", 1}}, scene{{"format", "Scena"}, {"version", 1}};
+    QJsonObject body, spina{{"format", "Spina"}, {"version", 1}}, scene{{"format", "Scena"}, {"version", 2}};
     QJsonObject entities, rigs;
     for (const char* k : kBodyKeys)
         if (full.contains(k)) body[k] = full[k];
@@ -1162,11 +1259,11 @@ QByteArray scenaBytes(const ModelState& state, const QJsonObject& view, const QB
         QJsonObject c = comps[i].toObject();
         if (c.contains("skeleton")) rigs[QString::number(i)] = c["skeleton"], c.remove("skeleton");
         if (c["baked"].toBool()) {   // (what Bake Materials made: a .forma of its own, its geometry; the body names it)
-            QJsonObject part{{"format", "Forma"}, {"version", 3}};
+            QJsonObject part;
             for (const QString& k : c.keys())
                 if (!kPartKeepsInBody.contains(k)) part[k] = c[k], c.remove(k);
             const QString name = QStringLiteral("parts/%1-%2.forma").arg(i, 2, 10, QLatin1Char('0')).arg(safeName(c["name"].toString()));
-            parts.push_back({name, QJsonDocument(part).toJson(QJsonDocument::Compact)});
+            parts.push_back({name, formaFile(part, meshes)});
             c["file"] = name;
         }
         comps[i] = c;
@@ -1179,9 +1276,11 @@ QByteArray scenaBytes(const ModelState& state, const QJsonObject& view, const QB
         insts[i] = o;
     }
     if (body.contains("instances")) body["instances"] = insts;
-    files.push_back({QStringLiteral("body.forma"), QJsonDocument(body).toJson(QJsonDocument::Compact)});
+    files.push_back({QStringLiteral("body.forma"), formaFile(body, meshes)});
     for (auto& pt : parts) files.push_back(std::move(pt));
-    scene["body"] = QStringLiteral("body.forma");
+    // (a Forma or Spatia from before version 4 looks for "body": it must say it can't open this, not show it empty)
+    scene["body"] = QStringLiteral("(binary: a newer version opens it)");
+    scene["binaryBody"] = QStringLiteral("body.forma");
     if (full.contains("skeleton") || !rigs.isEmpty()) {
         if (full.contains("skeleton")) spina["skeleton"] = full["skeleton"];
         if (!rigs.isEmpty()) spina["components"] = rigs;
@@ -1216,21 +1315,21 @@ QByteArray scenaBytes(const ModelState& state, const QJsonObject& view, const QB
 }
 } // namespace
 
-bool scenaToJson(const QByteArray& zip, QByteArray& out, QString* error) {
-    std::map<QString, QByteArray> files;
-    if (!readZip(zip, files, error)) return false;
+namespace {
+// (its meshes: in the pool, where its files are binary)
+bool scenaRoot(const std::map<QString, QByteArray>& files, QJsonObject& full, std::vector<QByteArray>& pool, QString* error) {
     auto sj = files.find(QStringLiteral("scene.json"));
     if (sj == files.end()) {
         if (error) *error = QStringLiteral("not a scene: no scene.json");
         return false;
     }
     const QJsonObject scene = QJsonDocument::fromJson(sj->second).object();
-    auto bj = files.find(scene["body"].toString(QStringLiteral("body.forma")));
+    auto bj = files.find(scene["binaryBody"].toString(scene["body"].toString(QStringLiteral("body.forma"))));
     if (bj == files.end()) {
         if (error) *error = QStringLiteral("the scene's body is missing");
         return false;
     }
-    QJsonObject full = QJsonDocument::fromJson(bj->second).object();
+    if (!formaRoot(bj->second, full, pool, error)) return false;
     full["format"] = "Forma", full["version"] = 1;   // (put back together: the one model, as version 1 held it)
     {   // components kept as .forma files of their own (parts/): their geometry back in
         QJsonArray comps = full["components"].toArray();
@@ -1244,7 +1343,8 @@ bool scenaToJson(const QByteArray& zip, QByteArray& out, QString* error) {
                 if (error) *error = QStringLiteral("the scene's part %1 is missing").arg(f);
                 return false;
             }
-            const QJsonObject part = QJsonDocument::fromJson(pf->second).object();
+            QJsonObject part;
+            if (!formaRoot(pf->second, part, pool, error)) return false;
             for (auto it = part.begin(); it != part.end(); ++it)
                 if (it.key() != QLatin1String("format") && it.key() != QLatin1String("version")) c[it.key()] = it.value();
             c.remove("file");
@@ -1290,8 +1390,8 @@ bool scenaToJson(const QByteArray& zip, QByteArray& out, QString* error) {
     full["materials"] = mats;
     for (auto it = scene.begin(); it != scene.end(); ++it) {
         const QString k = it.key();
-        if (k == QLatin1String("format") || k == QLatin1String("version") || k == QLatin1String("body") || k == QLatin1String("skeleton") ||
-            k == QLatin1String("materials") || k == QLatin1String("entities"))
+        if (k == QLatin1String("format") || k == QLatin1String("version") || k == QLatin1String("body") || k == QLatin1String("binaryBody") ||
+            k == QLatin1String("skeleton") || k == QLatin1String("materials") || k == QLatin1String("entities"))
             continue;
         full[k] = it.value();
     }
@@ -1306,33 +1406,57 @@ bool scenaToJson(const QByteArray& zip, QByteArray& out, QString* error) {
         full["bake"] = bake;
     }
     {   // the faces' Material Brush paint (masks/): back in each face
-        auto inline_ = [&](QJsonObject& mesh) {
+        auto pictured = [&](QJsonObject mk) {
+            QJsonArray pictures = mk["pictures"].toArray();
+            for (int k = 0; k < pictures.size(); ++k) {
+                auto file = files.find(pictures[k].toObject()["file"].toString());
+                if (file != files.end()) pictures[k] = QJsonObject{{"data", QString::fromLatin1(file->second.toBase64())}};
+            }
+            mk["pictures"] = pictures;
+            return mk;
+        };
+        eachMesh(full, [&](QJsonObject& mesh) {
+            if (mesh.contains("masks")) {
+                QJsonArray masks = mesh["masks"].toArray();
+                for (int i = 0; i < masks.size(); ++i)
+                    if (const QJsonArray a = masks[i].toArray(); a.size() == 2) masks[i] = QJsonArray{a[0], pictured(a[1].toObject())};
+                mesh["masks"] = masks;
+            }
             QJsonArray faces = mesh["faces"].toArray();
             bool any = false;
             for (int i = 0; i < faces.size(); ++i) {
                 QJsonObject f = faces[i].toObject();
                 if (!f["mask"].isObject()) continue;
-                QJsonObject mk = f["mask"].toObject();
-                QJsonArray pictures = mk["pictures"].toArray();
-                for (int k = 0; k < pictures.size(); ++k) {
-                    auto file = files.find(pictures[k].toObject()["file"].toString());
-                    if (file != files.end()) pictures[k] = QJsonObject{{"data", QString::fromLatin1(file->second.toBase64())}};
-                }
-                mk["pictures"] = pictures;
-                f["mask"] = mk;
+                f["mask"] = pictured(f["mask"].toObject());
                 faces[i] = f;
                 any = true;
             }
             if (any) mesh["faces"] = faces;
-        };
-        inline_(full);
-        QJsonArray comps = full["components"].toArray();
-        for (int i = 0; i < comps.size(); ++i) {
-            QJsonObject c = comps[i].toObject();
-            inline_(c);
-            comps[i] = c;
-        }
-        if (!comps.isEmpty()) full["components"] = comps;
+        });
+    }
+    return true;
+}
+} // namespace
+
+bool scenaToJson(const QByteArray& zip, QByteArray& out, QString* error) {
+    std::map<QString, QByteArray> files;
+    std::vector<QByteArray> pool;
+    QJsonObject full;
+    if (!readZip(zip, files, error) || !scenaRoot(files, full, pool, error)) return false;
+    // its meshes as the JSON has them
+    const Scoped<const std::vector<QByteArray>> binary(gMeshesIn, &pool);
+    bool ok = true;
+    eachMesh(full, [&](QJsonObject& o) {
+        if (!o.contains("mesh")) return;
+        Mesh m;
+        ok = ok && meshFromJson(o, m, (int)full["materials"].toArray().size());
+        o.remove("mesh"), o.remove("masks");
+        const QJsonObject plain = meshToJson(m);
+        for (auto it = plain.begin(); it != plain.end(); ++it) o[it.key()] = it.value();
+    });
+    if (!ok) {
+        if (error) *error = QStringLiteral("Invalid file: a mesh in it is damaged");
+        return false;
     }
     out = QJsonDocument(full).toJson(QJsonDocument::Compact);
     return true;
@@ -1349,16 +1473,31 @@ bool modelFromBytes(const QByteArray& bytes, ModelState& st, QJsonObject* view, 
         std::map<QString, QByteArray> files;
         if (!readZip(bytes, files, error)) return false;
         if (files.count(QStringLiteral("scene.json"))) {   // (a .scena)
-            QByteArray json;
-            return scenaToJson(bytes, json, error) && modelFromJson(json, st, view, error);
+            QJsonObject root;
+            std::vector<QByteArray> pool;
+            if (!scenaRoot(files, root, pool, error)) return false;
+            const Scoped<const std::vector<QByteArray>> binary(gMeshesIn, &pool);
+            return modelFromRoot(root, st, view, error);
         }
         return modelFromPackage(bytes, st, view, error);   // (a .forma of version 2: model.json and its files)
+    }
+    if (isBodyFile(viewOf(bytes))) {                       // (a body: version 4)
+        QJsonObject root;
+        std::vector<QByteArray> pool;
+        if (!formaRoot(bytes, root, pool, error)) return false;
+        const Scoped<const std::vector<QByteArray>> binary(gMeshesIn, &pool);
+        return modelFromRoot(root, st, view, error);
     }
     return modelFromJson(bytes, st, view, error);          // (the plain JSON: a body, or version 1's everything)
 }
 
 QByteArray modelToBody(const ModelState& state) {
-    QJsonObject full = QJsonDocument::fromJson(modelToJson(state)).object(), body{{"format", "Forma"}, {"version", 3}};
+    std::vector<QByteArray> meshes;
+    QJsonObject full, body;
+    {
+        const Scoped<std::vector<QByteArray>> binary(gMeshesOut, &meshes);
+        full = modelRoot(state, {});
+    }
     for (const char* k : kBodyKeys)
         if (full.contains(k)) body[k] = full[k];
     QJsonArray comps = body["components"].toArray(), insts = body["instances"].toArray();
@@ -1374,7 +1513,7 @@ QByteArray modelToBody(const ModelState& state) {
     }
     if (body.contains("components")) body["components"] = comps;
     if (body.contains("instances")) body["instances"] = insts;
-    return QJsonDocument(body).toJson(QJsonDocument::Compact);
+    return formaFile(body, meshes);
 }
 
 QByteArray materialToMateria(const Material& m, bool thumbnail) {
@@ -1570,7 +1709,11 @@ bool modelFromJson(const QByteArray& json, ModelState& st, QJsonObject* view, QS
         if (error) *error = QStringLiteral("Invalid file: %1").arg(pe.errorString());
         return false;
     }
-    QJsonObject root = jd.object();
+    return modelFromRoot(jd.object(), st, view, error);
+}
+
+namespace {
+bool modelFromRoot(const QJsonObject& root, ModelState& st, QJsonObject* view, QString* error) {
     // "GNUSketch": models saved before the rename to Forma (.gsketch)
     if (root["format"].toString() != "Forma" && root["format"].toString() != "GNUSketch") {
         if (error) *error = QStringLiteral("Not a Forma model");
@@ -1587,7 +1730,11 @@ bool modelFromJson(const QByteArray& json, ModelState& st, QJsonObject* view, QS
             if (b->over) qWarning("model: its Material Brush paint is more than %zu MB: what did not fit is left out", kMaxMaskBytes >> 20);
         }
     } using_(&budget);
-    meshFromJson(root, st.mesh, materials);
+    auto damaged = [&] {   // (never opened without it: saved again, it would be gone)
+        if (error) *error = QStringLiteral("Invalid file: a mesh in it is damaged");
+        return false;
+    };
+    if (!meshFromJson(root, st.mesh, materials)) return damaged();
     st.extra = extraFromJson(root["extra"]);
     st.geometryLocked = root["geometryLocked"].toBool();
     st.maskDensity = std::clamp(root["maskDensity"].toDouble(kMaskDensity), 4.0, 1024.0);
@@ -1602,7 +1749,7 @@ bool modelFromJson(const QByteArray& json, ModelState& st, QJsonObject* view, QS
         QJsonObject o = cj.toObject();
         defSkeletons.push_back(o["skeleton"].toObject());
         ComponentDef d;
-        meshFromJson(o, d.mesh, materials);
+        if (!meshFromJson(o, d.mesh, materials)) return damaged();
         d.name = o["name"].toString().toStdString();
         d.uid = o["uid"].toString().toStdString();
         d.prefab = o["prefab"].toString().toStdString();
@@ -1801,6 +1948,7 @@ bool modelFromJson(const QByteArray& json, ModelState& st, QJsonObject* view, QS
     if (view) *view = root["view"].toObject();
     return true;
 }
+} // namespace
 
 bool loadNative(Document& doc, const QString& path, QJsonObject* view, QString* error) {
     ModelState st;

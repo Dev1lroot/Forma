@@ -50,16 +50,15 @@ void Renderer::render(const Document& doc, const Camera& cam, const Preview& pre
     if (scene_) scene_->render(doc, cam, preview, dpr, target);
 }
 
-void Renderer::drawOverlay(const QImage& image, const SceneRenderer::Target& target) {
-    if (!scene_ || image.isNull()) return;
+std::pair<int, int> Renderer::drawOverlay(const QImage& image, const SceneRenderer::Target& target) {
+    if (!scene_ || image.isNull()) return {0, 0};
     const QImage img = image.format() == QImage::Format_RGBA8888_Premultiplied ? image : image.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
     if (img.bytesPerLine() == img.width() * 4) {
-        scene_->drawOverlay(img.constBits(), img.width(), img.height(), target);
-        return;
+        return scene_->drawOverlay(img.constBits(), img.width(), img.height(), target);
     }
     std::vector<uint8_t> rows(size_t(img.width()) * size_t(img.height()) * 4);
     for (int y = 0; y < img.height(); ++y) std::memcpy(rows.data() + size_t(y) * img.width() * 4, img.constScanLine(y), size_t(img.width()) * 4);
-    scene_->drawOverlay(rows.data(), img.width(), img.height(), target);
+    return scene_->drawOverlay(rows.data(), img.width(), img.height(), target);
 }
 
 bool Renderer::compileSurfaceShader(const std::string& source, QString* log) {
