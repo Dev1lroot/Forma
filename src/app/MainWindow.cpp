@@ -4,6 +4,7 @@
 
 #include "BusyWindow.h"
 #include "GearUpDialog.h"
+#include "MechanismDialog.h"
 #include "ShapePreview.h"
 #include "core/TextureMapping.h"
 #include "io/Api.h"
@@ -59,6 +60,8 @@
 #include <QApplication>
 #include <QCloseEvent>
 #include <QCheckBox>
+#include <QCryptographicHash>
+#include <QRandomGenerator>
 #include <QClipboard>
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -360,6 +363,17 @@ void MainWindow::buildActions() {
     act("gearup", "fx_gear", QStringLiteral("Make Gears from &Selected…"), QKeySequence(), [this] { makeGearsFromSelected(); })
         ->setStatusTip(QStringLiteral("Select round parts that touch (discs, rods, tubes): they become gears that mesh, a worm and "
                                       "its wheel, or a lead screw. Choose the tooth size, and what each part becomes."));
+    act("mechanism", "fx_gear", QStringLiteral("Simulate &Mechanism…"), QKeySequence(), [this] {
+        viewport_->cancelTool();
+        QString said;
+        mechanismDialog(this, doc_, &said);
+        if (!said.isEmpty()) {
+            animator_->modelReplaced();
+            say(said, 15000);
+        }
+    })->setStatusTip(QStringLiteral("Run gears, springs, latches and screwed joints with real masses, stiffness and friction: movements, forces, stresses."));
+    act("ballistics", "", QStringLiteral("&Ballistics…"), QKeySequence(), [this] { ballisticsDialog(this); })
+        ->setStatusTip(QStringLiteral("The path of a body thrown or launched through the air, with drag and wind."));
     act("traceimage", "traceimage", QStringLiteral("&Trace Image…"), QKeySequence(), [this] { traceImage(); })
         ->setStatusTip(QStringLiteral("Turn the alpha cutout or the dark/light shapes of a face's image into outline geometry."));
     act("exportgltf", "", QStringLiteral("glTF 2.0 (*.gltf)…"), QKeySequence(), [this] { exportGltf(); });
@@ -575,6 +589,8 @@ void MainWindow::buildActions() {
         faceStyleActs_[(int)f.s] = a;
     }
 
+    act("protect", "", QStringLiteral("Pass&word Protection…"), QKeySequence(), [this] { passwordProtection(); })
+        ->setStatusTip(QStringLiteral("Encrypt the scene's file: it opens with a password only."));
     act("instructor", "help", QStringLiteral("&Instructor"), QKeySequence(QStringLiteral("F1")), [this] {
         instructorDock_->setVisible(!instructorDock_->isVisible());
         if (instructorDock_->isVisible()) instructorDock_->raise();
@@ -593,6 +609,7 @@ void MainWindow::buildMenus() {
     rebuildRecentMenu();
     file->addAction(acts_["save"]);
     file->addAction(acts_["saveas"]);
+    file->addAction(acts_["protect"]);
     file->addSeparator();
     QMenu* imp = file->addMenu(Icons::get("import"), QStringLiteral("&Import"));
     imp->setObjectName(QStringLiteral("ImportMenu"));
@@ -821,6 +838,8 @@ void MainWindow::buildMenus() {
     for (const char* k : {"part_gear", "part_rack", "part_bevel"}) mechanical->addAction(acts_[k]);
     mechanical->addSeparator();
     mechanical->addAction(acts_["gearup"]);
+    mechanical->addSeparator();
+    for (const char* k : {"mechanism", "ballistics"}) mechanical->addAction(acts_[k]);
     // Generators from plugins (plugin/GeneratorPlugin.h), each in the submenu it names (Draw > Nature > ...)
     {
         std::map<QString, QMenu*> subs;
@@ -1344,6 +1363,7 @@ void MainWindow::onSelectionChanged() {
 
 void MainWindow::updateTitle() {
     QString name = doc_.filePath.empty() ? QStringLiteral("Untitled") : QFileInfo(QString::fromStdString(doc_.filePath)).fileName();
+    if (doc_.seal) name += i18n::tr(QStringLiteral(" (protected)"));
     setWindowTitle(QStringLiteral("%1%2 - Forma").arg(name, doc_.modified ? QStringLiteral("*") : QString()));
 }
 
@@ -1432,7 +1452,8 @@ void MainWindow::autosave() {
     const QJsonObject view = viewState();
     auto ok = std::make_shared<bool>(false);
     auto err = std::make_shared<QString>();
-    autosaveThread_ = QThread::create([copy, view, path, ok, err] { *ok = writeScena(*copy, path, view, {}, err.get()); });
+    // (a protected model's autosave is protected the same)
+    autosaveThread_ = QThread::create([copy, view, path, ok, err, key = sceneKeyOf(doc_)] { *ok = writeScena(*copy, path, view, {}, err.get(), key); });
     connect(autosaveThread_, &QThread::finished, this, [this, path, origin, ok, err] {
         autosaveThread_->deleteLater();
         autosaveThread_ = nullptr;
@@ -1489,15 +1510,17 @@ bool MainWindow::recoverAutosave(const QString& path) {
     QJsonObject view;
     ModelState read;
     QString err;
+    SceneAccess access;
     {
         BusyWindow busy(this, QStringLiteral("Recovering %1").arg(QFileInfo(path).fileName()), false);
-        if (!busy.run([&] { return readModelFile(path, read, &view, &err); })) {
+        if (!readAsking(busy, path, read, &view, &err, access)) {
             busy.close();
+            if (err.isEmpty()) return false;   // (no password given)
             QMessageBox::warning(this, QStringLiteral("Recover"), QStringLiteral("Could not open %1:\n%2").arg(path, err));
             return false;
         }
     }
-    adoptModel(doc_, std::move(read), origin);   // (saved where the model was, when it had a file)
+    adoptModel(doc_, std::move(read), origin, access.key);   // (saved where the model was, when it had a file)
     doc_.modified = true;
     applyViewState(view);
     styles_->refresh();
@@ -1511,6 +1534,91 @@ bool MainWindow::recoverAutosave(const QString& path) {
     statusLabel_->setText(QStringLiteral("Recovered the autosave of %1: save it to keep it")
                               .arg(origin.isEmpty() ? QStringLiteral("an untitled model") : QFileInfo(origin).fileName()));
     return true;
+}
+
+bool MainWindow::readAsking(BusyWindow& busy, const QString& path, ModelState& read, QJsonObject* view, QString* err, SceneAccess& access) {
+    const bool sealed = isSealedFile(path);
+    QString said;
+    for (;;) {
+        if (sealed) {
+            QInputDialog ask(this);
+            ask.setWindowTitle(QStringLiteral("Protected Scene"));
+            ask.setLabelText((said.isEmpty() ? QString() : i18n::tr(said) + '\n') + i18n::tr(QStringLiteral("Password of %1:")).arg(QFileInfo(path).fileName()));
+            ask.setTextEchoMode(QLineEdit::Password);
+            if (ask.exec() != QDialog::Accepted) return err->clear(), false;
+            access.password = ask.textValue();
+        }
+        const bool ok = busy.run([&] { return readModelFile(path, read, view, err, &access); });
+        access.password.fill(QChar(0));
+        access.password.clear();
+        if (ok || !sealed || !access.needsPassword) return ok;
+        said = *err;
+    }
+}
+
+namespace {
+// The file managers' own pictures of a file, from before it was protected (freedesktop.org's thumbnail cache)
+void forgetPreviews(const QString& path) {
+    const QByteArray uri = QUrl::fromLocalFile(QFileInfo(path).absoluteFilePath()).toEncoded();
+    const QString name = QString::fromLatin1(QCryptographicHash::hash(uri, QCryptographicHash::Md5).toHex()) + QStringLiteral(".png");
+    const QDir cache(QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/thumbnails"));
+    for (const char* size : {"normal", "large", "x-large", "xx-large"}) QFile::remove(cache.filePath(QString::fromLatin1(size) + '/' + name));
+}
+} // namespace
+
+void MainWindow::passwordProtection() {
+    QDialog dlg(this);
+    dlg.setWindowTitle(QStringLiteral("Password Protection"));
+    auto* form = new QFormLayout(&dlg);
+    auto* about = new QLabel(QStringLiteral("The scene's file is encrypted (AES-256) and opens with this password only. There is no way to recover a "
+                                            "forgotten password. Exports to other formats, prefabs and shared sessions are not encrypted."));
+    about->setWordWrap(true);
+    form->addRow(about);
+    auto* on = new QCheckBox(QStringLiteral("Protect this scene with a password"));
+    on->setChecked(true);
+    if (doc_.seal) form->addRow(on);
+    auto *one = new QLineEdit, *two = new QLineEdit;
+    for (QLineEdit* e : {one, two}) e->setEchoMode(QLineEdit::Password);
+    form->addRow(doc_.seal ? QStringLiteral("New password:") : QStringLiteral("Password:"), one);
+    form->addRow(QStringLiteral("Once more:"), two);
+    auto* hint = new QLabel;
+    form->addRow(hint);
+    auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    form->addRow(box);
+    connect(box, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(box, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    auto check = [&] {
+        const bool want = on->isChecked(), same = one->text() == two->text();
+        one->setEnabled(want), two->setEnabled(want);
+        box->button(QDialogButtonBox::Ok)->setEnabled(!want || (!one->text().isEmpty() && same));
+        hint->setText(!want ? i18n::tr(QStringLiteral("The file is written unencrypted the next time it is saved."))
+                      : !same && !two->text().isEmpty() ? i18n::tr(QStringLiteral("The two are not the same."))
+                      : !one->text().isEmpty() && one->text().size() < 12 ? i18n::tr(QStringLiteral("Short: a dozen characters or more, or several words, are much harder to guess."))
+                                                                         : QString());
+    };
+    connect(on, &QCheckBox::toggled, &dlg, check);
+    connect(one, &QLineEdit::textChanged, &dlg, check);
+    connect(two, &QLineEdit::textChanged, &dlg, check);
+    check();
+    if (dlg.exec() != QDialog::Accepted) return;
+    if (on->isChecked()) {
+        QString err;
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        const SceneKeyPtr key = makeSceneKey(one->text(), &err);
+        QApplication::restoreOverrideCursor();
+        if (!key) {
+            QMessageBox::warning(this, QStringLiteral("Password Protection"), err);
+            return;
+        }
+        clearAutosave();   // (one written before, unencrypted)
+        doc_.seal = key;
+        statusLabel_->setText(QStringLiteral("Protected: the file is encrypted when you save it"));
+    } else {
+        doc_.seal.reset();
+        statusLabel_->setText(QStringLiteral("No longer protected: the file is written unencrypted when you save it"));
+    }
+    doc_.modified = true;
+    updateTitle();
 }
 
 void MainWindow::newFile() {
@@ -1580,14 +1688,16 @@ bool MainWindow::openFile(const QString& path) {
     {   // (read on a thread of its own, a window saying how it goes; the document changed here, when it is read)
         BusyWindow busy(this, QStringLiteral("Opening %1").arg(QFileInfo(path).fileName()), false);
         ModelState read;
-        if (!busy.run([&] { return readModelFile(path, read, &view, &err); })) {
+        SceneAccess access;
+        if (!readAsking(busy, path, read, &view, &err, access)) {
             busy.close();
+            if (err.isEmpty()) return false;   // (no password given)
             QMessageBox::warning(this, QStringLiteral("Open"), QStringLiteral("Could not open %1:\n%2").arg(path, err));
             return false;
         }
         const bool big = modelFaces(read) > 20000;
         if (big) busy.say(QStringLiteral("Preparing the view…"));
-        adoptModel(doc_, std::move(read), path);
+        adoptModel(doc_, std::move(read), path, access.key);
         applyViewState(view);
         styles_->refresh();
         syncStyleActions();
@@ -1643,11 +1753,13 @@ bool MainWindow::save() {
         // drawn here)
         const QString path = QString::fromStdString(doc_.filePath);
         BusyWindow busy(this, QStringLiteral("Saving %1").arg(QFileInfo(path).fileName()), true);
-        if (modelFaces(doc_.state) > 20000) busy.say(QStringLiteral("Drawing the thumbnail…"));
-        const QByteArray thumbnail = viewThumbnail();   // (the file's preview)
+        const SceneKeyPtr key = sceneKeyOf(doc_);
+        if (!key && modelFaces(doc_.state) > 20000) busy.say(QStringLiteral("Drawing the thumbnail…"));
+        const QByteArray thumbnail = key ? QByteArray() : viewThumbnail();   // (the file's preview; a protected one has none)
         const ModelState copy = doc_.state;
         const QJsonObject view = viewState();
-        saved = busy.run([&] { return writeScena(copy, path, view, thumbnail, &err); });
+        saved = busy.run([&] { return writeScena(copy, path, view, thumbnail, &err, key); });
+        if (saved && key) forgetPreviews(path);
     }
     if (!saved) {
         qWarning("save failed: %s", qPrintable(err));
@@ -2041,6 +2153,7 @@ bool MainWindow::exportSelection(const std::function<void()>& exportFn) {
     part.state = extractSelection(doc_.state, doc_.selection);
     part.units = doc_.units;
     part.style = doc_.style;
+    part.seal = doc_.seal;   // (a part of a protected model, as a .scena: protected the same)
     if (exportFn) {
         exportSource_ = &part;
         exportFn();
@@ -2961,12 +3074,19 @@ void MainWindow::launchGame(const Vec3& feet, double yaw, bool native) {
     QString error;
     if (doc_.posing()) doc_.exitPose();
     bool written = false;
+    QString gamePassword;
     if (gameDir_->isValid()) {   // (written on a thread of its own, a window saying so: a big world takes seconds)
         BusyWindow busy(this, QStringLiteral("Game Mode"), true);
         if (modelFaces(doc_.state) > 20000) busy.say(QStringLiteral("Preparing the world for Game Mode…"));
         const ModelState copy = doc_.state;
         const QJsonObject view = viewState();
-        written = busy.run([&] { return writeScena(copy, path, view, QByteArray(), &error); });   // (no thumbnail: the game needs none)
+        const bool sealed = doc_.seal != nullptr;
+        // (a protected model never lies plain on the disk: the game's copy has a password of its own, told to it alone)
+        if (sealed) gamePassword = QString::number(QRandomGenerator::system()->generate64(), 16) + QString::number(QRandomGenerator::system()->generate64(), 16);
+        written = busy.run([&] {
+            const SceneKeyPtr key = sealed ? makeSceneKey(gamePassword, &error) : nullptr;
+            return (key || !sealed) && writeScena(copy, path, view, QByteArray(), &error, key);
+        });   // (no thumbnail: the game needs none)
         busy.close();
     }
     if (!written) {
@@ -3000,6 +3120,8 @@ void MainWindow::launchGame(const Vec3& feet, double yaw, bool native) {
                  {QStringLiteral("--game"), path,
                   QStringLiteral("--spawn"), QStringLiteral("%1,%2,%3").arg(feet.x, 0, 'g', 17).arg(feet.y, 0, 'g', 17).arg(feet.z, 0, 'g', 17),
                   QStringLiteral("--yaw"), QString::number(yaw, 'g', 17)});
+    if (!gamePassword.isEmpty()) game_->write(gamePassword.toLatin1() + '\n');
+    game_->closeWriteChannel();
     statusLabel_->setText(QStringLiteral("Game Mode started in its own window."));
 }
 

@@ -1879,5 +1879,50 @@ on("trigger", function (arg) {
         std::printf("[ ok ] the examples open, play and run their scripts\n");
     }
 
+    {   // protected scenes (io/SceneCrypt.h)
+        Document d;
+        makeModel(d);
+        d.state.materials[0].name = "Unmistakable";
+        QString err;
+        const QString path = dir.filePath("secret.scena");
+        d.seal = makeSceneKey(QString::fromUtf8("correct horse \u00e9"), &err);
+        CHECK(d.seal && saveNative(d, path, {}, &err));
+        QFile f(path);
+        CHECK(f.open(QIODevice::ReadOnly));
+        const QByteArray bytes = f.readAll();
+        f.close();
+        CHECK(isSealedScene(bytes) && isSealedFile(path) && !isPackage(bytes) && fileThumbnailState(path) == -1);
+        CHECK(!bytes.contains("Unmistakable") && !bytes.contains("scene.json"));
+        Document r;
+        CHECK(!loadNative(r, path, nullptr, &err) && r.state.mesh.faces.empty());       // no password
+        SceneAccess wrong;
+        wrong.password = "correct horse e";
+        CHECK(!loadNative(r, path, nullptr, &err, &wrong) && wrong.needsPassword && !wrong.key);
+        SceneAccess right;
+        right.password = QString::fromUtf8("correct horse e\u0301");                     // (the same letter, spelt in two)
+        CHECK(loadNative(r, path, nullptr, &err, &right) && r.seal && r.state.materials.size() == 1 && r.state.materials[0].name == "Unmistakable");
+        CHECK(saveNative(r, path, {}, &err));                                           // saved again: still protected, another nonce
+        CHECK(f.open(QIODevice::ReadOnly));
+        const QByteArray again = f.readAll();
+        f.close();
+        CHECK(isSealedScene(again) && again.mid(20, 16) == bytes.mid(20, 16) && again.mid(36, 12) != bytes.mid(36, 12));
+        SceneAccess a;
+        QByteArray plain;
+        for (qsizetype at : {qsizetype(21), qsizetype(40), qsizetype(60), bytes.size() - 1}) {   // a changed byte anywhere
+            QByteArray bad = bytes;
+            bad[at] = char(bad[at] ^ 1);
+            a.password = right.password;
+            CHECK(!openSealedScene(bad, a, plain, &err) && plain.isEmpty() && !a.key);
+        }
+        a.password = right.password;
+        CHECK(!openSealedScene(bytes.left(50), a, plain, &err) && !openSealedScene(bytes.chopped(3), a, plain, &err));
+        QByteArray greedy = bytes;
+        greedy[13] = 40;                                                                // (2^40 blocks of memory: refused)
+        CHECK(!openSealedScene(greedy, a, plain, &err) && !a.needsPassword);
+        r.seal.reset();
+        CHECK(saveNative(r, path, {}, &err) && !isSealedFile(path) && loadNative(d, path, nullptr, &err) && !d.seal);
+        std::printf("[ ok ] scenes protected by a password\n");
+    }
+
     return g_failed ? 1 : 0;
 }

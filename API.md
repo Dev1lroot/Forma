@@ -103,6 +103,38 @@ forma-api call render.frame '{"camera": "Street", "path": "/tmp/street.png"}' # 
 `render.vector` and `render.blueprint` need no window: they work in scripts (`script.eval`) as well.
 `tools/make-view-icons.py` uses these calls to draw the Camera > Standard Views icons from a model.
 
+### Machines
+
+SI units: metres, kilograms, seconds, newtons, radians. A machine is `{axes, springs?, cams?, bolts?, screws?, drives?, duration?=1,
+sample?, tolerance?=1e-4, density?=7850, gravity?=false, mesh?=true, toothFriction?=0.06, wormFriction?=0.08}`. `mechanism.set` keeps one with the
+model; `mechanism.simulate` and `mechanism.animate` run it, what is given in the call taking the place of what is kept.
+Elements name axes by number or name; `"frame"` or nothing is the frame.
+
+- `axes`: `{instance?, name?, slides?, axis?, origin?, mass?, inertia?, density?, x?, v?, min?, max?, friction?, viscous?, load?}`. The axis is the
+  component's own Z unless given; without `instance` give `mass` (a slide) or `inertia`.
+- Gears of the same module at the right distance, racks, bevel pairs, worms and their wheels mesh by themselves. A screw and its nut:
+  `screws: [{screw, nut, lead?, radius?, flank?, friction?, backlash?}]`.
+- `springs`: `{a, b?, rate, free, length?, perA?=1, perB?=-1, damping?, solid?, pushOnly?}`: its length is `length + perA x_a + perB x_b`.
+  `coil: {wire, diameter, coils, free}` works the rate out.
+- `cams`: `{a, b, profile: [[x_a, height], ...], period?, radius?, friction?=0.12}`: `b` cannot go below the height. `radius`: where a
+  turning profile meets the follower.
+- `bolts`: `{a, b?, size: "M6" | diameter, pitch, grip, torque, class?=8.8, count?=1}` between slides.
+- `drives`: `{axis, kind: force|speed|position, value | rpm | table: [[t, value], ...], ramp?, limit?}`. Without `limit` it goes exactly as told.
+
+Methods:
+
+- `mechanism.set {...}`, `mechanism.get {}`.
+- `mechanism.simulate {...}`: `{time, axes: [{x, v, inertia, ...}], meshes: [{ratio, contactRatio, backlash, efficiency, force, peak,
+  bendingStress, contactStress, selfLocking}], springs, cams, bolts, drives, driveWork, frictionLoss, complete, notes}`. It stops after 20 seconds
+  of work (`complete: false`).
+- `mechanism.animate {slow?=1, ...}`: the run on the timeline.
+- `spring.coil {wire, diameter, coils, free, length?}`, `joint.bolted {size, grip, torque, class?}`: hand calculations.
+- `ballistics.flight {speed, elevation? | reach?: {range, height}, mass, diameter, drag?: G1|G7|constant|table, bc?, cd?, table?, height?,
+  air?: {altitude, temperature, pressure, humidity}, wind?, latitude?, azimuth?, every?, maxRange?}`: `{elevation, points: [{t, pos, speed, mach, energy}], apex, range, time,
+  landed}`. `bc` in lb/in², temperature in °C, angles in degrees; x towards the target, y to the left, z up.
+
+`doc.protect {password}` encrypts the model's file from the next save on (`null`: no more); `doc.open {path, password}` opens one.
+
 ### Texture mapping
 
 - `texture.share {faces?}`: a shared UV map over the faces (else the selected ones), as right-click → Texture →

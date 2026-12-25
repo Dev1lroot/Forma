@@ -124,18 +124,18 @@ CMake configures (it fetches OpenSKP); `-DFORMA_SKP_PLUGIN=OFF` builds without i
 Ubuntu 26.04 / Debian packages (the project is developed and released on Ubuntu 26.04.1):
 
 ```sh
-sudo apt install build-essential cmake ninja-build zlib1g-dev qt6-base-dev qt6-declarative-dev qt6-svg-dev libqt6opengl6-dev qt6-image-formats-plugins
+sudo apt install build-essential cmake ninja-build zlib1g-dev libssl-dev qt6-base-dev qt6-declarative-dev qt6-svg-dev libqt6opengl6-dev qt6-image-formats-plugins
 ```
 
-Fedora: `sudo dnf install gcc-c++ cmake qt6-qtbase-devel qt6-qtsvg-devel qt6-qtimageformats`
-Arch: `sudo pacman -S cmake qt6-base qt6-svg qt6-imageformats`
+Fedora: `sudo dnf install gcc-c++ cmake openssl-devel qt6-qtbase-devel qt6-qtsvg-devel qt6-qtimageformats`
+Arch: `sudo pacman -S cmake openssl qt6-base qt6-svg qt6-imageformats`
 
 Install system-wide with `sudo cmake --install build`.
 
 **Windows** (MSYS2, UCRT64 shell):
 
 ```sh
-pacman -S mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,zlib,qt6-base,qt6-svg,qt6-declarative,qt6-imageformats,qt6-tools}
+pacman -S mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,zlib,openssl,qt6-base,qt6-svg,qt6-declarative,qt6-imageformats,qt6-tools}
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build
 ```
 

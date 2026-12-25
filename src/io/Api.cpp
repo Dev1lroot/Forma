@@ -11,12 +11,14 @@
 #include "io/DrawingExport.h"
 #include "io/GltfExport.h"
 #include "io/ImageUtil.h"
+#include "io/MechanismIo.h"
 #include "io/NativeFormat.h"
 #include "io/ObjIO.h"
 #include "io/StlExport.h"
 
 #include <QBuffer>
 #include <QDate>
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QJSEngine>
 #include <QJsonArray>
@@ -454,18 +456,21 @@ void Api::addBuiltins() {
         ++d.materialsRevision;
         return QJsonValue(true);
     });
-    ed("doc.open", "{path}", "Replaces the model by a .forma/.scena file (undoable).", [&d](const QJsonObject& p, QString* err) {
+    ed("doc.open", "{path, password?}", "Replaces the model by a .forma/.scena file (undoable); password: a protected scene's.", [&d](const QJsonObject& p, QString* err) {
         Document tmp;
         QString e;
         const QString path = p["path"].toString();
-        if (!loadNative(tmp, path, nullptr, &e)) return *err = e.isEmpty() ? "cannot open " + path : e, QJsonValue();
+        SceneAccess access;
+        access.password = p["password"].toString();
+        if (!loadNative(tmp, path, nullptr, &e, &access)) return *err = e.isEmpty() ? "cannot open " + path : e, QJsonValue();
         d.state = std::move(tmp.state);
         d.selection.clear();
         d.filePath = path.toStdString();
+        d.seal = tmp.seal;
         ++d.materialsRevision;
         return QJsonValue(true);
     });
-    ro("doc.save", "{path?}", "Saves as .forma (to its own file when no path is given).", [&d](const QJsonObject& p, QString* err) {
+    ro("doc.save", "{path?}", "Saves as .scena (to its own file when no path is given), protected if the model is (doc.protect).", [&d](const QJsonObject& p, QString* err) {
         QString path = p["path"].toString();
         if (path.isEmpty()) path = QString::fromStdString(d.filePath);
         if (path.isEmpty()) return *err = "no path, and the model has no file yet", QJsonValue();
@@ -474,6 +479,18 @@ void Api::addBuiltins() {
         d.filePath = path.toStdString();
         d.modified = false;
         return QJsonValue(path);
+    });
+    ro("doc.protect", "{password: text|null}", "The model's file is encrypted with this password when saved from now on (null: no more). "
+       "It cannot be opened without it: a forgotten password is the end of the file.", [&d](const QJsonObject& p, QString* err) {
+        if (p["password"].isNull()) {
+            d.seal.reset();
+        } else {
+            const SceneKeyPtr key = makeSceneKey(p["password"].toString(), err);
+            if (!key) return QJsonValue();
+            d.seal = key;
+        }
+        d.modified = true;
+        return QJsonValue(d.seal != nullptr);
     });
     ro("doc.export", "{path, scale?}", "Exports by extension: .obj .gltf .glb .stl (STL scale: units a meter, default 1000).",
        [&d](const QJsonObject& p, QString* err) {
@@ -494,7 +511,7 @@ void Api::addBuiltins() {
            if (n < 0 || !e.isEmpty()) return *err = e.isEmpty() ? "cannot import" : e, QJsonValue();
            return QJsonValue(n);
        });
-    for (const char* n : {"doc.open", "doc.save", "doc.export", "doc.import"}) files(n);
+    for (const char* n : {"doc.open", "doc.save", "doc.protect", "doc.export", "doc.import"}) files(n);
     // -- render: vector pictures and blueprints (no window needed)
     // The parts to draw: {selection: true} the selection (all when nothing is selected), else the whole model.
     // A drawing's sheets: saved by the path's extension (PDF a page each, DXF side by side, SVG and PNG a file
@@ -944,10 +961,7 @@ void Api::addBuiltins() {
            GearUpPlan plan;
            std::string e;
            if (!planGears(d.state, insts, o, plan, &e) || !applyGears(d.state, plan, &e)) return *err = QString::fromStdString(e), QJsonValue();
-           std::set<Id> tagged;
-           for (const GearUpPart& P : plan.parts)
-               if (P.group >= 0 && P.gear.teeth > 0 && tagged.insert(P.def).second)
-                   d.state.defs[P.def].extra = withGearTag(d.state.defs[P.def].extra, P.gear);
+           tagGears(d.state, plan, o);
            return QJsonValue(gearPlanJson(plan));
        });
     ed("component.make", "{faces?, edges?, instances?, name?}", "Makes a component of geometry (faces bring their edges); answers the instance.",
@@ -1103,6 +1117,68 @@ void Api::addBuiltins() {
         }
         return QJsonValue(out);
     });
+    // --- Machines and flights (MechanismIo.h) --------------------------------------------------------------------
+    // the model's own machine, with what the call gives instead
+    auto machine = [&d](const QJsonObject& p, MechanismSetup& s, QString* err) {
+        QJsonObject j = modelMechanism(d.state);
+        for (auto it = p.begin(); it != p.end(); ++it) j[it.key()] = it.value();
+        return mechanismFromJson(d.state, j, s, err);
+    };
+    auto runMachine = [](MechanismSetup& s, MechResult& r, QString* err) {
+        auto clock = std::make_shared<QElapsedTimer>();
+        clock->start();
+        s.o.progress = [clock](double) { return clock->elapsed() < 20000; };   // (nobody waits for ever)
+        std::string why;
+        if (simulateMechanism(s.m, s.o, r, &why)) return true;
+        *err = QString::fromStdString(why);
+        return false;
+    };
+    ro("mechanism.get", "{}", "The machine kept with the model (mechanism.set).", [&d](const QJsonObject&, QString*) { return QJsonValue(modelMechanism(d.state)); });
+    ed("mechanism.set", "{axes, springs?, cams?, bolts?, screws?, drives?, ...}", "Keeps a machine with the model (an empty one: none). See API.md, Machines.",
+       [&d](const QJsonObject& p, QString* err) {
+           MechanismSetup s;
+           if (!p.isEmpty() && !mechanismFromJson(d.state, p, s, err)) return QJsonValue();
+           setModelMechanism(d.state, p);
+           return QJsonValue(true);
+       });
+    ro("mechanism.simulate", "{duration?, sample?, axes?, springs?, cams?, bolts?, screws?, drives?, ...}",
+       "Runs the model's machine (what is given here takes the place of what is kept): gears of the model mesh by themselves. "
+       "Answers movements, forces and stresses over time. See API.md, Machines.", [machine, runMachine](const QJsonObject& p, QString* err) {
+           MechanismSetup s;
+           MechResult r;
+           if (!machine(p, s, err) || !runMachine(s, r, err)) return QJsonValue();
+           return QJsonValue(mechanismResult(s, r));
+       });
+    ed("mechanism.animate", "{slow?=1, duration?, ...}", "Runs it and puts the movement on the timeline, `slow` times slower. Answers the layers' instances.",
+       [&d, machine, runMachine](const QJsonObject& p, QString* err) {
+           const double slow = p["slow"].toDouble(1);
+           if (!(slow > 0) || slow > 1e6) return *err = "slow: more than 0", QJsonValue();
+           MechanismSetup s;
+           MechResult r;
+           if (!machine(p, s, err)) return QJsonValue();
+           s.o.sample = timelineSample(d.state, slow);
+           if (s.o.duration / s.o.sample > 5000) return *err = "more than 5000 frames: a shorter time, or less slow motion", QJsonValue();
+           if (!runMachine(s, r, err) || !mechanismToTimeline(d.state, s, r, slow, err)) return QJsonValue();
+           QJsonArray a;
+           for (const auto& P : s.parts)
+               if (P.instance != kNone) a.append(P.instance);
+           return QJsonValue(a);
+       });
+    ro("spring.coil", "{wire, diameter, coils, free, length?, youngs?, poisson?}", "A coil spring from its wire: rate, solid length, force and shear stress, first vibration.",
+       [](const QJsonObject& p, QString* err) {
+           QJsonObject r;
+           return coilSpringFromJson(p, r, err) ? QJsonValue(r) : QJsonValue();
+       });
+    ro("joint.bolted", "{size | diameter, pitch, grip, torque, class?=8.8, frictionThread?=0.12, frictionHead?=0.12}",
+       "A screwed joint: preload from the torque, stiffnesses, the pull at which it opens, the share of yield.", [](const QJsonObject& p, QString* err) {
+           QJsonObject r;
+           return boltedJointFromJson(p, r, err) ? QJsonValue(r) : QJsonValue();
+       });
+    ro("ballistics.flight", "{speed, elevation? | reach?: {range, height}, mass, diameter, drag?: G1|G7|constant|table, bc?, cd?, table?, height?, air?, wind?, latitude?, azimuth?, every?, maxRange?}",
+       "The path of a body launched through the air (external ballistics). See API.md, Machines.", [](const QJsonObject& p, QString* err) {
+           QJsonObject r;
+           return flightFromJson(p, r, err) ? QJsonValue(r) : QJsonValue();
+       });
     ed("instance.clone", "{id}", "Another instance of the same component, in the same place.", [&d](const QJsonObject& p, QString* err) {
         const Id i = p["id"].toInt(-1);
         if (!validInstance(d.state, i)) return *err = "no such instance", QJsonValue();

@@ -524,12 +524,10 @@ bool makeGearsDialog(QWidget* parent, Document& doc, Viewport* vp, QString* said
         QMessageBox::warning(parent, QStringLiteral("Make Gears from Selected"), QString::fromStdString(e));
         return false;
     }
-    std::set<Id> tagged;
+    tagGears(doc.state, made, options(true));
     QStringList what;
     for (const GearUpPart& P : made.parts) {
         if (P.group < 0) continue;
-        if (P.gear.teeth > 0 && tagged.insert(P.def).second)
-            doc.state.defs[P.def].extra = withGearTag(doc.state.defs[P.def].extra, P.gear);
         what << QStringLiteral("%1 (%2)").arg(QString::fromStdString(P.name), becomes(P));
     }
     if (!doc.commitOp()) return false;

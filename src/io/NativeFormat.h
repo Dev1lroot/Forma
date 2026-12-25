@@ -37,6 +37,7 @@
 #pragma once
 
 #include "core/Document.h"
+#include "io/SceneCrypt.h"
 
 #include <QJsonObject>
 #include <QString>
@@ -48,15 +49,20 @@
 namespace forma {
 
 bool saveNative(const Document& doc, const QString& path, const QJsonObject& view, QString* error = nullptr);
-bool loadNative(Document& doc, const QString& path, QJsonObject* view, QString* error = nullptr);
+// access: the password a protected scene opens with (SceneCrypt.h). The document keeps its key (Document::seal), and
+// saveNative protects its file with it again.
+bool loadNative(Document& doc, const QString& path, QJsonObject* view, QString* error = nullptr, SceneAccess* access = nullptr);
+SceneKeyPtr sceneKeyOf(const Document& doc);   // (null: not protected)
 
 // The same in parts, so a big world is read and written on a thread of its own while a window says how it goes:
 // readModelFile and writeScena touch no document and nothing of the GUI (any thread); adoptModel and
 // modelThumbnail (it draws) are the GUI thread's.
-bool readModelFile(const QString& path, ModelState& state, QJsonObject* view, QString* error = nullptr);
-void adoptModel(Document& doc, ModelState&& state, const QString& path);   // (what loadNative does with what it read)
+bool readModelFile(const QString& path, ModelState& state, QJsonObject* view, QString* error = nullptr, SceneAccess* access = nullptr);
+void adoptModel(Document& doc, ModelState&& state, const QString& path, SceneKeyPtr key = nullptr);   // (what loadNative does with what it read)
 QByteArray modelThumbnail(const ModelState& state);                         // (empty: none)
-bool writeScena(const ModelState& state, const QString& path, const QJsonObject& view, const QByteArray& thumbnail, QString* error = nullptr);
+// key: protected with it (null: a plain .scena)
+bool writeScena(const ModelState& state, const QString& path, const QJsonObject& view, const QByteArray& thumbnail, QString* error = nullptr,
+                const SceneKeyPtr& key = nullptr);
 
 // How far a load or a save has come (set it, and read it from another thread while it runs).
 enum class IoStage { Reading, Model, Paint, Compressing, Writing };

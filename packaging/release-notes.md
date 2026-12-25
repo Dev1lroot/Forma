@@ -13,6 +13,13 @@ See the [README](https://github.com/Dev1lroot/Forma#readme) and the
   desktop shortcut, opens .scena and .forma files); or unpack `Forma-*-windows-x64.zip`
   anywhere and run `bin\forma.exe`. Needs a graphics driver with OpenGL 3.3.
 
+### Next
+- **Password protection:** File > Password Protection encrypts a `.scena` (AES-256-GCM, scrypt), its autosaves and Game Mode
+  copies included. A forgotten password cannot be recovered.
+- **Simulate Mechanism** (Draw > Mechanical): gears with real tooth stiffness, play and friction, worms that lock or not, springs,
+  cams, latches, ratchets and preloaded screws, in double precision; results as curves, stresses, and on the timeline.
+- **Ballistics** (Draw > Mechanical): flights with G1, G7 or constant drag, wind and the standard atmosphere.
+
 ### New in 0.5.3
 - **Large models:** orbiting and zooming a model of a million faces went from about 155 ms a frame to about 5 ms
   (measured on an RTX 4070), with nothing left out of the picture: edges are kept on the graphics card, which picks

@@ -154,3 +154,28 @@ worm, 1 start, thread %1 apart (%2° slant)	vis sans fin, 1 filet, filetage espa
 worm, %1 starts, thread %2 apart (%3° slant)	vis sans fin, %1 filets, filetage espacé de %2 (inclinaison %3°)	червяк, заходов: %1, шаг резьбы %2 (наклон %3°)	Schnecke, %1 Gänge, Gewinde %2 Abstand (%3° Schrägung)	蜗杆，%1 头，螺纹间距 %2（倾斜 %3°）	tornillo sin fin, %1 entradas, rosca separada %2 (inclinación %3°)
 lead screw Tr %1×%2: a nut travels %3 per turn%4	vis mère Tr %1×%2 : un écrou avance de %3 par tour%4	ходовой винт Tr %1×%2: гайка проходит %3 за оборот%4	Leitspindel Tr %1×%2: eine Mutter wandert %3 pro Umdrehung%4	丝杠 Tr %1×%2：螺母每转移动 %3%4	husillo Tr %1×%2: una tuerca avanza %3 por vuelta%4
 ; %1 teeth where gears meet it	 ; %1 dents là où des engrenages la touchent	; %1 зубьев там, где её касаются шестерни	; %1 Zähne, wo Zahnräder sie berühren	；与齿轮接触处有 %1 个齿	; %1 dientes donde la tocan engranajes
+# Password protection, Simulate Mechanism, Ballistics
+Password Protection…	Protection par mot de passe…	Защита паролем…	Passwortschutz…	密码保护…	Protección con contraseña…
+Password Protection	Protection par mot de passe	Защита паролем	Passwortschutz	密码保护	Protección con contraseña
+ (protected)	 (protégé)	 (защищено)	 (geschützt)	（已保护）	 (protegido)
+Protected Scene	Scène protégée	Защищённая сцена	Geschützte Szene	受保护的场景	Escena protegida
+Password of %1:	Mot de passe de %1 :	Пароль для %1:	Passwort für %1:	%1 的密码：	Contraseña de %1:
+Wrong password, or the file is damaged	Mot de passe incorrect, ou fichier endommagé	Неверный пароль или файл повреждён	Falsches Passwort, oder die Datei ist beschädigt	密码错误，或文件已损坏	Contraseña incorrecta, o el archivo está dañado
+Protect this scene with a password	Protéger cette scène par un mot de passe	Защитить сцену паролем	Diese Szene mit einem Passwort schützen	用密码保护此场景	Proteger esta escena con una contraseña
+New password:	Nouveau mot de passe :	Новый пароль:	Neues Passwort:	新密码：	Contraseña nueva:
+Once more:	Encore une fois :	Ещё раз:	Noch einmal:	再输入一次：	Otra vez:
+The two are not the same.	Les deux ne sont pas identiques.	Пароли не совпадают.	Die beiden sind nicht gleich.	两次输入不一致。	No son iguales.
+The file is written unencrypted the next time it is saved.	Le fichier sera écrit sans chiffrement au prochain enregistrement.	При следующем сохранении файл будет записан без шифрования.	Beim nächsten Speichern wird die Datei unverschlüsselt geschrieben.	下次保存时文件将不加密。	El archivo se escribirá sin cifrar la próxima vez que se guarde.
+The scene's file is encrypted (AES-256) and opens with this password only. There is no way to recover a forgotten password. Exports to other formats, prefabs and shared sessions are not encrypted.	Le fichier de la scène est chiffré (AES-256) et ne s'ouvre qu'avec ce mot de passe. Un mot de passe oublié ne peut pas être récupéré. Les exports, les préfabriqués et les sessions partagées ne sont pas chiffrés.	Файл сцены шифруется (AES-256) и открывается только этим паролем. Забытый пароль восстановить нельзя. Экспорт в другие форматы, заготовки и общие сеансы не шифруются.	Die Datei der Szene wird verschlüsselt (AES-256) und öffnet sich nur mit diesem Passwort. Ein vergessenes Passwort lässt sich nicht wiederherstellen. Exporte, Prefabs und geteilte Sitzungen werden nicht verschlüsselt.	场景文件已加密（AES-256），只能用此密码打开。忘记的密码无法找回。导出的其他格式、预制件和共享会话不加密。	El archivo de la escena se cifra (AES-256) y solo se abre con esta contraseña. Una contraseña olvidada no se puede recuperar. Las exportaciones, los prefabricados y las sesiones compartidas no se cifran.
+Simulate Mechanism…	Simuler un mécanisme…	Симуляция механизма…	Mechanismus simulieren…	模拟机构…	Simular mecanismo…
+Simulate Mechanism	Simuler un mécanisme	Симуляция механизма	Mechanismus simulieren	模拟机构	Simular mecanismo
+Ballistics…	Balistique…	Баллистика…	Ballistik…	弹道…	Balística…
+Ballistics	Balistique	Баллистика	Ballistik	弹道	Balística
+Simulate	Simuler	Рассчитать	Simulieren	模拟	Simular
+Put on the Timeline	Mettre sur la ligne de temps	Поместить на шкалу времени	Auf die Zeitleiste legen	放到时间轴	Poner en la línea de tiempo
+Motors and Forces	Moteurs et forces	Двигатели и силы	Motoren und Kräfte	电机与力	Motores y fuerzas
+Springs	Ressorts	Пружины	Federn	弹簧	Muelles
+Cams and Latches	Cames et loquets	Кулачки и защёлки	Nocken und Riegel	凸轮与锁扣	Levas y pestillos
+Screwed Joints	Assemblages vissés	Резьбовые соединения	Schraubverbindungen	螺纹连接	Uniones atornilladas
+Elevation:	Élévation :	Угол возвышения:	Erhöhung:	仰角：	Elevación:
+Launch height:	Hauteur de départ :	Высота старта:	Starthöhe:	起始高度：	Altura de salida:

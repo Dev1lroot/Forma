@@ -307,6 +307,29 @@ doors and moving parts.
 Union, Intersect, Subtract, Trim and Split on closed components (Tools → Solid Tools,
 or the toolbar). Faces stay n-gons; Entity Info shows a solid's volume.
 
+## Simulating mechanisms and flights
+
+**Draw → Mechanical → Simulate Mechanism…** runs a machine made of components. Select them first; each turns about its
+axis or slides along it. Masses and inertias come from the solids and the density. Gears, racks, bevel gears, worms and
+lead screws made in Forma mesh by themselves where they stand, with the play their distance gives.
+
+- **Motors and Forces**: a speed, a force or a position, reached over a time, with a most it can give.
+- **Springs**: rate, free length, length at the start, solid length; one that only pushes comes off its seat.
+- **Cams and Latches**: a follower on a profile (`0:0 5:2` is position:height). A steep wall holds, a slope lets go when pushed
+  hard enough: cams, detents, ratchets, pins in notches.
+- **Screwed Joints**: preload from size, class and tightening torque; whether the joint opens or a screw yields.
+
+**Simulate** draws movements and forces, and lists peak tooth forces with their bending (Lewis) and contact (Hertz)
+stress. **Put on the Timeline** makes keyframes of the run, slowed as asked. The machine is saved with the model.
+
+Limits: every axis is held by the frame (no part riding on another moving part), shafts do not bend, and there is no heat, wear or
+fatigue. Tooth stresses leave out stress concentration. Use it to size and compare; test what you build.
+
+**Draw → Mechanical → Ballistics…** gives the path of a body through the air (external ballistics): drag by a constant coefficient or the
+standard G1 and G7 curves, the standard atmosphere, wind. The body is a point: no spin drift, no tumbling.
+
+Both are in the [API](API.md) too, with more settings.
+
 ## Effects
 
 Effects work on the selected faces or components, with a dialog that previews live
@@ -545,6 +568,21 @@ window starts; Reset to Defaults brings back the standard player.
   named `info_player_start`, `light`, `npc_*`… as entities, lights and sun as light
   entities) and studio models (.smd with a .qc for studiomdl). FBX: export OBJ or glTF
   and convert with Blender or assimp.
+
+### Password protection
+
+**File → Password Protection…** encrypts the scene's file with a password (AES-256-GCM, the key made from the password
+by scrypt). From then on every save, autosave and Game Mode copy of it is encrypted, and it has no preview picture.
+Opening it asks for the password. **A forgotten password cannot be recovered.**
+
+What it does not cover:
+
+- Exports to other formats, prefabs, the clipboard and shared sessions are not encrypted: they are made to be used elsewhere.
+- A copy saved before the scene was protected stays readable, and deleted files can often be recovered from a disk. For
+  a model that must never lie open, protect it before the first save, and encrypt the disk too.
+- The file's name, size and date show, and the name is in the recent files and the log.
+- It protects a file that is lost or copied, not a computer someone else controls. It has not been certified or
+  independently reviewed: where rules ask for approved products (classified work), use those.
 
 ## Settings
 

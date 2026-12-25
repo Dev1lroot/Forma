@@ -10,6 +10,7 @@
 #include "io/NativeFormat.h"
 
 #include <QApplication>
+#include <QFile>
 #include <QCursor>
 #include <QGuiApplication>
 #include <QJsonObject>
@@ -154,12 +155,18 @@ GameWindow::~GameWindow() { releaseGpu(); }
 
 bool GameWindow::load(const QString& path, const Vec3& feet, double yaw, QString* error, BusyWindow* busy) {
     QJsonObject view;
+    // A protected model comes protected, with a password made for this one game, on the standard input (launchGame).
+    SceneAccess access;
+    if (isSealedFile(path)) {
+        QFile in;
+        if (in.open(stdin, QIODevice::ReadOnly)) access.password = QString::fromLatin1(in.readLine(256)).trimmed();
+    }
     if (busy) {
         ModelState st;
-        if (!busy->run([&] { return readModelFile(path, st, &view, error); })) return false;
+        if (!busy->run([&] { return readModelFile(path, st, &view, error, &access); })) return false;
         adoptModel(doc_, std::move(st), path);
         busy->say(QStringLiteral("Building the world: what you walk on, and what moves…"));
-    } else if (!loadNative(doc_, path, &view, error)) {
+    } else if (!loadNative(doc_, path, &view, error, &access)) {
         return false;
     }
     if (view.contains("style")) styleFromJson(view["style"].toObject(), doc_.style);

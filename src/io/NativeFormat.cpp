@@ -1469,6 +1469,10 @@ bool isScena(const QByteArray& bytes) {
 }
 
 bool modelFromBytes(const QByteArray& bytes, ModelState& st, QJsonObject* view, QString* error) {
+    if (isSealedScene(bytes)) {
+        if (error) *error = QStringLiteral("This scene is protected by a password");
+        return false;
+    }
     if (isPackage(bytes)) {
         std::map<QString, QByteArray> files;
         if (!readZip(bytes, files, error)) return false;
@@ -1681,16 +1685,24 @@ bool spinaIntoModel(const QByteArray& spinaJson, ModelState& st, QString* error)
 }
 
 bool saveNative(const Document& doc, const QString& path, const QJsonObject& view, QString* error) {
-    return writeScena(doc.state, path, view, modelThumbnail(doc.state), error);
+    const SceneKeyPtr key = sceneKeyOf(doc);
+    return writeScena(doc.state, path, view, key ? QByteArray() : modelThumbnail(doc.state), error, key);
 }
 
-bool writeScena(const ModelState& state, const QString& path, const QJsonObject& view, const QByteArray& thumbnail, QString* error) {
+SceneKeyPtr sceneKeyOf(const Document& doc) { return std::static_pointer_cast<const SceneKey>(doc.seal); }
+
+bool writeScena(const ModelState& state, const QString& path, const QJsonObject& view, const QByteArray& thumbnail, QString* error,
+                const SceneKeyPtr& key) {
     QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly)) {
         if (error) *error = f.errorString();
         return false;
     }
-    const QByteArray bytes = scenaBytes(state, view, thumbnail);   // (a .scena: its body, materials, bones and the rest, each as FORMATS.md says)
+    QByteArray bytes = scenaBytes(state, view, thumbnail);   // (a .scena: its body, materials, bones and the rest, each as FORMATS.md says)
+    if (key) {
+        bytes = sealScene(bytes, *key, error);
+        if (bytes.isEmpty()) return false;   // (never written plain instead: the file is left as it was)
+    }
     progressStage(IoStage::Writing);
     f.write(bytes);
     if (!f.commit()) {
@@ -1950,26 +1962,34 @@ bool modelFromRoot(const QJsonObject& root, ModelState& st, QJsonObject* view, Q
 }
 } // namespace
 
-bool loadNative(Document& doc, const QString& path, QJsonObject* view, QString* error) {
+bool loadNative(Document& doc, const QString& path, QJsonObject* view, QString* error, SceneAccess* access) {
     ModelState st;
-    if (!readModelFile(path, st, view, error)) return false;
-    adoptModel(doc, std::move(st), path);
+    SceneAccess none;
+    if (!access) access = &none;
+    if (!readModelFile(path, st, view, error, access)) return false;
+    adoptModel(doc, std::move(st), path, access->key);
     return true;
 }
 
-bool readModelFile(const QString& path, ModelState& st, QJsonObject* view, QString* error) {
+bool readModelFile(const QString& path, ModelState& st, QJsonObject* view, QString* error, SceneAccess* access) {
     progressStage(IoStage::Reading);
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) {
         if (error) *error = f.errorString();
         return false;
     }
-    const QByteArray bytes = f.readAll();
+    QByteArray bytes = f.readAll();
+    if (access && isSealedScene(bytes)) {
+        QByteArray plain;
+        if (!openSealedScene(bytes, *access, plain, error)) return false;
+        bytes = std::move(plain);
+    }
     progressStage(IoStage::Model);
     return modelFromBytes(bytes, st, view, error);
 }
 
-void adoptModel(Document& doc, ModelState&& st, const QString& path) {
+void adoptModel(Document& doc, ModelState&& st, const QString& path, SceneKeyPtr key) {
+    doc.seal = std::move(key);
     doc.state = std::move(st);
     doc.selection.clear();
     doc.filePath = path.toStdString();

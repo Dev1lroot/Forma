@@ -17,6 +17,7 @@
 #include <optional>
 
 class QGridLayout;
+class QJsonObject;
 class QAction;
 class QActionGroup;
 class QLabel;
@@ -109,6 +110,11 @@ private:
     void syncStyleActions();
 
     bool maybeSave();
+    void passwordProtection();   // File > Password Protection
+    // readModelFile in a busy window, asking for a protected scene's password until it is right or given up (then err
+    // is empty)
+    bool readAsking(class BusyWindow& busy, const QString& path, animus::ModelState& read, QJsonObject* view, QString* err,
+                    struct SceneAccess& access);
     void autosave();
     void clearAutosave();   // (its copy is not needed: saved, or the changes discarded)
     void waitForAutosave();

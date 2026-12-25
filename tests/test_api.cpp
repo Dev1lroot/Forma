@@ -493,6 +493,54 @@ for (const n of made.notes) log(n);
         (void)posed;
     }
 
+    {   // machines made of the model's parts
+        Document g;
+        Api m(g);
+        const QString code = QStringLiteral(
+            "const cog = forma.primitive.add({kind: 'cylinder', radius: 0.0125, height: 0.005, segments: 48, component: 'Cog', translate: [0, 0.2, 0]});\n"
+            "const rod = forma.primitive.add({kind: 'cylinder', radius: 0.0035, height: 0.052, component: 'Rod', translate: [0.016, 0.2, -0.0235]});\n"
+            "forma.gear.fromParts({instances: [cog, rod], module: 0.0005, backlash: 0.00005});\n"
+            "const wheel = forma.primitive.add({kind: 'cylinder', radius: 0.015, height: 0.006, segments: 48, component: 'Wheel', translate: [0, 0.4, -0.003]});\n"
+            "const worm = forma.primitive.add({kind: 'cylinder', radius: 0.005, height: 0.04, segments: 32, component: 'Worm',\n"
+            "    rotate: {axis: [0, 1, 0], angle: 90}, translate: [-0.02, 0.42, 0]});\n"
+            "forma.gear.fromParts({instances: [wheel, worm], module: 0.001});\n"
+            "forma.mechanism.set({axes: [{instance: cog}, {instance: rod}, {instance: wheel, axis: [0, 0, 1]}, {instance: worm, axis: [1, 0, 0]}, {name: 'nut', slides: true, mass: 0.05, axis: [1, 0, 0]}],\n"
+            "    screws: [{screw: 3, nut: 'nut', lead: 0.002, radius: 0.004}],\n"
+            "    drives: [{axis: 0, rpm: 60, ramp: 0.05}, {axis: 3, rpm: 600, ramp: 0.05}], duration: 0.5});\n");
+        QString e;
+        call(m, "script.eval", {{"code", code}}, &e);
+        if (!e.isEmpty()) std::printf("  (%s)\n", qPrintable(e));
+        CHECK(e.isEmpty());
+        const QJsonObject r = call(m, "mechanism.simulate").toObject();
+        const QJsonArray axes = r["axes"].toArray(), meshes = r["meshes"].toArray();
+        CHECK(r["complete"].toBool() && axes.size() == 5 && meshes.size() == 3);   // (gears, worm, screw: nothing else meshes)
+        if (axes.size() == 5 && meshes.size() == 3) {
+            // a mean over the last half: the teeth make it ripple
+            auto mean = [&](int i) {
+                const QJsonArray v = axes[i].toObject()["v"].toArray();
+                double s = 0;
+                for (int k = v.size() / 2; k < v.size(); ++k) s += v[k].toDouble();
+                return s / (v.size() - v.size() / 2);
+            };
+            CHECK(std::fabs(mean(1) / mean(0) + 50.0 / 14) < 0.02);
+            // the right-hand worm along +X, turning forwards, draws the wheel's rim at +Y back to -X: the wheel turns forwards about Z
+            CHECK(std::fabs(mean(2) / mean(3) - 1.0 / 30) < 1e-3);
+            CHECK(std::fabs(mean(4) / mean(3) + 0.002 / (2 * kPi)) < 1e-5);   // and a nut on it back too
+            // a 25 mm steel disc, 5 mm thick: about m r^2 / 2
+            const double I = 7850 * kPi * std::pow(0.0125, 4) / 2 * 0.005;
+            CHECK(std::fabs(axes[0].toObject()["inertia"].toDouble() / I - 1) < 0.05);
+        }
+        const QJsonValue moved = call(m, "mechanism.animate", {{"slow", 4}}, &e);
+        CHECK(e.isEmpty() && moved.toArray().size() == 4 && g.state.timeline.layers.size() == 4);
+        if (g.state.timeline.layers.size() == 4) CHECK(g.state.timeline.layers[0].keys.size() == 49);   // (2 s at 24 frames)
+        call(m, "mechanism.simulate", {{"axes", QJsonArray{QJsonObject{{"slides", true}}}}, {"screws", QJsonArray()}, {"drives", QJsonArray()}}, &e);
+        CHECK(e.contains("mass"));
+        const QJsonObject f = call(m, "ballistics.flight", {{"speed", 50}, {"elevation", 45}, {"drag", "constant"}, {"cd", 0}}).toObject();
+        CHECK(std::fabs(f["range"].toDouble() - 2500 / 9.80665) < 1e-3);
+        CHECK(call(m, "joint.bolted", {{"size", "M6"}, {"grip", 0.02}, {"torque", 10}}).toObject()["preload"].toDouble() > 7000);
+        CHECK(call(m, "spring.coil", {{"wire", 0.001}, {"diameter", 0.008}, {"coils", 8}, {"free", 0.03}}).toObject()["rate"].toDouble() > 2000);
+    }
+
     std::printf("%d passed, %d failed\n", g_passed, g_failed);
     return g_failed ? 1 : 0;
 }

@@ -42,6 +42,7 @@ set(CMAKE_AUTORCC ON)
 
 add_library(forma_io SHARED
   src/io/NativeFormat.h src/io/NativeFormat.cpp
+  src/io/SceneCrypt.h src/io/SceneCrypt.cpp
   src/io/DrawingExport.h src/io/DrawingExport.cpp
   src/io/ObjIO.h src/io/ObjIO.cpp
   src/io/GltfExport.h src/io/GltfExport.cpp
@@ -55,12 +56,14 @@ add_library(forma_io SHARED
   src/io/EntityScript.h src/io/EntityScript.cpp
   src/io/Api.h src/io/Api.cpp
   src/io/GearTag.h src/io/GearTag.cpp
+  src/io/MechanismIo.h src/io/MechanismIo.cpp
   src/io/Session.h src/io/Session.cpp
 )
 target_compile_definitions(forma_io PRIVATE FORMA_IO_BUILDING)   # (see Session.h)
 find_package(ZLIB REQUIRED)
+find_package(OpenSSL 1.1.1 REQUIRED COMPONENTS Crypto)   # (scenes protected by a password: src/io/SceneCrypt.h)
 target_include_directories(forma_io PUBLIC src)
-target_link_libraries(forma_io PUBLIC animus Qt6::Core Qt6::Gui Qt6::Qml Qt6::Network PRIVATE ZLIB::ZLIB)
+target_link_libraries(forma_io PUBLIC animus Qt6::Core Qt6::Gui Qt6::Qml Qt6::Network PRIVATE ZLIB::ZLIB OpenSSL::Crypto)
 target_compile_options(forma_io PRIVATE -Wall -Wextra)
 
 add_executable(forma
@@ -101,7 +104,7 @@ add_executable(forma
   src/app/Viewport.h src/app/Viewport.cpp
   src/app/Icons.h src/app/Icons.cpp
   src/app/Panels.h src/app/Panels.cpp
-  src/app/MainWindow.h src/app/MainWindow.cpp src/app/BusyWindow.h src/app/BusyWindow.cpp src/app/ShapePreview.h src/app/ShapePreview.cpp src/app/GearUpDialog.h src/app/GearUpDialog.cpp src/app/I18n.h src/app/I18n.cpp src/app/DockTitle.h src/app/DockTitle.cpp src/app/BakeDialog.h src/app/BakeDialog.cpp src/app/BakeMaterialsDialog.h src/app/BakeMaterialsDialog.cpp
+  src/app/MainWindow.h src/app/MainWindow.cpp src/app/BusyWindow.h src/app/BusyWindow.cpp src/app/ShapePreview.h src/app/ShapePreview.cpp src/app/GearUpDialog.h src/app/GearUpDialog.cpp src/app/MechanismDialog.h src/app/MechanismDialog.cpp src/app/I18n.h src/app/I18n.cpp src/app/DockTitle.h src/app/DockTitle.cpp src/app/BakeDialog.h src/app/BakeDialog.cpp src/app/BakeMaterialsDialog.h src/app/BakeMaterialsDialog.cpp
   src/app/Plugins.h src/app/Plugins.cpp
   src/app/Collab.cpp
   src/app/RenderMenu.cpp
