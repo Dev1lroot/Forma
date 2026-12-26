@@ -56,6 +56,10 @@ public:
 
     Document& doc() { return doc_; }
 
+    // Steps op.begin started that are still open; cancelOps throws the last n of them away (their caller is gone).
+    int openOps() const { return explicitOps_; }
+    void cancelOps(int n);
+
     // While a remote caller (a LAN peer) is being answered: methods that touch files are refused, also from scripts.
     bool remote() const { return remote_; }
     struct RemoteScope {

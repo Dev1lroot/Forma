@@ -86,6 +86,8 @@ public:
     // the model's own file. The newest one there (empty if none), and opening it as the model it was saved from.
     static QString newestAutosave();
     bool recoverAutosave(const QString& path);
+    // Something threw (no memory for it, mostly) where nobody caught it: the step begun is undone, and it is said.
+    void failed(const QString& what, bool memory);
     EntityProperties* entityProperties();
     MaterialBrowser* materialBrowser();
     PrefabBrowser* prefabBrowser();
@@ -125,6 +127,10 @@ private:
     void giveFileThumbnail(const QString& path);
     class QThread* thumbnailThread_ = nullptr;
     class QTimer* autosaveTimer_ = nullptr;
+    // Every few seconds: how much memory is held (logged when it grew), and when the computer runs out of it the
+    // undo history is let go, before the system stops the program for it.
+    void watchMemory();
+    long loggedMemory_ = 0;
     class QThread* autosaveThread_ = nullptr;
     QString autosaveFile_;   // what this window's last autosave wrote
     void newFile();
@@ -158,6 +164,7 @@ public:
     void clearRecentFiles();
 private:
     void rebuildRecentMenu();
+    void fillCheckpointMenu(QMenu* menu);
     class QMenu* recentMenu_ = nullptr;
     // file format plugins (Plugins.h): File > Import / Export entries, Help > Plugins
     // With `report`, what went wrong (or what the plugin had to say) is added to it instead of shown.
@@ -213,6 +220,8 @@ private:
     void showEntityProperties();
     void addCameraFromView();
     void makeUnique();
+    void insertStairs();            // Draw > Stairs > Stairs (StairsDialog.h)
+    void stairsFromRamp();          // ... > Stairs from Ramp: in the place of the selected ramp
     void makeGearsFromSelected();   // Draw > Mechanical > Make Gears from Selected (GearUpDialog.h)
     void explode();
     void editComponent();

@@ -2,6 +2,9 @@
 #include "SolidTools.h"
 
 #include "Viewport.h"
+#include "core/RobustSolids.h"
+
+#include <QGuiApplication>
 
 namespace forma {
 
@@ -57,7 +60,8 @@ bool SolidTool::solid(Id inst, std::string* why) {
     if (c.revision != st.defs[def].mesh.shapeRevision()) {
         c.revision = st.defs[def].mesh.shapeRevision();
         c.why.clear();
-        c.solid = isSolid(st.defs[def].mesh, &c.why);
+        // (a surface that closes but touches itself is no solid to isSolid; the tools cut it all the same)
+        c.solid = isSolid(st.defs[def].mesh, &c.why) || isClosedSurface(st.defs[def].mesh);
     }
     if (why) *why = c.why;
     return c.solid;
@@ -168,6 +172,11 @@ void SolidTool::mousePress(const MouseEvent& e) {
 // every further instance into the result).
 void SolidTool::apply(const std::vector<Id>& order) {
     const SolidOp op = solidToolOp(id_);
+    // (big ones take a moment)
+    struct Wait {
+        Wait() { QGuiApplication::setOverrideCursor(Qt::WaitCursor); }
+        ~Wait() { QGuiApplication::restoreOverrideCursor(); }
+    } wait;
     doc().beginOp(solidOpName(op));
     Selection out;
     std::string err;

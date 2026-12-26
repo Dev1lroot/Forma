@@ -8,9 +8,14 @@
 #include "core/GearAdapt.h"
 #include "io/GearTag.h"
 #include "core/Primitives.h"
+#include "core/RobustSolids.h"
+#include "core/Solids.h"
+#include "core/Stairs.h"
+#include "io/Checkpoints.h"
 #include "io/DrawingExport.h"
 #include "io/GltfExport.h"
 #include "io/ImageUtil.h"
+#include "io/Measure.h"
 #include "io/MechanismIo.h"
 #include "io/NativeFormat.h"
 #include "io/ObjIO.h"
@@ -24,7 +29,9 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 
+#include <algorithm>
 #include <cmath>
+#include <memory>
 
 namespace forma {
 
@@ -60,6 +67,52 @@ bool toIds(const QJsonValue& v, std::set<Id>& out) {
 }
 
 // Make Gears from Selected (core/GearAdapt.h): options and the plan, as JSON.
+// Stairs' parameters by name; the lengths in meters, the angles in degrees.
+constexpr const char* kStairParams =
+    "kind?: straight|quarter|half|open|spiral|helical, standard?: (stairs.standards), rise?, width?, risers?, going?, run?, topTread?, turn?: "
+    "landing|winders, right?, flights?, firstFlight?, landing?, well?, winders?, innerRadius?, sweep?, segments?, build?: "
+    "solid|slab|stringers|floating, slab?, tread?, nosing?, closedRisers?, stringer?, rail?: none|handrail|balusters|panel, railLeft?, "
+    "railRight?, railHeight?, roundRail?, post?, baluster?, balusterGap?, name?, material?";
+bool stairOptions(const QJsonObject& p, StairParams& s, QString* err) {
+    auto choice = [&](const char* key, std::initializer_list<const char*> names, auto& out) {
+        if (!p.contains(QLatin1String(key))) return true;
+        int i = 0;
+        for (const char* n : names) {
+            if (p[QLatin1String(key)].toString() == QLatin1String(n)) return out = std::remove_reference_t<decltype(out)>(i), true;
+            ++i;
+        }
+        QStringList all;
+        for (const char* n : names) all << QString::fromLatin1(n);
+        *err = QStringLiteral("%1: one of %2").arg(QString::fromLatin1(key), all.join(QStringLiteral(", ")));
+        return false;
+    };
+    if (!choice("kind", {"straight", "quarter", "half", "open", "spiral", "helical"}, s.kind) || !choice("turn", {"landing", "winders"}, s.turn) ||
+        !choice("build", {"solid", "slab", "stringers", "floating"}, s.build) || !choice("rail", {"none", "handrail", "balusters", "panel"}, s.rail))
+        return false;
+    if (s.kind == StairKind::Spiral) s.innerRadius = 0.06;
+    if (p.contains("standard") && (s.standard = stairStandardIndex(p["standard"].toString().toStdString())) < 0)
+        return *err = "standard: an id of stairs.standards", false;
+    for (const auto& [key, v] : std::initializer_list<std::pair<const char*, double*>>{
+             {"rise", &s.rise}, {"width", &s.width}, {"going", &s.going}, {"run", &s.run}, {"landing", &s.landing}, {"well", &s.well},
+             {"innerRadius", &s.innerRadius}, {"sweep", &s.sweep}, {"slab", &s.slab}, {"tread", &s.tread}, {"nosing", &s.nosing},
+             {"stringer", &s.stringer}, {"railHeight", &s.railHeight}, {"post", &s.post}, {"baluster", &s.baluster}, {"balusterGap", &s.balusterGap}})
+        *v = p[QLatin1String(key)].toDouble(*v);
+    for (const auto& [key, v] : std::initializer_list<std::pair<const char*, int*>>{
+             {"risers", &s.risers}, {"flights", &s.flights}, {"firstFlight", &s.firstFlight}, {"winders", &s.winders}, {"segments", &s.segments}})
+        *v = p[QLatin1String(key)].toInt(*v);
+    for (const auto& [key, v] : std::initializer_list<std::pair<const char*, bool*>>{
+             {"topTread", &s.topTread}, {"right", &s.right}, {"closedRisers", &s.closedRisers}, {"railLeft", &s.railLeft}, {"railRight", &s.railRight}, {"roundRail", &s.roundRail}})
+        *v = p[QLatin1String(key)].toBool(*v);
+    return true;
+}
+QJsonObject stairJson(const StairInfo& i) {
+    QJsonArray issues, flights;
+    for (const std::string& s : i.issues) issues.append(QString::fromStdString(s));
+    for (int n : i.flights) flights.append(n);
+    return {{"risers", i.risers}, {"treads", i.treads}, {"riser", i.riser}, {"going", i.going}, {"pitch", i.pitch}, {"sweep", i.sweep}, {"headroom", i.headroom},
+            {"flights", flights}, {"size", QJsonArray{i.size.x, i.size.y, i.size.z}}, {"issues", issues}};
+}
+
 bool gearOptions(const QJsonObject& p, const Document& d, std::set<Id>& insts, GearUpOptions& o, QString* err) {
     if (!toIds(p["instances"], insts)) return *err = "instances: an array of ids", false;
     if (insts.empty()) insts = d.selection.instances;
@@ -333,6 +386,15 @@ QJsonValue Api::call(const QString& method, const QJsonObject& params, QString* 
     doc_.commitOp();
     if (onEdited) onEdited(method);
     return r;
+}
+
+void Api::cancelOps(int n) {
+    if (n <= 0 || explicitOps_ <= 0) return;
+    for (; n > 0 && explicitOps_ > 0; --n) {
+        --explicitOps_;
+        doc_.cancelOp();
+    }
+    if (onEdited) onEdited("op.cancel");
 }
 
 QJsonObject Api::handle(const QJsonObject& req) {
@@ -698,6 +760,98 @@ void Api::addBuiltins() {
         return QJsonValue(true);
     });
 
+    // -- checkpoints: kept on disk beside the model's file
+    auto checkpointJson = [](const Checkpoint& c) {
+        return QJsonObject{{"number", c.number}, {"name", c.name}, {"author", c.author}, {"time", c.time.toString(Qt::ISODate)}, {"path", c.path}};
+    };
+    ro("checkpoint.save", "{name?}", "Keeps the model as it is now, on disk beside its file (<name>.checkpoints/): it stays when Forma is closed.",
+       [&d, checkpointJson](const QJsonObject& p, QString* err) {
+           Checkpoint c;
+           QString e;
+           if (!saveCheckpoint(d, p["name"].toString(), QString::fromStdString(d.author), &c, &e)) return *err = e, QJsonValue();
+           return QJsonValue(checkpointJson(c));
+       });
+    ro("checkpoint.list", "{}", "The checkpoints, oldest first: {number, name, author, time, path}.", [&d, checkpointJson](const QJsonObject&, QString*) {
+        QJsonArray a;
+        for (const Checkpoint& c : checkpoints(QString::fromStdString(d.filePath))) a.append(checkpointJson(c));
+        return QJsonValue(a);
+    });
+    ro("checkpoint.restore", "{number, password?}", "Puts the model back as it was at a checkpoint: one undo step (Undo takes it back). password: a protected model's.",
+       [this, &d](const QJsonObject& p, QString* err) {
+           QString e;
+           if (!restoreCheckpoint(d, p["number"].toInt(-1), &e, p["password"].toString())) return *err = e, QJsonValue();
+           if (onEdited) onEdited("checkpoint.restore");
+           return QJsonValue(true);
+       });
+    for (const char* n : {"checkpoint.save", "checkpoint.list", "checkpoint.restore"}) files(n);
+
+    // -- measuring solids
+    auto treeOf = [&d](const QJsonValue& v, QString* err) -> std::unique_ptr<TriangleTree> {
+        const Id i = v.toInt(-1);
+        if (!validInstance(d.state, i)) return *err = "no such instance", nullptr;
+        auto t = std::make_unique<TriangleTree>(d.state.defs[d.state.instances[i].def].mesh, instanceWorldXf(d.state, i));
+        if (t->empty()) return *err = "the instance has no faces of its own", nullptr;
+        return t;
+    };
+    ro("measure.clearance", "{first, second}",
+       "The least distance between two instances' surfaces (meters; 0: they cross or touch), where on each, and whether one is inside the other.",
+       [treeOf](const QJsonObject& p, QString* err) {
+           const auto a = treeOf(p["first"], err);
+           if (!a) return QJsonValue();
+           const auto b = treeOf(p["second"], err);
+           if (!b) return QJsonValue();
+           const TriangleTree::Gap g = a->gapTo(*b);
+           const bool apart = g.distance > 0;
+           return QJsonValue(QJsonObject{{"distance", g.distance}, {"at", QJsonArray{fromVec(g.a), fromVec(g.b)}},
+                                         {"firstInside", apart && b->inside(g.a)}, {"secondInside", apart && a->inside(g.b)}});
+       });
+    ro("measure.thickness", "{id, below?}",
+       "A solid's walls, measured straight in from the middle of each triangle (meters): the least, the one 1% and 5% of the surface is thinner than, "
+       "the median; with below, the share of the surface thinner than that and up to 50 places there, thinnest first.",
+       [treeOf](const QJsonObject& p, QString* err) {
+           const auto t = treeOf(p["id"], err);
+           if (!t) return QJsonValue();
+           auto w = t->walls();
+           if (w.empty()) return *err = "not a closed solid: no wall has another side", QJsonValue();
+           std::sort(w.begin(), w.end(), [](const auto& a, const auto& b) { return a.thickness < b.thickness; });
+           double all = 0;
+           for (const auto& x : w) all += x.area;
+           auto at = [&](double share) {
+               double sum = 0;
+               for (const auto& x : w)
+                   if ((sum += x.area) >= share * all) return x.thickness;
+               return w.back().thickness;
+           };
+           QJsonObject o{{"min", w.front().thickness}, {"p1", at(0.01)}, {"p5", at(0.05)}, {"median", at(0.5)}};
+           if (p.contains("below")) {
+               const double lim = p["below"].toDouble();
+               double thin = 0;
+               QJsonArray places;
+               for (const auto& x : w) {
+                   if (x.thickness >= lim) break;
+                   thin += x.area;
+                   if (places.size() < 50) places.append(QJsonObject{{"at", fromVec(x.at)}, {"thickness", x.thickness}});
+               }
+               o["share"] = all > 0 ? thin / all : 0.0;
+               o["places"] = places;
+           }
+           return QJsonValue(o);
+       });
+    ro("measure.section", "{ids: [instance], origin, normal}", "What a plane cuts out of instances: for each, its outline there as loose segments [[x,y,z],[x,y,z]].",
+       [treeOf](const QJsonObject& p, QString* err) {
+           Vec3 o, n;
+           if (!toVec(p["origin"], o) || !toVec(p["normal"], n) || n.length() < 1e-12) return *err = "origin and normal: [x,y,z]", QJsonValue();
+           QJsonArray out;
+           for (const QJsonValue& id : p["ids"].toArray()) {
+               const auto t = treeOf(id, err);
+               if (!t) return QJsonValue();
+               QJsonArray segs;
+               for (const auto& s : t->section(o, n)) segs.append(QJsonArray{fromVec(s[0]), fromVec(s[1])});
+               out.append(QJsonObject{{"id", id.toInt()}, {"segments", segs}});
+           }
+           return QJsonValue(out);
+       });
+
     // -- mesh (the geometry being edited: the model's, or the component open)
     ro("mesh.get", "{faces?:true, edges?:false}", "Vertices (null where deleted), faces {id, outer, holes, normal, material}, edges.",
        [&d](const QJsonObject& p, QString*) {
@@ -964,6 +1118,75 @@ void Api::addBuiltins() {
            tagGears(d.state, plan, o);
            return QJsonValue(gearPlanJson(plan));
        });
+    // -- stairs
+    auto addStairs = [&d](Mesh mesh, const std::string& name, const QJsonObject& p, const Mat4& xf, const StairInfo& info, QString* err) {
+        const Id mat = materialRef(d, p["material"]);
+        if (mat == -2) return *err = "no such material", QJsonValue();
+        if (mat != kNone)
+            for (Face& f : mesh.faces) f.front.material = f.back.material = mat;
+        ComponentDef def;
+        def.name = uniqueComponentName(d.state, p["name"].toString(QString::fromStdString(name)).toStdString());
+        def.uid = newComponentUid();
+        def.mesh = std::move(mesh);
+        d.state.defs.push_back(std::move(def));
+        Instance inst;
+        inst.def = (Id)d.state.defs.size() - 1;
+        inst.xf = xf;
+        inst.parent = d.state.activeDef();
+        d.state.instances.push_back(inst);
+        QJsonObject o = stairJson(info);
+        o["instance"] = (Id)d.state.instances.size() - 1;
+        return QJsonValue(o);
+    };
+    ro("stairs.standards", "{}", "The building standards stairs can be worked out by: what each asks (meters, degrees; 0: nothing).", [](const QJsonObject&, QString*) {
+        QJsonArray a;
+        for (const StairStandard& s : stairStandards())
+            a.append(QJsonObject{{"id", s.id}, {"name", QString::fromUtf8(s.name)}, {"riserMin", s.riserMin}, {"riserMax", s.riserMax}, {"goingMin", s.goingMin},
+                                 {"goingMax", s.goingMax}, {"stepMin", s.stepMin}, {"stepMax", s.stepMax}, {"widthMin", s.widthMin}, {"risersMax", s.risersMax},
+                                 {"railMin", s.railMin}, {"railMax", s.railMax}, {"headroom", s.headroom}});
+        return QJsonValue(a);
+    });
+    ed("stairs.add", QStringLiteral("{") + QLatin1String(kStairParams) + QStringLiteral(", + a transform (translate/rotate/scale/matrix)}"),
+       "Adds stairs as a component: they start at the origin and go up along +Y, their left edge on X = 0. Risers and going are worked out by "
+       "the standard where not given. Answers the instance, what they became, and in issues what the standard does not allow.",
+       [addStairs](const QJsonObject& p, QString* err) {
+           StairParams s;
+           Mat4 xf;
+           if (!stairOptions(p, s, err) || !toTransform(p, xf, err)) return QJsonValue();
+           Mesh m;
+           std::string name, e;
+           StairInfo info;
+           if (!buildStairs(s, m, &name, &info, &e)) return *err = QString::fromStdString(e), QJsonValue();
+           return addStairs(std::move(m), name, p, xf, info, err);
+       });
+    ed("stairs.fromRamp", QStringLiteral("{instances?, faces?, keep?=false, ") + QLatin1String(kStairParams) + QStringLiteral("}"),
+       "Stairs in the place of a ramp: a component or faces (else what is selected): a wedge, a sloping slab or face, slopes with landings, a curved "
+       "ramp, or an upright triangle (width: from the parameters). Rise, length, width and turn are the ramp's; solid or slab as it is, unless build "
+       "says. keep: the ramp stays. Answers what stairs.add does.",
+       [&d, addStairs](const QJsonObject& p, QString* err) {
+           Selection sel;
+           if (!toIds(p["instances"], sel.instances) || !toIds(p["faces"], sel.faces)) return *err = "instances, faces: arrays of ids", QJsonValue();
+           for (Id i : sel.instances)
+               if (!validInstance(d.state, i)) return *err = "no such instance", QJsonValue();
+           if (sel.empty()) sel.instances = d.selection.instances, sel.faces = d.selection.faces;
+           sel = wholeRamp(d.state, sel);
+           RampShape ramp;
+           std::string e, name;
+           if (!findRamps(d.state, sel, ramp, &e)) return *err = QString::fromStdString(e), QJsonValue();
+           StairParams s;
+           s.topTread = true;
+           s.build = ramp.solid ? StairBuild::Solid : StairBuild::Slab;
+           if (ramp.thickness > 0) s.slab = ramp.thickness;
+           if (!stairOptions(p, s, err)) return QJsonValue();
+           Mesh m;
+           StairInfo info;
+           if (!buildRampStairs(ramp, s, m, &name, &info, &e)) return *err = QString::fromStdString(e), QJsonValue();
+           if (!p["keep"].toBool()) {
+               removeRamp(d.state, sel);
+               d.selection.clear();
+           }
+           return addStairs(std::move(m), name, p, Mat4(), info, err);
+       });
     ed("component.make", "{faces?, edges?, instances?, name?}", "Makes a component of geometry (faces bring their edges); answers the instance.",
        [&d](const QJsonObject& p, QString* err) {
            Selection s;
@@ -1201,6 +1424,38 @@ void Api::addBuiltins() {
         if (p.contains("name")) d.state.defs[I.def].name = p["name"].toString().toStdString();
         return QJsonValue(instanceJson(d.state, i));
     });
+    // -- solids
+    ro("solid.check", "{id}", "Whether an instance's component is a closed solid: {solid, closed, why, volume}. closed: the solid.* tools can cut it, "
+       "though its surface may touch itself. volume in cubic meters, at the component's own size.",
+       [&d](const QJsonObject& p, QString* err) {
+           const Id i = p["id"].toInt(-1);
+           if (!validInstance(d.state, i)) return *err = "no such instance", QJsonValue();
+           const Mesh& m = d.state.defs[d.state.instances[i].def].mesh;
+           std::string why;
+           const bool solid = isSolid(m, &why);
+           return QJsonValue(QJsonObject{{"solid", solid}, {"closed", solid || isClosedSurface(m)}, {"why", QString::fromStdString(why)},
+                                         {"volume", solid ? solidVolume(m) : 0.0}});
+       });
+    struct SolidCall {
+        const char *name, *doc;
+        SolidOp op;
+    };
+    for (const SolidCall& c : {SolidCall{"solid.union", "Joins two solids into one, left in `second`.", SolidOp::Union},
+                               SolidCall{"solid.intersect", "Leaves what two solids share, in `second`.", SolidOp::Intersect},
+                               SolidCall{"solid.subtract", "Cuts `first` out of `second`; `first` is deleted.", SolidOp::Subtract},
+                               SolidCall{"solid.trim", "Cuts `first` out of `second`; `first` is kept.", SolidOp::Trim},
+                               SolidCall{"solid.split", "Splits two solids where they overlap: `first` alone, what they share (a new instance), `second` alone.", SolidOp::Split}})
+        ed(c.name, "{first, second}", QString::fromUtf8(c.doc) + " Instances of closed components; answers the instances left.",
+           [&d, op = c.op](const QJsonObject& p, QString* err) {
+               const Id a = p["first"].toInt(-1), b = p["second"].toInt(-1);
+               if (!validInstance(d.state, a) || !validInstance(d.state, b)) return *err = "no such instance", QJsonValue();
+               Selection out;
+               std::string e;
+               if (!solidOperation(d.state, op, a, b, &out, &e)) return *err = QString::fromStdString(e), QJsonValue();
+               QJsonArray left;
+               for (Id i : out.instances) left.append(instanceJson(d.state, i));
+               return QJsonValue(left);
+           });
     ro("component.open", "{instance}", "Opens an instance for editing: mesh.* then work on its geometry (in world coordinates).",
        [&d](const QJsonObject& p, QString* err) {
            const Id i = p["instance"].toInt(-1);

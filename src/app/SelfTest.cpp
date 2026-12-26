@@ -20,6 +20,7 @@
 #include "render/OffscreenRenderer.h"
 #include "core/TextureMapping.h"
 
+#include <QJsonArray>
 #include <QGuiApplication>
 #include <QScreen>
 #include <QStyleOptionToolBar>
@@ -84,6 +85,7 @@
 #include "core/Primitives.h"
 #include "PartDialogs.h"
 #include "ShapePreview.h"
+#include "core/Stairs.h"
 #include "core/Solids.h"
 #include "io/ImageUtil.h"
 #include "io/NativeFormat.h"
@@ -259,6 +261,14 @@ int runSelfTest(MainWindow& w) {
         QString err;
         const QJsonObject frame = w.api().call(QStringLiteral("render.frame"), {{"camera", "Shot cam"}, {"width", 160}}, &err).toObject();
         d.check(err.isEmpty() && frame["width"].toInt() == 160 && !frame["png"].toString().isEmpty(), "render.frame through a camera by its name");
+        {   // a look of its own: the view, the selection and what is hidden are as before
+            const Vec3 eye = vp->camera().eye;
+            const auto hiddenBefore = [&] { std::vector<bool> h; for (const auto& I : w.api().doc().state.instances) h.push_back(I.hidden); return h; };
+            const auto h0 = hiddenBefore();
+            const QJsonObject own = w.api().call(QStringLiteral("render.frame"), {{"eye", QJsonArray{9.0, -9.0, 7.0}}, {"target", QJsonArray{0.0, 0.0, 0.0}}, {"edges", false}, {"width", 160}}, &err).toObject();
+            d.check(err.isEmpty() && !own["png"].toString().isEmpty() && own["png"] != frame["png"], "render.frame looks from a point of its own");
+            d.check((vp->camera().eye - eye).length() == 0 && hiddenBefore() == h0, "render.frame leaves the view as it was");
+        }
         // view.standard looks along the same directions as the Camera menu; view.orbit turns the camera about the model.
         auto look = [&] { return (vp->camera().target - vp->camera().eye).normalized(); };
         w.api().call(QStringLiteral("view.standard"), {{"view", "front"}}, &err);
@@ -3452,7 +3462,7 @@ int runSelfTest(MainWindow& w) {
                 for (QAction* a : m->actions()) n += !a->isSeparator();
                 return n;
             };
-            d.check(engineering && entries(engineering) == 5 && mechanical && entries(mechanical) == 4,
+            d.check(engineering && entries(engineering) == 5 && mechanical && entries(mechanical) == 6,
                     "Draw has Engineering (screw, nut, washer, propeller, impeller) and Mechanical (gear, rack, bevel gear, "
                     "Make Gears from Selected) menus");
             const size_t n = doc.state.instances.size(), defs = doc.state.defs.size();
@@ -3994,14 +4004,14 @@ int runSelfTest(MainWindow& w) {
 
         // func_water: the Water tab shows the template shader; only one's own is stored.
         props->setClass(QStringLiteral("func_water"));
-        d.check(props->shaderEdit()->toPlainText() == EntityProperties::underwaterTemplate() && doc.state.instances[door].entity.shader.empty(),
+        d.check(props->shaderEdit()->toPlainText() == EntityProperties::underwaterTemplate() && doc.state.instances[door].entity.text("shader").empty(),
                 "a func_water shows the underwater template");
         props->shaderEdit()->setPlainText(QStringLiteral("void main() { frag = vec4(1.0); }"));
         props->applyShader();
-        d.check(doc.state.instances[door].entity.shader == "void main() { frag = vec4(1.0); }", "its own underwater shader is stored");
+        d.check(doc.state.instances[door].entity.text("shader") == "void main() { frag = vec4(1.0); }", "its own underwater shader is stored");
         props->shaderEdit()->setPlainText(EntityProperties::underwaterTemplate());
         props->applyShader();
-        d.check(doc.state.instances[door].entity.shader.empty(), "the template as it is stores nothing");
+        d.check(doc.state.instances[door].entity.text("shader").empty(), "the template as it is stores nothing");
         for (int k = 0; k < 3; ++k) doc.undo();
         props->refresh();
         d.check(doc.state.instances[door].entity.classname == "func_door", "and undo back to the door");
@@ -5291,6 +5301,87 @@ int runSelfTest(MainWindow& w) {
         vp->zoomExtents();
     }
 
+
+    // --- Stairs: from the dialog, and in the place of a ramp --------------------------------------
+    {
+        doc.reset();
+        doc.style = RenderStyle();
+        QString said, shapeRows;
+        bool shown = false, hidden = false, spiralUsual = false, flagged = false;
+        QAction* act = w.findChild<QAction*>(QStringLiteral("stairs"));
+        d.check(act != nullptr, "Draw > Stairs has Stairs");
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dlg || dlg->objectName() != QLatin1String("StairsDialog")) return;
+            auto* kind = dlg->findChild<QComboBox*>(QStringLiteral("stairKind"));
+            auto* standard = dlg->findChild<QComboBox*>(QStringLiteral("stairStandard"));
+            auto* risers = dlg->findChild<QSpinBox*>(QStringLiteral("stairRisers"));
+            auto* rise = dlg->findChild<QDoubleSpinBox*>(QStringLiteral("stairRise"));
+            auto* column = dlg->findChild<QDoubleSpinBox*>(QStringLiteral("stairInner"));
+            auto* shape = dlg->findChild<ShapePreview*>();
+            auto* info = dlg->findChild<QLabel*>(QStringLiteral("stairInfo"));
+            kind->setCurrentIndex(int(StairKind::Spiral));
+            spiralUsual = column->isVisibleTo(dlg) && std::fabs(column->value() - 60) < 1e-6 &&
+                          dlg->findChild<QComboBox*>(QStringLiteral("stairRail"))->currentIndex() == int(StairRail::Balusters);
+            kind->setCurrentIndex(int(StairKind::Half));
+            standard->setCurrentIndex(stairStandardIndex("ibc"));
+            rise->setValue(3000);
+            risers->setValue(12);   // 250 mm: too high for it
+            shape->finish();
+            flagged = info->text().contains(QStringLiteral("Riser 250 mm: at most 177.8 mm"));
+            risers->setValue(0);
+            shape->finish();
+            shown = doc.inOp() && doc.state.instances.size() == 1;
+            said = info->text();
+            dlg->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        });
+        if (act) act->trigger();
+        d.pump();
+        std::printf("  stairs dialog: '%s'\n", qPrintable(said));
+        d.check(spiralUsual, "a spiral staircase starts with a column, treads and balusters");
+        d.check(flagged, "the dialog says what the standard does not allow");
+        d.check(shown && said.contains(QStringLiteral("U-Shaped Stairs 18×167/297")), "worked out by the standard, shown in the view");
+        d.check(!doc.inOp() && doc.undoName() == "Add U-Shaped Stairs 18×167/297" && doc.state.instances.size() == 1 &&
+                    isSolid(doc.state.defs.back().mesh) && doc.selection.instances.count(0),
+                "Place puts the stairs in the model as one undo step");
+
+        // a wedge drawn loose, its slope selected: stairs in its place
+        doc.reset();
+        Mesh& m = doc.mesh();
+        const Vec3 pts[6] = {{0, 0, 0}, {1, 0, 0}, {1, 3, 0}, {0, 3, 0}, {0, 3, 1.7}, {1, 3, 1.7}};
+        for (const Vec3& q : pts) m.addVertex(q);
+        for (const std::vector<Id>& f : std::vector<std::vector<Id>>{{0, 3, 2, 1}, {0, 1, 5, 4}, {2, 3, 4, 5}, {0, 4, 3}, {1, 2, 5}}) m.addFaceRaw(f, {});
+        m.touch();
+        doc.selection.clear();
+        doc.selection.faces = {1};
+        doc.notifySelection();
+        vp->zoomExtents();
+        const size_t steps = doc.undoStackSize();
+        QAction* ramp = w.findChild<QAction*>(QStringLiteral("stairsramp"));
+        auto onRamp = [&](bool ok) {
+            QTimer::singleShot(0, &w, [&, ok] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg || dlg->objectName() != QLatin1String("StairsDialog")) return;
+                dlg->findChild<ShapePreview*>()->finish();
+                hidden = doc.inOp() && doc.mesh().faces[1].hidden && doc.state.instances.size() == 1;
+                shapeRows = dlg->findChild<QDoubleSpinBox*>(QStringLiteral("stairRise"))->isVisibleTo(dlg) ? QStringLiteral("rise") : QString();
+                dlg->findChild<QDialogButtonBox*>()->button(ok ? QDialogButtonBox::Ok : QDialogButtonBox::Cancel)->click();
+            });
+            if (ramp) ramp->trigger();
+            d.pump();
+        };
+        onRamp(false);
+        d.check(hidden && shapeRows.isEmpty(), "Stairs from Ramp shows the stairs instead of the ramp; its sizes are not asked for");
+        d.check(!doc.inOp() && doc.undoStackSize() == steps && doc.mesh().aliveFaceCount() == 5 && !doc.mesh().faces[1].hidden, "Cancel leaves the ramp");
+        onRamp(true);
+        Vec3 mn, mx;
+        const bool box = doc.state.instances.size() == 1 && instanceBounds(doc.state, 0, mn, mx);
+        d.check(box && mn.nearlyEquals(Vec3(0, 0, 0), 1e-6) && mx.nearlyEquals(Vec3(1, 3, 1.7), 1e-6), "the stairs fill the ramp exactly");
+        d.check(!doc.inOp() && doc.undoStackSize() == steps + 1 && doc.undoName() == "Stairs from Ramp" && doc.mesh().aliveFaceCount() == 0,
+                "and take its place, as one undo step");
+        doc.undo();
+        d.check(doc.mesh().aliveFaceCount() == 5 && (doc.state.instances.empty() || !doc.state.instances[0].alive), "Undo gives the ramp back");
+    }
 
     // --- Make Gears from Selected: a disc and a rod beside it become meshing gears --------------
     {

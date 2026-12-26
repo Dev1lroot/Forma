@@ -4,6 +4,7 @@
 
 #include "Viewport.h"
 #include "core/Animation.h"
+#include "core/EntityClass.h"
 #include "io/EntityScript.h"
 
 #include <QCloseEvent>
@@ -109,10 +110,17 @@ EntityProperties::EntityProperties(Document* doc, Viewport* vp, QWidget* parent)
     auto* form = new QFormLayout();
     class_ = new QComboBox(general);
     class_->addItem(QStringLiteral("Plain geometry"), QString());
-    int nClasses = 0;
-    const char* const* classes = entityClasses(&nClasses);
-    for (int i = 0; i < nClasses; ++i) class_->addItem(QString::fromLatin1(classes[i]), QString::fromLatin1(classes[i]));
-    class_->setToolTip(QStringLiteral("func_door opens by itself or by what targets it, func_button fires its target, func_actor runs its own script, func_water is a volume of water players swim in and see under (its settings and shader on the Water tab), func_detail is detail (trees, rocks) Spatia leaves out when it is too far off to be seen."));
+    // The classes, and what each one is, come from the one table (core/EntityClass.h): a class added there shows up
+    // here, with its own settings and its summary, without a line of code in this file.
+    QString classHelp;
+    for (const EntityClass& c : animus::entityClasses()) {
+        if (c.point) continue;   // (point entities are put down with the entity tool, not made out of a component)
+        const QString name = QString::fromStdString(c.name);
+        class_->addItem(name, name);
+        class_->setItemData(class_->count() - 1, QString::fromStdString(c.summary), Qt::ToolTipRole);
+        classHelp += name + QStringLiteral(": ") + QString::fromStdString(c.summary) + QStringLiteral("\n");
+    }
+    class_->setToolTip(classHelp.trimmed());
     form->addRow(QStringLiteral("Class:"), class_);
     name_ = new QLineEdit(general);
     name_->setPlaceholderText(QStringLiteral("what targets call it; a group's name is a namespace"));
@@ -244,106 +252,12 @@ EntityProperties::EntityProperties(Document* doc, Viewport* vp, QWidget* parent)
     addRow->addWidget(addSourceBtn);
     sl->addLayout(addRow);
     tabs_->addTab(sourcesPage, QStringLiteral("Sources"));
-    // --- Water (func_water): what the water is like from inside, and how Spatia shows the world while the eye is in it.
-    waterPage_ = new QWidget(tabs_);
-    auto* wl = new QVBoxLayout(waterPage_);
-    wl->setContentsMargins(0, 8, 0, 0);
-    auto* waterForm = new QFormLayout();
-    auto* colorRow = new QHBoxLayout();
-    waterTinted_ = new QCheckBox(QStringLiteral("Own colour"), waterPage_);
-    waterTinted_->setToolTip(QStringLiteral("Off: the colour of the water's material (uWaterColor)"));
-    waterColor_ = new QToolButton(waterPage_);
-    waterColor_->setFixedWidth(48);
-    waterColor_->setToolTip(QStringLiteral("The colour of the water seen from inside it"));
-    colorRow->addWidget(waterTinted_);
-    colorRow->addWidget(waterColor_);
-    colorRow->addStretch(1);
-    waterForm->addRow(QStringLiteral("Colour:"), colorRow);
-    visibility_ = new QDoubleSpinBox(waterPage_);
-    visibility_->setRange(0.1, 1000);
-    visibility_->setDecimals(1);
-    visibility_->setSingleStep(1);
-    visibility_->setSuffix(QStringLiteral(" m"));
-    visibility_->setKeyboardTracking(false);
-    visibility_->setToolTip(QStringLiteral("How far one sees through the water before it is all its colour (uVisibility)"));
-    waterForm->addRow(QStringLiteral("Visibility:"), visibility_);
-    wl->addLayout(waterForm);
-    connect(waterTinted_, &QCheckBox::toggled, this, [this](bool on) { edit("Water Colour", [&](EntityProps& e) { e.waterTinted = on; }); });
-    connect(visibility_, &QDoubleSpinBox::valueChanged, this, [this](double v) { edit("Water Visibility", [&](EntityProps& e) { e.waterVisibility = v; }); });
-    connect(waterColor_, &QToolButton::clicked, this, [this] {
-        if (!instance()) return;
-        const Color c = instance()->entity.waterColor;
-        const QColor q = QColorDialog::getColor(QColor::fromRgbF(c.r, c.g, c.b), this, QStringLiteral("Water Colour"));
-        if (!q.isValid()) return;
-        edit("Water Colour", [&](EntityProps& e) {
-            e.waterColor = Color((float)q.redF(), (float)q.greenF(), (float)q.blueF());
-            e.waterTinted = true;
-        });
-    });
-
-    auto* shaderLabel = new QLabel(QStringLiteral("Underwater shader (GLSL)"), waterPage_);
-    shaderLabel->setFont(bold);
-    wl->addWidget(shaderLabel);
-    auto* waterHint = new QLabel(QStringLiteral(
-        "While a player's eyes are in the water Spatia draws the world through this fragment shader. As it is here it is Strata's "
-        "underwater look; change it to make your own.<br>"
-        "Given: <code>vUV</code>, <code>frag</code>, <code>uScene</code> (the picture), <code>uDepth</code>, <code>uTime</code>, "
-        "<code>uEye</code>, <code>uSurface</code> (the surface's height over the eye), <code>uWaterColor</code>, <code>uVisibility</code>, "
-        "<code>uTexel</code>, <code>uAspect</code>, <code>uInvView</code>; <code>viewPos(uv)</code>, <code>worldPos(uv)</code>, "
-        "<code>sceneDistance(uv)</code>, <code>viewDir(uv)</code>. A shader with its own <code>#version</code> is given nothing. "
-        "Spatia runs it only where the host allows custom shaders."), waterPage_);
-    waterHint->setWordWrap(true);
-    waterHint->setTextFormat(Qt::RichText);
-    waterHint->setProperty("hint", true);
-    wl->addWidget(waterHint);
-    auto* wrow = new QHBoxLayout();
-    auto* loadShader = new QPushButton(QStringLiteral("Load .frag…"), waterPage_);
-    auto* example = new QPushButton(QStringLiteral("Example"), waterPage_);
-    example->setToolTip(QStringLiteral("Another shader to start from: a green murk and a wobble"));
-    auto* useDefault = new QPushButton(QStringLiteral("Reset to Template"), waterPage_);
-    useDefault->setToolTip(QStringLiteral("Back to Strata's underwater look"));
-    auto* applyBtn = new QPushButton(QStringLiteral("Apply"), waterPage_);
-    for (QPushButton* b : {loadShader, example, useDefault}) wrow->addWidget(b);
-    wrow->addStretch(1);
-    wrow->addWidget(applyBtn);
-    wl->addLayout(wrow);
-    shader_ = new QPlainTextEdit(waterPage_);
-    shader_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-    shader_->setLineWrapMode(QPlainTextEdit::NoWrap);
-    shader_->setTabStopDistance(shader_->fontMetrics().horizontalAdvance(' ') * 4);
-    shader_->setPlainText(underwaterTemplate());
-    wl->addWidget(shader_, 1);
-    tabs_->addTab(waterPage_, QStringLiteral("Water"));
-    connect(applyBtn, &QPushButton::clicked, this, [this] { applyShader(); });
-    auto* applyKey = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_Return), shader_);
-    applyKey->setContext(Qt::WidgetWithChildrenShortcut);
-    connect(applyKey, &QShortcut::activated, this, [this] { applyShader(); });
-    connect(useDefault, &QPushButton::clicked, this, [this] {
-        shader_->setPlainText(underwaterTemplate());
-        applyShader();
-    });
-    connect(example, &QPushButton::clicked, this, [this] {
-        shader_->setPlainText(QStringLiteral(
-            "void main() {\n"
-            "    vec2 uv = vUV + vec2(sin(vUV.y * 20.0 + uTime * 2.0), cos(vUV.x * 18.0 + uTime * 1.6)) * 0.004;\n"
-            "    vec3 col = texture(uScene, uv).rgb;\n"
-            "    float fog = 1.0 - exp(-sceneDistance(uv) * 0.15);\n"
-            "    frag = vec4(mix(col, vec3(0.05, 0.25, 0.12), fog), 1.0);\n"
-            "}\n"));
-        applyShader();
-    });
-    connect(loadShader, &QPushButton::clicked, this, [this] {
-        const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("Underwater Shader"), QString(),
-                                                          QStringLiteral("GLSL fragment shaders (*.frag *.glsl *.fs);;All files (*)"));
-        if (path.isEmpty()) return;
-        QFile f(path);
-        if (!f.open(QIODevice::ReadOnly) || f.size() > 64 * 1024) {
-            message_->setText(QStringLiteral("Couldn't read %1 (at most 64 KB).").arg(path));
-            return;
-        }
-        shader_->setPlainText(QString::fromUtf8(f.readAll()));
-        applyShader();
-    });
+    // --- Settings (the class's own): built from what core/EntityClass.h says the class carries, so a new class
+    // needs no new tab here. buildClassTab() makes the widgets when the class changes, refreshClassTab() fills them.
+    classPage_ = new QWidget(tabs_);
+    classLayout_ = new QVBoxLayout(classPage_);
+    classLayout_->setContentsMargins(0, 8, 0, 0);
+    tabs_->addTab(classPage_, QStringLiteral("Settings"));
 
     for (const LoadedPlugin& lp : Plugins::all()) // (a format's own: an Open Block Model's tags)
         if (const QString title = lp.format ? lp.format->propertiesTabTitle() : QString(); !title.isEmpty())
@@ -452,12 +366,242 @@ void EntityProperties::applyScript() {
 }
 
 void EntityProperties::applyShader() {
-    if (updating_ || !instance() || instance()->entity.classname != "func_water") return;
+    if (updating_ || !instance() || !shader_ || shaderKey_.empty()) return;
     // Empty or the template as it is: Spatia's own (Strata's) look, which keeps up with it.
     const QString typed = shader_->toPlainText();
     const bool own = !typed.trimmed().isEmpty() && typed.trimmed() != underwaterTemplate().trimmed();
     const std::string text = own ? typed.toStdString() : std::string();
-    if (text != instance()->entity.shader) edit("Underwater Shader", [&](EntityProps& e) { e.shader = text; });
+    if (text != instance()->entity.text(shaderKey_)) {
+        const std::string key = shaderKey_;
+        edit("Underwater Shader", [&](EntityProps& e) {
+            if (text.empty()) e.clearSetting(key);
+            else e.setText(key, text);
+        });
+    }
+}
+
+// ---- the Settings tab, made from what the class says it carries (core/EntityClass.h) ----
+
+void EntityProperties::buildClassTab(const std::string& classname) {
+    if (classBuiltFor_ == classname && !classWidgets_.empty()) return;
+    if (classBuiltFor_ == classname && entityClass(classname) == nullptr) return;
+    classBuiltFor_ = classname;
+    classWidgets_.clear();
+    shader_ = nullptr;
+    shaderKey_.clear();
+    lastShader_.reset();
+    // everything in the page goes, so the next class starts from nothing
+    QLayoutItem* item = nullptr;
+    while ((item = classLayout_->takeAt(0)) != nullptr) {
+        if (QWidget* w = item->widget()) w->deleteLater();
+        if (QLayout* l = item->layout()) {
+            QLayoutItem* sub = nullptr;
+            while ((sub = l->takeAt(0)) != nullptr) {
+                if (QWidget* w = sub->widget()) w->deleteLater();
+                delete sub;
+            }
+        }
+        delete item;
+    }
+    const EntityClass* cls = entityClass(classname);
+    if (!cls || cls->properties.empty()) {
+        tabs_->setTabVisible(tabs_->indexOf(classPage_), false);
+        return;
+    }
+    tabs_->setTabVisible(tabs_->indexOf(classPage_), true);
+    auto* summary = new QLabel(QString::fromStdString(cls->summary), classPage_);
+    summary->setWordWrap(true);
+    summary->setProperty("hint", true);
+    classLayout_->addWidget(summary);
+
+    auto* form = new QFormLayout();
+    classLayout_->addLayout(form);
+    for (const ClassProperty& p : cls->properties) {
+        const std::string key = p.key;
+        const QString label = QString::fromStdString(p.label);
+        const QString help = QString::fromStdString(p.help);
+        switch (p.kind) {
+        case ClassProperty::Number: {
+            auto* box = new QDoubleSpinBox(classPage_);
+            box->setRange(p.max > p.min ? p.min : -1e9, p.max > p.min ? p.max : 1e9);
+            box->setDecimals(std::clamp(p.decimals, 0, 6));
+            box->setKeyboardTracking(false);
+            box->setToolTip(help);
+            connect(box, &QDoubleSpinBox::valueChanged, this, [this, key](double v) {
+                edit("Entity Setting", [&](EntityProps& e) { e.setNumber(key, v); });
+            });
+            form->addRow(label + QStringLiteral(":"), box);
+            classWidgets_[key] = box;
+            break;
+        }
+        case ClassProperty::Flag: {
+            auto* check = new QCheckBox(label, classPage_);
+            check->setToolTip(help);
+            connect(check, &QCheckBox::toggled, this, [this, key](bool on) {
+                edit("Entity Setting", [&](EntityProps& e) { e.setFlag(key, on); });
+            });
+            form->addRow(QString(), check);
+            classWidgets_[key] = check;
+            break;
+        }
+        case ClassProperty::Colour: {
+            auto* button = new QToolButton(classPage_);
+            button->setFixedWidth(48);
+            button->setToolTip(help);
+            connect(button, &QToolButton::clicked, this, [this, key] {
+                if (!instance()) return;
+                const Color c = instance()->entity.colour(key);
+                const QColor q = QColorDialog::getColor(QColor::fromRgbF(c.r, c.g, c.b), this, QStringLiteral("Colour"));
+                if (!q.isValid()) return;
+                edit("Entity Setting", [&](EntityProps& e) {
+                    e.setColour(key, Color(float(q.redF()), float(q.greenF()), float(q.blueF())));
+                });
+            });
+            form->addRow(label + QStringLiteral(":"), button);
+            classWidgets_[key] = button;
+            break;
+        }
+        case ClassProperty::Choice: {
+            auto* combo = new QComboBox(classPage_);
+            for (const std::string& c : p.choices) combo->addItem(QString::fromStdString(c), QString::fromStdString(c));
+            combo->setToolTip(help);
+            connect(combo, &QComboBox::activated, this, [this, key, combo](int) {
+                const std::string v = combo->currentData().toString().toStdString();
+                edit("Entity Setting", [&](EntityProps& e) { e.setText(key, v); });
+            });
+            form->addRow(label + QStringLiteral(":"), combo);
+            classWidgets_[key] = combo;
+            break;
+        }
+        case ClassProperty::Text: {
+            auto* line = new QLineEdit(classPage_);
+            line->setToolTip(help);
+            connect(line, &QLineEdit::editingFinished, this, [this, key, line] {
+                const std::string v = line->text().toStdString();
+                if (!instance() || instance()->entity.text(key) == v) return;
+                edit("Entity Setting", [&](EntityProps& e) { e.setText(key, v); });
+            });
+            form->addRow(label + QStringLiteral(":"), line);
+            classWidgets_[key] = line;
+            break;
+        }
+        case ClassProperty::Multiline: {
+            auto* heading = new QLabel(label, classPage_);
+            QFont bold = heading->font();
+            bold.setBold(true);
+            heading->setFont(bold);
+            classLayout_->addWidget(heading);
+            if (!help.isEmpty()) {
+                auto* hint = new QLabel(help, classPage_);
+                hint->setWordWrap(true);
+                hint->setProperty("hint", true);
+                classLayout_->addWidget(hint);
+            }
+            auto* editor = new QPlainTextEdit(classPage_);
+            editor->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+            editor->setLineWrapMode(QPlainTextEdit::NoWrap);
+            editor->setTabStopDistance(editor->fontMetrics().horizontalAdvance(' ') * 4);
+            auto* row = new QHBoxLayout();
+            auto* load = new QPushButton(QStringLiteral("Load…"), classPage_);
+            auto* reset = new QPushButton(QStringLiteral("Reset to Template"), classPage_);
+            auto* apply = new QPushButton(QStringLiteral("Apply"), classPage_);
+            row->addWidget(load);
+            row->addWidget(reset);
+            row->addStretch(1);
+            row->addWidget(apply);
+            classLayout_->addLayout(row);
+            classLayout_->addWidget(editor, 1);
+            // The underwater shader is the one with a template to start from; another Multiline starts empty.
+            const bool templated = key == "shader";
+            reset->setVisible(templated);
+            if (templated) {
+                shader_ = editor;
+                shaderKey_ = key;
+                editor->setPlainText(underwaterTemplate());
+                connect(apply, &QPushButton::clicked, this, [this] { applyShader(); });
+                connect(reset, &QPushButton::clicked, this, [this, editor] {
+                    editor->setPlainText(underwaterTemplate());
+                    applyShader();
+                });
+                auto* applyKey = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_Return), editor);
+                applyKey->setContext(Qt::WidgetWithChildrenShortcut);
+                connect(applyKey, &QShortcut::activated, this, [this] { applyShader(); });
+            } else {
+                connect(apply, &QPushButton::clicked, this, [this, key, editor] {
+                    const std::string v = editor->toPlainText().toStdString();
+                    edit("Entity Setting", [&](EntityProps& e) {
+                        if (v.empty()) e.clearSetting(key);
+                        else e.setText(key, v);
+                    });
+                });
+            }
+            connect(load, &QPushButton::clicked, this, [this, editor] {
+                const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("Open"), QString(),
+                                                                  QStringLiteral("Text (*.frag *.glsl *.fs *.txt *.js);;All files (*)"));
+                if (path.isEmpty()) return;
+                QFile f(path);
+                if (!f.open(QIODevice::ReadOnly) || f.size() > 64 * 1024) {
+                    message_->setText(QStringLiteral("Couldn't read %1 (at most 64 KB).").arg(path));
+                    return;
+                }
+                editor->setPlainText(QString::fromUtf8(f.readAll()));
+            });
+            classWidgets_[key] = editor;
+            break;
+        }
+        }
+    }
+}
+
+void EntityProperties::refreshClassTab(const EntityProps& e) {
+    buildClassTab(e.classname);
+    const EntityClass* cls = entityClass(e.classname);
+    if (!cls) return;
+    for (const ClassProperty& p : cls->properties) {
+        const auto it = classWidgets_.find(p.key);
+        if (it == classWidgets_.end()) continue;
+        QWidget* w = it->second;
+        switch (p.kind) {
+        case ClassProperty::Number:
+            if (auto* box = qobject_cast<QDoubleSpinBox*>(w); box && !box->hasFocus()) box->setValue(e.number(p.key));
+            break;
+        case ClassProperty::Flag:
+            if (auto* check = qobject_cast<QCheckBox*>(w)) check->setChecked(e.flag(p.key));
+            break;
+        case ClassProperty::Colour:
+            if (auto* button = qobject_cast<QToolButton*>(w)) {
+                const Color c = e.colour(p.key);
+                button->setStyleSheet(QStringLiteral("background-color: %1;").arg(QColor::fromRgbF(c.r, c.g, c.b).name()));
+            }
+            break;
+        case ClassProperty::Choice:
+            if (auto* combo = qobject_cast<QComboBox*>(w)) {
+                const int at = combo->findData(QString::fromStdString(e.text(p.key)));
+                combo->setCurrentIndex(std::max(0, at));
+            }
+            break;
+        case ClassProperty::Text:
+            if (auto* line = qobject_cast<QLineEdit*>(w); line && !line->hasFocus())
+                line->setText(QString::fromStdString(e.text(p.key)));
+            break;
+        case ClassProperty::Multiline:
+            if (auto* editor = qobject_cast<QPlainTextEdit*>(w)) {
+                const std::string stored = e.text(p.key);
+                if (p.key == shaderKey_) {
+                    // The template when it has none of its own, so there is always something to start from; text
+                    // being typed stays as it is until the stored one itself changes (undo, another window).
+                    if (!lastShader_ || *lastShader_ != stored) {
+                        const QString shown = stored.empty() ? underwaterTemplate() : QString::fromStdString(stored);
+                        if (editor->toPlainText() != shown) editor->setPlainText(shown);
+                        lastShader_ = stored;
+                    }
+                } else if (!editor->hasFocus() && editor->toPlainText().toStdString() != stored) {
+                    editor->setPlainText(QString::fromStdString(stored));
+                }
+            }
+            break;
+        }
+    }
 }
 
 void EntityProperties::setClass(const QString& classname) {
@@ -469,7 +613,8 @@ void EntityProperties::setClass(const QString& classname) {
         if (e.script.empty() || QString::fromStdString(e.script) == oldDefault) e.script = defaultScript(c).toStdString();
         e.classname = c;
     });
-    if (c == "func_water") tabs_->setCurrentWidget(waterPage_);
+    // a class with settings of its own: show them, since that is what wants filling in next
+    if (const EntityClass* cls = entityClass(c); cls && !cls->properties.empty()) tabs_->setCurrentWidget(classPage_);
 }
 
 void EntityProperties::setCollides(bool on) {
@@ -526,13 +671,14 @@ void EntityProperties::refresh() {
     class_->setCurrentIndex(std::max(0, class_->findData(QString::fromStdString(e.classname))));
     if (!name_->hasFocus()) name_->setText(QString::fromStdString(e.targetname));
     const bool isEntity = e.isEntity();
-    const bool water = e.classname == "func_water";
-    // Water and detail have no script and don't move.
-    const bool still = water || e.classname == "func_detail";
-    for (QWidget* w : std::initializer_list<QWidget*>{start_, preset_, script_}) w->setEnabled(isEntity);
-    tabs_->setTabVisible(tabs_->indexOf(animationPage_), !still);
-    tabs_->setTabVisible(tabs_->indexOf(scriptsPage_), !still);
-    tabs_->setTabVisible(tabs_->indexOf(waterPage_), water);
+    // What a class does is the class table's business (core/EntityClass.h): a func_hinge has no recorded states but
+    // does run a script, while water and detail have neither.
+    const EntityClass* cls = entityClass(e.classname);
+    const bool scriptable = !cls || cls->scriptable;
+    for (QWidget* w : std::initializer_list<QWidget*>{start_, preset_, script_}) w->setEnabled(isEntity && scriptable);
+    tabs_->setTabVisible(tabs_->indexOf(animationPage_), e.hasStates());
+    tabs_->setTabVisible(tabs_->indexOf(scriptsPage_), scriptable);
+    refreshClassTab(e);
     physics_->setChecked(e.physics);
     collides_->setChecked(in->collides);
     mass_->setValue(e.mass);
@@ -570,17 +716,6 @@ void EntityProperties::refresh() {
     else if (message_->text().startsWith(QStringLiteral("Press F5")) || message_->text().startsWith(QStringLiteral("It needs")))
         message_->setText(QStringLiteral("Ready: try it in Game Mode (Ctrl+G)."));
     if (!script_->hasFocus() && script_->toPlainText().toStdString() != e.script) script_->setPlainText(QString::fromStdString(e.script));
-    // The template when it has none of its own, so there is always something to start from; text being typed
-    // stays as it is until the stored shader itself changes (undo, another window).
-    if (!lastShader_ || *lastShader_ != e.shader) {
-        const QString shown = e.shader.empty() ? underwaterTemplate() : QString::fromStdString(e.shader);
-        if (shader_->toPlainText() != shown) shader_->setPlainText(shown);
-        lastShader_ = e.shader;
-    }
-    waterTinted_->setChecked(e.waterTinted);
-    waterColor_->setStyleSheet(QStringLiteral("background-color: %1;").arg(
-        QColor::fromRgbF(e.waterColor.r, e.waterColor.g, e.waterColor.b).name()));
-    visibility_->setValue(e.waterVisibility);
     updating_ = false;
 }
 

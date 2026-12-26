@@ -3,6 +3,8 @@
 // editor talking over the loopback network in one process.
 #include "io/Api.h"
 #include "io/Session.h"
+#include "core/Components.h"
+#include "core/Solids.h"
 
 #include <QFileInfo>
 #include <QFile>
@@ -59,6 +61,93 @@ int main(int argc, char** argv) {
     QGuiApplication app(argc, argv);
     QTemporaryDir dir;
 
+    {   // checkpoints: on disk beside the model, back to one as an undo step
+        Document d;
+        d.author = "Tester";
+        Api api(d);
+        QString err;
+        call(api, "checkpoint.save", {{"name", "none"}}, &err);
+        CHECK(err.contains("save the model first"));
+        call(api, "primitive.add", {{"kind", "box"}, {"component", "A"}});
+        const QString file = dir.filePath("Head v1.2.scena");
+        call(api, "doc.save", {{"path", file}});
+        const QJsonObject c1 = call(api, "checkpoint.save", {{"name", "one box"}}).toObject();
+        CHECK(c1["number"].toInt() == 1 && QFileInfo::exists(c1["path"].toString()));
+        CHECK(c1["path"].toString().contains("Head v1.2.checkpoints"));
+        call(api, "primitive.add", {{"kind", "box"}, {"component", "B"}, {"translate", pt(3, 0, 0)}});
+        call(api, "checkpoint.save");
+        call(api, "instance.erase", {{"id", 0}});
+        const QJsonArray l = call(api, "checkpoint.list").toArray();
+        CHECK(l.size() == 2 && l[0].toObject()["name"].toString() == "one box" && l[0].toObject()["author"].toString() == "Tester");
+        CHECK(l[1].toObject()["name"].toString() == "Checkpoint 2");
+        const size_t steps = d.undoStackSize();
+        CHECK(call(api, "checkpoint.restore", {{"number", 2}}).toBool());
+        CHECK(call(api, "instance.list").toArray().size() == 2);
+        CHECK(d.undoStackSize() == steps + 1);
+        CHECK(d.undoName() == "Back to checkpoint: Checkpoint 2");
+        CHECK(call(api, "checkpoint.restore", {{"number", 1}}).toBool());
+        CHECK(call(api, "instance.list").toArray().size() == 1);
+        CHECK(QString::fromStdString(d.filePath) == file);   // (still the model's own file)
+        call(api, "history.undo");
+        call(api, "history.undo");
+        CHECK(call(api, "instance.list").toArray().size() == 1 && call(api, "instance.list").toArray()[0].toObject()["name"].toString() == "B");
+        call(api, "checkpoint.restore", {{"number", 9}}, &err);
+        CHECK(err.contains("no such checkpoint"));
+        {
+            Api::RemoteScope far(api);
+            call(api, "checkpoint.save", {}, &err);
+            CHECK(!err.isEmpty());
+        }
+        // a new window on the same file finds them, also when the index is gone
+        Document e;
+        Api other(e);
+        call(other, "doc.open", {{"path", file}});
+        CHECK(call(other, "checkpoint.list").toArray().size() == 2);
+        CHECK(QFile::remove(QFileInfo(c1["path"].toString()).absolutePath() + "/index.json"));
+        CHECK(call(other, "checkpoint.list").toArray()[0].toObject()["name"].toString() == "Checkpoint 1");
+        CHECK(call(other, "checkpoint.restore", {{"number", 1}}).toBool());
+        // a protected model's want its password
+        call(api, "doc.protect", {{"password", "secret"}});
+        const int n = call(api, "checkpoint.save", {{"name", "sealed"}}).toObject()["number"].toInt();
+        CHECK(n == 3);
+        call(api, "checkpoint.restore", {{"number", n}}, &err);
+        CHECK(!err.isEmpty());
+        CHECK(call(api, "checkpoint.restore", {{"number", n}, {"password", "secret"}}).toBool());
+    }
+    {   // measuring
+        Document d;
+        Api api(d);
+        auto box = [&](const char* name, double s, QJsonArray at, QJsonObject more = {}) {
+            QJsonObject p{{"kind", "box"}, {"component", name}, {"width", s}, {"depth", s}, {"height", s}, {"translate", at}};
+            for (auto it = more.begin(); it != more.end(); ++it) p[it.key()] = it.value();
+            return call(api, "primitive.add", p).toInt();
+        };
+        const int a = box("A", 1, pt(0, 0, 0)), b = box("B", 1, pt(1.25, 0, 0)), c = box("C", 1, pt(0.5, 0.5, 0.5)), in = box("In", 0.2, pt(0, 0, 0.3));
+        QJsonObject r = call(api, "measure.clearance", {{"first", a}, {"second", b}}).toObject();
+        CHECK(std::fabs(r["distance"].toDouble() - 0.25) < 1e-9 && !r["firstInside"].toBool() && !r["secondInside"].toBool());
+        CHECK(call(api, "measure.clearance", {{"first", a}, {"second", c}}).toObject()["distance"].toDouble() == 0);
+        r = call(api, "measure.clearance", {{"first", a}, {"second", in}}).toObject();
+        CHECK(std::fabs(r["distance"].toDouble() - 0.3) < 1e-9 && r["secondInside"].toBool() && !r["firstInside"].toBool());
+        // two edges crossing over each other: nearest between their middles, not at any corner
+        const int e1 = box("E1", 1, pt(10, 0, 0), {{"rotate", QJsonObject{{"axis", pt(1, 0, 0)}, {"angle", 45}}}});
+        const QJsonArray bb = call(api, "instance.list").toArray().last().toObject()["bounds"].toArray();
+        CHECK(e1 >= 0 && std::fabs(bb[1].toArray()[2].toDouble() - bb[0].toArray()[2].toDouble() - std::sqrt(2.0)) < 1e-9);
+        r = call(api, "measure.thickness", {{"id", a}, {"below", 0.5}}).toObject();
+        CHECK(std::fabs(r["min"].toDouble() - 1) < 1e-9 && std::fabs(r["median"].toDouble() - 1) < 1e-9 && r["share"].toDouble() == 0);
+        r = call(api, "measure.thickness", {{"id", in}, {"below", 0.5}}).toObject();
+        CHECK(std::fabs(r["min"].toDouble() - 0.2) < 1e-9 && std::fabs(r["share"].toDouble() - 1) < 1e-9 && r["places"].toArray().size() == 12);
+        const QJsonArray cut = call(api, "measure.section", {{"ids", QJsonArray{a}}, {"origin", pt(0, 0, 0.4)}, {"normal", pt(0, 0, 1)}}).toArray();
+        double len = 0;
+        for (const QJsonValue& s : cut[0].toObject()["segments"].toArray()) {
+            const QJsonArray p = s.toArray()[0].toArray(), q = s.toArray()[1].toArray();
+            CHECK(std::fabs(p[2].toDouble() - 0.4) < 1e-9);
+            len += std::hypot(p[0].toDouble() - q[0].toDouble(), p[1].toDouble() - q[1].toDouble());
+        }
+        CHECK(std::fabs(len - 4) < 1e-9);
+        QString err;
+        call(api, "measure.clearance", {{"first", 99}, {"second", a}}, &err);
+        CHECK(err.contains("no such instance"));
+    }
     {   // geometry, history, grouping
         Document d;
         Api api(d);
@@ -139,6 +228,39 @@ int main(int argc, char** argv) {
             const size_t steps1 = d.undoStackSize();
             call(api, "gear.fromParts", {{"instances", QJsonArray{0, 1}}}, &gerr);
             CHECK(gerr.contains("not a plain cylinder") && d.undoStackSize() == steps1);
+        }
+
+        // stairs: from scratch by a standard, and in the place of a wedge
+        {
+            CHECK(call(api, "stairs.standards").toArray().size() >= 10);
+            const QJsonObject made = call(api, "stairs.add", {{"kind", "half"}, {"standard", "din-home"}, {"rise", 2.75}, {"build", "stringers"},
+                                                              {"rail", "balusters"}, {"name", "Up"}, {"translate", pt(0, 30, 0)}}).toObject();
+            const Id up = made["instance"].toInt(-1);
+            CHECK(up >= 0 && d.state.defs[d.state.instances[up].def].name == "Up" && isSolid(d.state.defs[d.state.instances[up].def].mesh));
+            CHECK(made["issues"].toArray().isEmpty() && std::fabs(made["riser"].toDouble() * made["risers"].toInt() - 2.75) < 1e-9);
+            QString serr;
+            const size_t steps0 = d.undoStackSize();
+            call(api, "stairs.add", {{"kind", "escalator"}}, &serr);
+            CHECK(serr.contains("spiral") && d.undoStackSize() == steps0);
+            serr.clear();
+            call(api, "stairs.add", {{"standard", "none"}}, &serr);
+            CHECK(!serr.isEmpty());
+            // a loose wedge, by its sloping face alone: all of it goes, one step
+            const QJsonArray fs = call(api, "mesh.add", {{"vertices", QJsonArray{pt(0, 40, 0), pt(1, 40, 0), pt(1, 43, 0), pt(0, 43, 0), pt(0, 43, 1.7), pt(1, 43, 1.7)}},
+                                                         {"faces", QJsonArray{QJsonArray{0, 3, 2, 1}, QJsonArray{0, 1, 5, 4}, QJsonArray{2, 3, 4, 5}, QJsonArray{0, 4, 3}, QJsonArray{1, 2, 5}}}}).toArray();
+            CHECK(fs.size() == 5);
+            const int faces0 = d.mesh().aliveFaceCount();
+            const size_t steps1 = d.undoStackSize();
+            const QJsonObject on = call(api, "stairs.fromRamp", {{"faces", QJsonArray{fs[1]}}, {"risers", 10}}).toObject();
+            CHECK(d.undoStackSize() == steps1 + 1 && d.mesh().aliveFaceCount() == faces0 - 5);
+            CHECK(on["risers"].toInt() == 10 && on["treads"].toInt() == 10 && std::fabs(on["going"].toDouble() - 0.3) < 1e-9);
+            const Id inst = on["instance"].toInt(-1);
+            Vec3 a, b;
+            CHECK(inst >= 0 && instanceBounds(d.state, inst, a, b) && a.nearlyEquals(Vec3(0, 40, 0), 1e-6) && b.nearlyEquals(Vec3(1, 43, 1.7), 1e-6));
+            // no slope there: said so, nothing done
+            serr.clear();
+            call(api, "stairs.fromRamp", {{"instances", QJsonArray{0}}}, &serr);
+            CHECK(!serr.isEmpty() && d.undoStackSize() == steps1 + 1);
         }
 
         // GEARS.md's script, as it is there
@@ -263,6 +385,18 @@ for (const n of made.notes) log(n);
         CHECK(evented);
         CHECK(d.mesh().aliveFaceCount() == 1);
         CHECK(d.undoAuthor() == "Claude");   // (a local client says who it is)
+        {   // one that goes away in the middle of a step: the step is undone, and Undo works again
+            QLocalSocket gone;
+            gone.connectToServer(s.localApiPath());
+            CHECK(gone.waitForConnected(2000));
+            gone.write("{\"method\":\"op.begin\",\"params\":{\"name\":\"Half\"}}\n{\"method\":\"mesh.polygon\",\"params\":{\"points\":[[5,0,0],[6,0,0],[6,1,0]]}}\n");
+            CHECK(waitFor([&] { return d.mesh().aliveFaceCount() == 2; }));
+            CHECK(d.inOp());
+            gone.disconnectFromServer();
+            CHECK(waitFor([&] { return !d.inOp(); }));
+            CHECK(d.mesh().aliveFaceCount() == 1);
+            CHECK(d.undo() && d.mesh().aliveFaceCount() == 0);
+        }
     }
 
     {   // a LAN session: host and editor, both ways; a wrong password
@@ -539,6 +673,26 @@ for (const n of made.notes) log(n);
         CHECK(std::fabs(f["range"].toDouble() - 2500 / 9.80665) < 1e-3);
         CHECK(call(m, "joint.bolted", {{"size", "M6"}, {"grip", 0.02}, {"torque", 10}}).toObject()["preload"].toDouble() > 7000);
         CHECK(call(m, "spring.coil", {{"wire", 0.001}, {"diameter", 0.008}, {"coils", 8}, {"free", 0.03}}).toObject()["rate"].toDouble() > 2000);
+    }
+
+    {   // solid.*
+        Document sd;
+        Api s(sd);
+        QString e;
+        const int a = call(s, "primitive.add", {{"kind", "box"}, {"component", "A"}}).toInt(-1);
+        const int b = call(s, "primitive.add", {{"kind", "box"}, {"component", "B"}, {"translate", pt(0.25, 0.25, 0.25)}}).toInt(-1);
+        const QJsonObject whole = call(s, "solid.check", {{"id", a}}).toObject();
+        const double v = whole["volume"].toDouble();
+        CHECK(whole["solid"].toBool() && whole["closed"].toBool() && v > 0);
+        const QJsonArray left = call(s, "solid.trim", {{"first", a}, {"second", b}}, &e).toArray();
+        CHECK(e.isEmpty() && left.size() == 1 && call(s, "instance.list").toArray().size() == 2);
+        const double cut = call(s, "solid.check", {{"id", b}}).toObject()["volume"].toDouble();
+        CHECK(cut > 0 && cut < v);
+        CHECK(call(s, "history.undo").toBool() && std::fabs(call(s, "solid.check", {{"id", b}}).toObject()["volume"].toDouble() - v) < 1e-9);
+        call(s, "solid.union", {{"first", a}, {"second", b}}, &e);
+        CHECK(e.isEmpty() && call(s, "instance.list").toArray().size() == 1);
+        call(s, "solid.union", {{"first", a}, {"second", b}}, &e);
+        CHECK(!e.isEmpty());
     }
 
     std::printf("%d passed, %d failed\n", g_passed, g_failed);

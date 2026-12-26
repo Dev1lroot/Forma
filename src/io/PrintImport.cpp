@@ -13,9 +13,13 @@
 #include <zlib.h>
 
 #include <algorithm>
+#include <array>
+#include <map>
 #include <cstring>
 #include <functional>
+#include <numeric>
 #include <set>
+#include <tuple>
 
 namespace forma {
 
@@ -498,6 +502,38 @@ bool readPrintFile(const QString& path, double metersPerUnit, PrintModel& out, Q
     return true;
 }
 
+// Where an open edge runs along two others through a corner on it, the corner is put into its face: they meet again.
+// (Merging flat faces triangulates them, and a corner in line with its neighbours can be lost there.)
+static void closeSeams(Mesh& m) {
+    std::map<Id, std::vector<Id>> next;   // by the open edges
+    std::vector<Id> open;
+    for (Id e = 0; e < (Id)m.edges.size(); ++e) {
+        if (!m.edges[e].alive || m.edgeFaces(e).size() != 1) continue;
+        open.push_back(e);
+        next[m.edges[e].v[0]].push_back(m.edges[e].v[1]);
+        next[m.edges[e].v[1]].push_back(m.edges[e].v[0]);
+    }
+    struct Split {
+        Id edge, corner;
+        std::vector<Id> faces;
+    };
+    std::vector<Split> splits;   // (found first: a split makes the mesh look its neighbours up again)
+    for (Id e : open) {
+        const Id a = m.edges[e].v[0], b = m.edges[e].v[1];
+        const Vec3 A = m.pos(a), d = m.pos(b) - A;
+        if (d.length() < 1e-9) continue;
+        for (Id v : next[a]) {
+            if (v == b || std::find(next[b].begin(), next[b].end(), v) == next[b].end()) continue;
+            const Vec3 w = m.pos(v) - A;
+            const double t = w.dot(d) / d.dot(d);
+            if (t <= 0 || t >= 1 || (w - d * t).length() > kTol * 0.1) continue;
+            splits.push_back({e, v, m.edgeFaces(e)});
+            break;
+        }
+    }
+    for (const Split& s : splits) m.splitEdge(s.edge, s.corner, &s.faces);
+}
+
 Id importPrintModel(Document& doc, const PrintModel& model, const std::string& name, QString* error) {
     ModelState& st = doc.state;
     // Colours as materials (one per colour, reused by name if already there).
@@ -519,28 +555,87 @@ Id importPrintModel(Document& doc, const PrintModel& model, const std::string& n
     def.uid = newComponentUid();
     Mesh& m = def.mesh;
     std::vector<Id> vid(model.verts.size(), kNone);
-    std::set<Id> faces;
+    // An STL says every corner again for every triangle: the same numbers are the same point, found by them (a sort),
+    // so that only the points there are get looked for in space.
+    std::vector<int> first(model.verts.size());
+    {
+        std::vector<int> order(model.verts.size());
+        std::iota(order.begin(), order.end(), 0);
+        auto key = [&](int v) { return std::make_tuple(model.verts[v].x, model.verts[v].y, model.verts[v].z); };
+        std::sort(order.begin(), order.end(), [&](int a, int b) {
+            const auto ka = key(a), kb = key(b);
+            return ka < kb || (ka == kb && a < b);
+        });
+        for (size_t k = 0; k < order.size(); ++k)
+            first[order[k]] = k > 0 && key(order[k]) == key(order[k - 1]) ? first[order[k - 1]] : order[k];
+    }
+    // (few points a face of a closed mesh: half as many as faces, and three edges to two faces)
+    m.vertices.reserve(model.tris.size() / 2 + 16);
+    m.edges.reserve(model.tris.size() * 3 / 2 + 16);
+    m.faces.reserve(model.tris.size());
+    std::vector<Id> made;
+    std::vector<std::array<Id, 3>> needles;
+    made.reserve(model.tris.size());
     for (size_t i = 0; i < model.tris.size(); ++i) {
         const auto& t = model.tris[i];
         Id ids[3];
         for (int k = 0; k < 3; ++k) {
-            if (vid[t[k]] == kNone) vid[t[k]] = m.addVertex(model.verts[t[k]]); // welds within the tolerance
-            ids[k] = vid[t[k]];
+            Id& v = vid[first[t[k]]];
+            if (v == kNone) v = m.addVertex(model.verts[t[k]]); // welds within the tolerance
+            ids[k] = v;
         }
         if (ids[0] == ids[1] || ids[1] == ids[2] || ids[0] == ids[2]) continue;
         const Vec3 a = m.pos(ids[0]), b = m.pos(ids[1]), c = m.pos(ids[2]);
         const Vec3 n = (b - a).cross(c - a);
-        if (n.length() < 1e-14) continue;
+        if (n.length() < 3e-12) {   // (a needle: too thin to be kept as a face, see removeDegenerateFaces)
+            needles.push_back({ids[0], ids[1], ids[2]});
+            continue;
+        }
         const Id f = m.addFaceRaw({ids[0], ids[1], ids[2]}, {}, n);
         if (f == kNone) continue;
         const int col = i < model.triColor.size() ? model.triColor[i] : -1;
         if (col >= 0 && col < (int)matOf.size()) m.faces[f].front.material = m.faces[f].back.material = matOf[col];
-        faces.insert(f);
+        made.push_back(f);
     }
-    if (faces.empty()) {
+    if (made.empty()) {
         if (error) *error = QStringLiteral("No faces could be made from the file.");
         return kNone;
     }
+    // A needle's middle corner lies on its long side: put into it, the faces around the needle meet, where leaving it
+    // out would open the surface. (Needles side by side: the ones whose long side is a face's first.)
+    // The faces at the needles' sides are found once: asking the mesh again after each split looks over all of it.
+    const auto side = [](Id a, Id b) { return std::make_pair(std::min(a, b), std::max(a, b)); };
+    std::map<std::pair<Id, Id>, std::vector<Id>> at;
+    for (const auto& t : needles)
+        for (int j = 0; j < 3; ++j) at[side(t[j], t[(j + 1) % 3])];
+    if (!needles.empty())
+        for (Id f : made) {
+            const std::vector<Id>& L = m.faces[f].outer;
+            for (size_t j = 0; j < L.size(); ++j)
+                if (const auto it = at.find(side(L[j], L[(j + 1) % L.size()])); it != at.end()) it->second.push_back(f);
+        }
+    for (bool more = true; more && !needles.empty();) {
+        more = false;
+        std::vector<std::array<Id, 3>> rest;
+        for (const auto& t : needles) {
+            int k = 0;   // (the long side: from k on)
+            for (int j = 1; j < 3; ++j)
+                if ((m.pos(t[j]) - m.pos(t[(j + 1) % 3])).length() > (m.pos(t[k]) - m.pos(t[(k + 1) % 3])).length()) k = j;
+            const Id a = t[k], b = t[(k + 1) % 3], mid = t[(k + 2) % 3];
+            const Id e = m.findEdge(a, b);
+            if (e == kNone) {
+                rest.push_back(t);
+                continue;
+            }
+            const std::vector<Id> on = std::move(at[side(a, b)]);
+            at.erase(side(a, b));
+            m.splitEdge(e, mid, &on);
+            for (const auto& half : {side(a, mid), side(mid, b)}) at[half].insert(at[half].end(), on.begin(), on.end());
+            more = true;
+        }
+        needles.swap(rest);
+    }
+    const std::set<Id> faces(made.begin(), made.end());
     // Flat neighbours become n-gons again; curved surfaces get smooth edges.
     effectMergeFlat(m, faces);
     for (Id e = 0; e < (Id)m.edges.size(); ++e) {
@@ -553,6 +648,8 @@ Id importPrintModel(Document& doc, const PrintModel& model, const std::string& n
         }
     }
     m.removeDegenerateFaces();
+    closeSeams(m);
+    m.compact();   // (the triangles the n-gons were made of are gone from it, not only dead)
     m.touch();
     st.defs.push_back(std::move(def));
     Instance in;

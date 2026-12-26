@@ -254,10 +254,10 @@ int main(int argc, char** argv) {
         in.def = 0;
         in.collides = false;
         in.entity.classname = "func_water";
-        in.entity.shader = "void main() { frag = vec4(0.0, 0.2, 0.1, 1.0); }";
-        in.entity.waterTinted = true;
-        in.entity.waterColor = Color(0.1f, 0.3f, 0.2f);
-        in.entity.waterVisibility = 7.5;
+        in.entity.setText("shader", "void main() { frag = vec4(0.0, 0.2, 0.1, 1.0); }");
+        in.entity.setFlag("waterTinted", true);
+        in.entity.setColour("waterColor", Color(0.1f, 0.3f, 0.2f));
+        in.entity.setNumber("visibility", 7.5);
         d.state.instances.push_back(in);
         QString p = dir.filePath("surface.scena");
         CHECK(saveNative(d, p, {}));
@@ -271,7 +271,9 @@ int main(int argc, char** argv) {
             for (const PaintWeight& w : v.paint) scaled += w.material == 0 && std::fabs(w.scale - 1.75f) < 1e-4f && std::fabs(w.weight - 0.5f) < 1e-4f;
         CHECK(scaled == 4);
         CHECK(e.state.instances.size() == 1 && e.state.instances[0].entity.classname == "func_water" && !e.state.instances[0].collides);
-        CHECK(e.state.instances.size() == 1 && e.state.instances[0].entity.shader == d.state.instances[0].entity.shader);
+        CHECK(e.state.instances.size() == 1 && e.state.instances[0].entity.text("shader") == d.state.instances[0].entity.text("shader"));
+        CHECK(e.state.instances[0].entity.flag("waterTinted") && std::fabs(e.state.instances[0].entity.number("visibility") - 7.5) < 1e-6);
+        CHECK(std::fabs(e.state.instances[0].entity.colour("waterColor").g - 0.3f) < 0.01f);
         CHECK(e.state.instances.size() == 1 && e.state.instances[0].entity == d.state.instances[0].entity);
     }
 
@@ -1517,6 +1519,21 @@ on("trigger", function (arg) {
             CHECK(solidVolume(m) > 0 && std::fabs(solidVolume(m) - 0.02 * 0.01 * 0.005) < 1e-12);
             if (c.colours) CHECK(e.state.materials.size() == 1 && m.faces[0].front.material == 0);
             allOk = allOk && m.aliveFaceCount() == 6;
+        }
+        // Triangles without a width, as cutting solids leaves them: the corner on the long side stays, and the solid closed.
+        {
+            PrintModel pm;
+            pm.verts = {{0, 0, 0}, {0.02, 0, 0}, {0.003, 0.02, 0}, {0.004, 0.006, 0.02}, {0.007, 0, 0}};
+            pm.tris = {{0, 2, 4}, {4, 2, 1}, {0, 4, 1}, {0, 1, 3}, {1, 2, 3}, {0, 3, 2}};
+            Document e;
+            e.beginOp("Import");
+            const Id inst = importPrintModel(e, pm, "Needle");
+            e.commitOp();
+            CHECK(inst != kNone);
+            std::string why;
+            const bool solid = inst != kNone && isSolid(e.state.defs[e.state.instances[inst].def].mesh, &why);
+            if (!solid) std::printf("  needle: %s\n", why.c_str());
+            CHECK(solid);
         }
         // A file without a unit is read in the unit given.
         {

@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <functional>
+#include <new>
 #include "io/NativeFormat.h"
 #include "io/AssetLibrary.h"
 #include "core/Bake.h"
@@ -120,6 +122,39 @@ static void enableFilePreviews() {
 #endif
 }
 
+// What an event's handler throws and nobody catches would end the program: a step there is no memory for is undone,
+// and said, instead.
+class FormaApplication : public QApplication {
+public:
+    using QApplication::QApplication;
+    std::function<void(const QString&, bool memory)> onFailed;
+    bool notify(QObject* to, QEvent* e) override {
+        QString what;
+        bool memory = false;
+        try {
+            return QApplication::notify(to, e);
+        } catch (const std::bad_alloc& x) {
+            what = QString::fromUtf8(x.what()), memory = true;
+        } catch (const std::exception& x) {
+            what = QString::fromUtf8(x.what());
+        }
+        if (!onFailed || telling_) {
+            qCritical("failed: %s", qPrintable(what));
+            return false;
+        }
+        // (once it has unwound: not in the middle of the event)
+        telling_ = true;
+        QTimer::singleShot(0, this, [this, what, memory] {
+            onFailed(what, memory);
+            telling_ = false;
+        });
+        return false;
+    }
+
+private:
+    bool telling_ = false;
+};
+
 int main(int argc, char** argv) {
     // a file preview (the system's thumbnailer) needs no window, nor a log of its own each time
     bool thumbnailRun = false, preview = false;
@@ -147,7 +182,7 @@ int main(int argc, char** argv) {
     QApplication::setOrganizationName("Dev1lroot Software");
     QApplication::setApplicationVersion(QStringLiteral(FORMA_VERSION));
     if (!thumbnailRun) forma::Log::start();   // (before the QApplication: what Qt says while starting is in the log too)
-    QApplication app(argc, argv);
+    FormaApplication app(argc, argv);
     QApplication::setDesktopFileName(QStringLiteral("forma"));
     migrateFromGNUSketch();
     forma::Theme::applyStored();
@@ -410,6 +445,7 @@ int main(int argc, char** argv) {
         forma::i18n::install(app);
     forma::MainWindow w;
     if (!parser.positionalArguments().isEmpty()) w.openFile(parser.positionalArguments().first());
+    app.onFailed = [&w](const QString& what, bool memory) { w.failed(what, memory); };
     w.show();
 
     if (parser.isSet(shots)) {
@@ -427,7 +463,9 @@ int main(int argc, char** argv) {
     if (!scripted && !forma::Log::crashedRun().isEmpty())
         QTimer::singleShot(800, &w, [&w] {
             QMessageBox box(QMessageBox::Warning, QStringLiteral("Forma"),
-                            QStringLiteral("Forma closed unexpectedly last time. What it was doing, and where it crashed, is in its log:\n%1")
+                            (forma::Log::crashedForMemory()
+                                 ? QStringLiteral("The computer ran out of memory last time, and Forma was closed for it. What it was doing is in its log:\n%1")
+                                 : QStringLiteral("Forma closed unexpectedly last time. What it was doing, and where it crashed, is in its log:\n%1"))
                                 .arg(forma::Log::crashedRun()),
                             QMessageBox::Ok, &w);
             QPushButton* open = box.addButton(QStringLiteral("Open Log Folder"), QMessageBox::ActionRole);
@@ -440,7 +478,7 @@ int main(int argc, char** argv) {
                 recover = box.addButton(QStringLiteral("Recover Autosave"), QMessageBox::AcceptRole);
             }
             box.exec();
-            if (box.clickedButton() == open) QDesktopServices::openUrl(QUrl::fromLocalFile(forma::Log::folder()));
+            if (box.clickedButton() == open) QDesktopServices::openUrl(QUrl::fromLocalFile(forma::Log::crashFolder()));
             else if (recover && box.clickedButton() == recover) w.recoverAutosave(autosaved);
         });
     return ended(app.exec());

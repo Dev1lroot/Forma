@@ -14,9 +14,11 @@
 #include "ImageUtil.h"
 #include "core/Bake.h"
 #include "core/Components.h"
+#include "core/EntityClass.h"
 
 #include <QFile>
 #include <QJsonArray>
+#include <QSet>
 #include <QJsonDocument>
 #include <QSaveFile>
 #include <QtEndian>
@@ -34,6 +36,53 @@
 namespace forma {
 
 namespace {
+
+// ---- an entity's class settings (core/EntityClass.h) ----
+//
+// They sit among the entity's own keys rather than in a bag of their own, so that a reader which only wants one of
+// them (Spatia reads a func_water's "shader") finds it where it always was. Each is written as the kind its class
+// says it is: a number as a number, a flag as a boolean, the rest as text. A class this build does not know has its
+// settings written back as the text they came in as, so nothing is lost by passing through.
+
+// The keys that belong to every entity, whatever its class: never settings.
+bool generalEntityKey(const QString& k) {
+    static const QSet<QString> keys = {QStringLiteral("classname"), QStringLiteral("targetname"), QStringLiteral("targets"),
+                                       QStringLiteral("target"),    QStringLiteral("startState"),  QStringLiteral("script"),
+                                       QStringLiteral("physics"),   QStringLiteral("mass"),        QStringLiteral("friction"),
+                                       QStringLiteral("bounce")};
+    return keys.contains(k);
+}
+
+void writeEntitySettings(QJsonObject& e, const EntityProps& props) {
+    EntityProps tidy = props;
+    tidy.tidySettings();   // (what only says what the class says anyway is not worth writing)
+    const EntityClass* cls = entityClass(props.classname);
+    for (const auto& [key, value] : tidy.settings) {
+        const QString k = QString::fromStdString(key);
+        if (generalEntityKey(k)) continue;
+        const ClassProperty* p = cls ? cls->property(key) : nullptr;
+        if (p && p->kind == ClassProperty::Number) e[k] = tidy.number(key);
+        else if (p && p->kind == ClassProperty::Flag) e[k] = tidy.flag(key);
+        else e[k] = QString::fromStdString(value);
+    }
+}
+
+void readEntitySettings(const QJsonObject& e, EntityProps& props) {
+    for (auto it = e.begin(); it != e.end(); ++it) {
+        if (generalEntityKey(it.key())) continue;
+        const std::string key = it.key().toStdString();
+        const QJsonValue v = it.value();
+        if (v.isString()) props.setText(key, v.toString().toStdString());
+        else if (v.isBool()) props.setFlag(key, v.toBool());
+        else if (v.isDouble()) props.setNumber(key, v.toDouble());
+        else if (const QJsonArray a = v.toArray(); a.size() >= 3) {
+            // a colour as it was written before settings were text: three numbers, 0 .. 1
+            props.setColour(key, Color(float(a[0].toDouble()), float(a[1].toDouble()), float(a[2].toDouble())));
+            // (a func_water with a colour at all meant it to be used)
+            if (key == "waterColor") props.setFlag("waterTinted", true);
+        }
+    }
+}
 
 QJsonArray vec(const Vec3& v) { return QJsonArray{v.x, v.y, v.z}; }
 Vec3 vec(const QJsonValue& j) {
@@ -918,11 +967,7 @@ QJsonObject modelRoot(const ModelState& stateIn, const QJsonObject& view) {
             if (!targets.isEmpty()) e["targets"] = targets;
             e["startState"] = QString::fromStdString(in.entity.startState);
             e["script"] = QString::fromStdString(in.entity.script);
-            if (!in.entity.shader.empty()) e["shader"] = QString::fromStdString(in.entity.shader);
-            if (in.entity.classname == "func_water") {
-                if (in.entity.waterTinted) e["waterColor"] = QJsonArray{in.entity.waterColor.r, in.entity.waterColor.g, in.entity.waterColor.b};
-                e["visibility"] = in.entity.waterVisibility;
-            }
+            writeEntitySettings(e, in.entity);
             if (in.entity.physics) {
                 e["physics"] = true;
                 e["mass"] = in.entity.mass;
@@ -1826,12 +1871,7 @@ bool modelFromRoot(const QJsonObject& root, ModelState& st, QJsonObject* view, Q
             if (!e["target"].toString().isEmpty()) in.entity.targets.push_back({e["target"].toString().toStdString(), 0});
             in.entity.startState = e["startState"].toString().toStdString();
             in.entity.script = e["script"].toString().toStdString();
-            in.entity.shader = e["shader"].toString().toStdString();
-            if (const QJsonArray wc = e["waterColor"].toArray(); wc.size() >= 3) {
-                in.entity.waterTinted = true;
-                in.entity.waterColor = Color((float)wc[0].toDouble(), (float)wc[1].toDouble(), (float)wc[2].toDouble());
-            }
-            in.entity.waterVisibility = std::max(0.1, e.value("visibility").toDouble(in.entity.waterVisibility));
+            readEntitySettings(e, in.entity);
             in.entity.physics = e["physics"].toBool();
             in.entity.mass = e.value("mass").toDouble(in.entity.mass);
             in.entity.friction = e.value("friction").toDouble(in.entity.friction);

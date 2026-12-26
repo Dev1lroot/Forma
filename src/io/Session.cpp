@@ -38,6 +38,7 @@ struct Session::Conn {
     QString name, role;
     QByteArray nonce, buf;
     QJsonObject presence;
+    int ops = 0;   // op.begin without its op.commit or op.cancel yet
 };
 
 Session::Session(Document& doc, Api& api, QObject* parent) : QObject(parent), doc_(doc), api_(api) {
@@ -154,6 +155,10 @@ void Session::drop(Conn* c) {
     if (auto* s = qobject_cast<QTcpSocket*>(dev)) s->abort();
     if (auto* s = qobject_cast<QLocalSocket*>(dev)) s->abort();
     dev->deleteLater();
+    if (keep->ops > 0) {   // (a script that died in the middle of a step: left open, nothing could be undone any more)
+        api_.cancelOps(keep->ops);
+        emit message(QStringLiteral("%1 left in the middle of a step: it was undone").arg(name.isEmpty() ? QStringLiteral("An API client") : name));
+    }
     if (dev == upstream_) {   // lost the host
         upstream_ = nullptr;
         remotePeers_.clear();
@@ -298,7 +303,9 @@ void Session::hostLine(Conn& c, const QJsonObject& o) {
         broadcastBy_ = c.tcp ? c.peer : 0;
         const std::string was = doc_.author;   // (the steps this request makes are theirs)
         doc_.author = (c.name.isEmpty() ? QStringLiteral("API") : c.name).toStdString();
+        const int open = api_.openOps();
         const QJsonObject answer = api_.handle(o);
+        c.ops = std::max(0, c.ops + api_.openOps() - open);
         doc_.author = was;
         send(c.dev, answer);
         if (!flush_->isActive()) broadcastBy_ = 0;   // (it changed nothing: what comes next is not theirs)

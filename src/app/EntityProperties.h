@@ -4,10 +4,12 @@
 #pragma once
 
 #include "core/Document.h"
+#include "core/EntityClass.h"
 
 #include <QWidget>
 
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -23,6 +25,7 @@ class QPushButton;
 class QTableWidget;
 class QTabWidget;
 class QToolButton;
+class QVBoxLayout;
 
 namespace forma {
 
@@ -104,11 +107,16 @@ private:
     QWidget* scriptsPage_;
     QWidget* targetsPage_;
     QWidget* sourcesPage_;
-    QWidget* waterPage_;        // (the Water tab: only for func_water)
-    QCheckBox* waterTinted_;
-    QToolButton* waterColor_;
-    QDoubleSpinBox* visibility_;
-    QPlainTextEdit* shader_;
+    // The Settings tab: made from what the class says it carries (core/EntityClass.h), so a new class needs no
+    // new code here. Rebuilt when the class changes, filled on every refresh.
+    QWidget* classPage_;
+    QVBoxLayout* classLayout_;
+    std::map<std::string, QWidget*> classWidgets_;   // by the setting's key
+    std::string classBuiltFor_;                      // which class the widgets were made for
+    void buildClassTab(const std::string& classname);
+    void refreshClassTab(const EntityProps& e);
+    QPlainTextEdit* shader_ = nullptr;               // the Multiline editor that has a template (func_water's)
+    std::string shaderKey_;
     std::optional<std::string> lastShader_;   // the stored shader the editor last showed
     QLabel* message_;
     // tabs of plugins (plugin/FormatPlugin.h): each its own page, hidden when it has nothing to show

@@ -2,6 +2,7 @@
 #include "EntityScript.h"
 
 #include "AssetLibrary.h"
+#include "core/EntityClass.h"
 
 #include <QDir>
 #include <QFile>
@@ -206,7 +207,7 @@ QString wrap(const QString& code) {
     return QStringLiteral("(function (self, on, after, every, cancel, find, log, game) {") + code + QStringLiteral("\n})");
 }
 
-const char* const kClasses[] = {"func_door", "func_button", "func_actor", "func_water", "func_detail"};
+// (the classes themselves are core/EntityClass.h's: this keeps the old array shape for what still asks for it)
 
 std::vector<ScriptPreset> builtInPresets() {
     return {
@@ -289,8 +290,19 @@ on("trigger", run);
 } // namespace
 
 const char* const* entityClasses(int* count) {
-    *count = int(std::size(kClasses));
-    return kClasses;
+    // From the one table (core/EntityClass.h), kept alive here for callers that want plain strings.
+    static const std::vector<std::string> names = [] {
+        std::vector<std::string> v;
+        for (const EntityClass& c : animus::entityClasses()) v.push_back(c.name);
+        return v;
+    }();
+    static const std::vector<const char*> ptrs = [] {
+        std::vector<const char*> v;
+        for (const std::string& n : names) v.push_back(n.c_str());
+        return v;
+    }();
+    *count = int(ptrs.size());
+    return ptrs.data();
 }
 
 std::vector<ScriptPreset> scriptPresets() {

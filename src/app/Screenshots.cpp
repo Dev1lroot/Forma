@@ -21,6 +21,7 @@
 #include "core/FollowMe.h"
 #include "core/RoundCorners.h"
 #include "core/Solids.h"
+#include "core/Stairs.h"
 #include "core/Terrain.h"
 #include "GameMode.h"
 #include "io/NativeFormat.h"
@@ -567,6 +568,99 @@ Id roundPart(Document& doc, const char* name, double r, double hole, double len,
     return (Id)doc.state.instances.size() - 1;
 }
 
+// The pictures of the stairs: the kinds side by side, a ramp and the stairs in its place, the dialog.
+void stairShots(MainWindow& w, Viewport* vp, Document& doc, const QDir& dir) {
+    auto pump = [](int ms) {
+        QElapsedTimer t;
+        t.start();
+        while (t.elapsed() < ms) QApplication::processEvents(QEventLoop::AllEvents, 20);
+    };
+    auto place = [&](const Mesh& m, const Vec3& at) {
+        ComponentDef def;
+        def.name = "Stairs", def.mesh = m;
+        doc.state.defs.push_back(std::move(def));
+        Instance in;
+        in.def = (Id)doc.state.defs.size() - 1;
+        in.xf = Mat4::translation(at);
+        doc.state.instances.push_back(in);
+    };
+    auto view = [&](const Vec3& eye, const Vec3& target, const char* name) {
+        doc.selection.clear();
+        doc.notifySelection();
+        doc.notifyChanged();
+        Camera& c = vp->camera();
+        c.perspective = true, c.target = target, c.eye = target + eye;
+        vp->update();
+        pump(500);
+        vp->grabFramebuffer().save(dir.filePath(QString::fromLatin1(name)));
+    };
+    auto fresh = [&] {
+        doc.reset();
+        doc.style.sun = doc.style.shadows = doc.style.ambientOcclusion = true;
+        doc.style.sunAzimuth = 220, doc.style.sunAltitude = 45;
+    };
+    fresh();
+    for (int k = 0; k < kStairKindCount; ++k)
+        for (int row = 0; row < 2; ++row) {
+            StairParams p;
+            p.kind = StairKind(k);
+            p.rail = k % 2 ? StairRail::Balusters : row ? StairRail::Panel : StairRail::Handrail;
+            p.build = row ? StairBuild::Stringers : k == 0 ? StairBuild::Solid : StairBuild::Slab;
+            p.turn = row ? StairTurn::Winders : StairTurn::Landing;
+            p.closedRisers = k % 2, p.roundRail = k >= 4;
+            if (p.kind == StairKind::Spiral) p.innerRadius = 0.06, p.width = 0.8, p.build = row ? StairBuild::Floating : StairBuild::Slab;
+            Mesh m;
+            if (buildStairs(p, m)) place(m, Vec3(k * 4.5, row * 7.5, 0));
+        }
+    view(Vec3(-9, -17, 15), Vec3(11, 5, 0), "stairs_kinds.png");
+    view(Vec3(2.5, -5, 4), Vec3(4, 1.6, 1.2), "stairs_l.png");
+    view(Vec3(-1.5, -6, 3.5), Vec3(3.6, 10, 1.2), "stairs_l_winders.png");
+    view(Vec3(3, -5, 1.5), Vec3(8.5, 1.8, 1.2), "stairs_u_slab.png");
+    view(Vec3(1, -5, 5), Vec3(8.5, 9.5, 1.2), "stairs_u_winders.png");
+    view(Vec3(1, -5, 3), Vec3(17.4, 7.5, 1.5), "stairs_spiral.png");
+    view(Vec3(4, -5, 3), Vec3(21, 8.5, 1.4), "stairs_curved.png");
+    // a ramp, and what is made of it
+    fresh();
+    Mesh& m = doc.mesh();
+    const Vec3 pts[6] = {{0, 0, 0}, {1.2, 0, 0}, {1.2, 3, 0}, {0, 3, 0}, {0, 3, 1.7}, {1.2, 3, 1.7}};
+    for (const Vec3& q : pts) m.addVertex(q);
+    for (const std::vector<Id>& f : std::vector<std::vector<Id>>{{0, 3, 2, 1}, {0, 1, 5, 4}, {2, 3, 4, 5}, {0, 4, 3}, {1, 2, 5}}) m.addFaceRaw(f, {});
+    m.touch();
+    Selection s;
+    s.faces = {1};
+    RampShape ramp;
+    StairParams p;
+    p.build = StairBuild::Solid, p.topTread = true;
+    Mesh made;
+    if (findRamps(doc.state, s, ramp) && buildRampStairs(ramp, p, made)) place(made, Vec3(2.2, 0, 0));
+    view(Vec3(-3, -5, 3), Vec3(1.7, 1.4, 0.7), "stairs_ramp.png");
+    // the dialog
+    for (const char* act : {"stairs", "stairsramp"}) {
+        fresh();
+        QTimer::singleShot(900, &w, [&, act] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dlg) return;
+            if (!act[6]) {
+                dlg->findChild<QComboBox*>(QStringLiteral("stairKind"))->setCurrentIndex(1);
+                dlg->findChild<QComboBox*>(QStringLiteral("stairBuild"))->setCurrentIndex(2);
+                dlg->findChild<QComboBox*>(QStringLiteral("stairRail"))->setCurrentIndex(2);
+            }
+            pump(900);
+            dlg->grab().save(dir.filePath(QStringLiteral("stairs_dialog%1.png").arg(act[6] ? "_ramp" : "")));
+            dlg->reject();
+        });
+        if (act[6]) {
+            fresh();
+            Mesh& r = doc.mesh();
+            for (const Vec3& q : pts) r.addVertex(q);
+            for (const std::vector<Id>& f : std::vector<std::vector<Id>>{{0, 3, 2, 1}, {0, 1, 5, 4}, {2, 3, 4, 5}, {0, 4, 3}, {1, 2, 5}}) r.addFaceRaw(f, {});
+            r.touch();
+            doc.selection.faces = {1};
+        }
+        if (QAction* a = w.findChild<QAction*>(QString::fromLatin1(act))) a->trigger();
+    }
+}
+
 void gearUpShots(MainWindow& w, Viewport* vp, Document& doc, const QDir& dir) {
     auto frame = [&](const QString& name) {
         vp->update();
@@ -949,6 +1043,12 @@ int runScreenshots(MainWindow& w, const QString& dirPath) {
             }
         }
         save(img, dir.filePath(QStringLiteral("rig.png")));
+        doc.modified = false;
+        return 0;
+    }
+    // GS_SHOTS=stairs: only the pictures of the stairs (DOCUMENTATION.md, Stairs).
+    if (qEnvironmentVariable("GS_SHOTS") == QLatin1String("stairs")) {
+        stairShots(w, vp, doc, dir);
         doc.modified = false;
         return 0;
     }

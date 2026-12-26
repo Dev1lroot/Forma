@@ -10,6 +10,7 @@
 #include <QTimer>
 
 #include <atomic>
+#include <exception>
 #include <thread>
 
 namespace forma {
@@ -38,8 +39,13 @@ bool BusyWindow::run(const std::function<bool()>& work) {
     setIoProgress(&progress);
     std::atomic<bool> done{false};
     bool result = false;
+    std::exception_ptr thrown;
     std::thread worker([&] {
-        result = work();
+        try {
+            result = work();
+        } catch (...) {   // (no memory for it ...: this thread's end would be the program's)
+            thrown = std::current_exception();
+        }
         done = true;
     });
     QEventLoop loop;
@@ -55,6 +61,7 @@ bool BusyWindow::run(const std::function<bool()>& work) {
     loop.exec(QEventLoop::ExcludeUserInputEvents);
     worker.join();
     setIoProgress(nullptr);
+    if (thrown) std::rethrow_exception(thrown);
     return result;
 }
 

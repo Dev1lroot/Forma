@@ -5,11 +5,19 @@
 #include "BusyWindow.h"
 #include "GearUpDialog.h"
 #include "MechanismDialog.h"
+#include "StairsDialog.h"
 #include "ShapePreview.h"
 #include "core/TextureMapping.h"
+#include "io/Checkpoints.h"
 #include "io/Api.h"
 #include "io/Session.h"
 #include "HistoryPanel.h"
+#include <algorithm>
+#include <cstdlib>
+#if __has_include(<malloc.h>)
+#include <malloc.h>
+#endif
+#include <QLocale>
 #include <QDateTime>
 
 #include "Browsers.h"
@@ -142,6 +150,9 @@ MainWindow::MainWindow() {
     doc_.onChanged = [this] { onDocChanged(); };
     doc_.onSelectionChanged = [this] { onSelectionChanged(); };
     doc_.onHistory = [](const std::string& what) { qInfo("%s", what.c_str()); };
+    doc_.onBegin = [](const std::string& name) { Log::doing(name.c_str()); };
+    // (undo keeps at most a sixteenth of the computer's memory, 256 MB to 2 GB)
+    if (const Log::Memory m = Log::memory(); m.total > 0) doc_.historyBudget = size_t(std::clamp(m.total / 16, 256L, 2048L)) << 20;
     // (a step that would have changed something locked: not kept, and why)
     doc_.onRefused = [this](const std::string& why) {
         qWarning("%s", why.c_str());
@@ -202,6 +213,9 @@ MainWindow::MainWindow() {
     autosaveTimer_->setInterval(5 * 60 * 1000);
     connect(autosaveTimer_, &QTimer::timeout, this, &MainWindow::autosave);
     autosaveTimer_->start();
+    auto* memoryTimer = new QTimer(this);
+    connect(memoryTimer, &QTimer::timeout, this, &MainWindow::watchMemory);
+    memoryTimer->start(3000);
     viewport_->setTool(ToolId::Select);
     instructor_->showTool(ToolId::Select);
     updateTitle();
@@ -363,6 +377,10 @@ void MainWindow::buildActions() {
     act("gearup", "fx_gear", QStringLiteral("Make Gears from &Selected…"), QKeySequence(), [this] { makeGearsFromSelected(); })
         ->setStatusTip(QStringLiteral("Select round parts that touch (discs, rods, tubes): they become gears that mesh, a worm and "
                                       "its wheel, or a lead screw. Choose the tooth size, and what each part becomes."));
+    act("stairs", "stairs", QStringLiteral("&Stairs…"), QKeySequence(), [this] { insertStairs(); })
+        ->setStatusTip(QStringLiteral("Straight, L- and U-shaped, spiral or curved stairs from floor to floor, by a building standard, with railings."));
+    act("stairsramp", "stairs", QStringLiteral("Stairs from &Ramp…"), QKeySequence(), [this] { stairsFromRamp(); })
+        ->setStatusTip(QStringLiteral("Select a ramp (a wedge, a sloping slab or face, a curved ramp) or an upright triangle: stairs take its place."));
     act("mechanism", "fx_gear", QStringLiteral("Simulate &Mechanism…"), QKeySequence(), [this] {
         viewport_->cancelTool();
         QString said;
@@ -671,6 +689,8 @@ void MainWindow::buildMenus() {
     QMenu* edit = menuBar()->addMenu(QStringLiteral("&Edit"));
     edit->addAction(undoAct_);
     edit->addAction(redoAct_);
+    QMenu* points = edit->addMenu(Icons::get("history"), QStringLiteral("Chec&kpoints"));
+    connect(points, &QMenu::aboutToShow, this, [this, points] { fillCheckpointMenu(points); });
     edit->addSeparator();
     edit->addAction(acts_["cut"]);
     edit->addAction(acts_["copy"]);
@@ -834,6 +854,8 @@ void MainWindow::buildMenus() {
     for (const char* k : {"part_screw", "part_nut", "part_washer"}) engineering->addAction(acts_[k]);
     engineering->addSeparator();
     for (const char* k : {"part_propeller", "part_impeller"}) engineering->addAction(acts_[k]);
+    QMenu* stairs = draw->addMenu(Icons::get("stairs"), QStringLiteral("S&tairs"));
+    for (const char* k : {"stairs", "stairsramp"}) stairs->addAction(acts_[k]);
     QMenu* mechanical = draw->addMenu(Icons::get("fx_gear"), QStringLiteral("&Mechanical"));
     for (const char* k : {"part_gear", "part_rack", "part_bevel"}) mechanical->addAction(acts_[k]);
     mechanical->addSeparator();
@@ -1433,6 +1455,39 @@ QString autosaveFolder() {
     return QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)).filePath(QStringLiteral("autosave"));
 }
 } // namespace
+
+void MainWindow::watchMemory() {
+    const Log::Memory m = Log::memory();
+    if (m.mine < 0) return;
+    if (std::labs(m.mine - loggedMemory_) >= 512) {
+        qInfo("memory: %ld MB held (undo %ld MB), %ld of %ld MB free", m.mine, long(doc_.historyBytes() >> 20), m.free, m.total);
+        loggedMemory_ = m.mine;
+    }
+    if (m.free < 0 || m.free > m.total / 6 || doc_.inOp()) return;
+    const size_t held = doc_.historyBytes();
+    if (held < (size_t(128) << 20)) return;   // (it is not ours that fills it)
+    doc_.trimHistory(held / 4);
+    if (doc_.historyBytes() >= held) return;
+#ifdef __GLIBC__
+    malloc_trim(0);   // (what was freed goes back to the system, not only to our own heap)
+#endif
+    qWarning("memory is running out: undo steps let go, %ld MB of %ld", long((held - doc_.historyBytes()) >> 20), long(held >> 20));
+    updateUndoActions();
+    if (history_) history_->refresh();
+    say(QStringLiteral("The computer is running out of memory: the oldest undo steps were let go"), 8000);
+}
+
+void MainWindow::failed(const QString& what, bool memory) {
+    qCritical("failed: %s", qPrintable(what));
+    viewport_->cancelTool();
+    while (doc_.inOp()) doc_.cancelOp();
+#ifdef __GLIBC__
+    malloc_trim(0);
+#endif
+    QMessageBox::warning(this, QStringLiteral("Forma"),
+                         memory ? QStringLiteral("There was not enough memory for that. The model is as it was before.")
+                                : QStringLiteral("That did not work: %1. The model is as it was before.").arg(what));
+}
 
 void MainWindow::autosave() {
     // Not while something would be saved half done, nor what is saved anyway.
@@ -2355,20 +2410,43 @@ bool MainWindow::importPrintFile(const QString& path, bool intoEmpty) {
     // for the others ask (slicers take millimeters).
     double metersPerUnit = 1e-3;
     if (!printFileUnit(path, metersPerUnit) && !askPrintUnit(QStringLiteral("Import %1").arg(QFileInfo(path).fileName()), metersPerUnit)) return false;
-    PrintModel model;
+    // Read and joined up on a thread of its own, into a model of its own (a scan of a million triangles takes
+    // seconds), and only then put into this one.
+    size_t triangles = 0;
     QString err;
-    if (!readPrintFile(path, metersPerUnit, model, &err)) {
-        QMessageBox::warning(this, QStringLiteral("Import"), QStringLiteral("Could not read %1:\n%2").arg(path, err));
-        return false;
+    Document read;
+    if (!intoEmpty) read.state.materials = doc_.state.materials;
+    Id made = kNone;
+    {
+        Log::doing(qPrintable(QStringLiteral("Import ") + QFileInfo(path).fileName()));
+        BusyWindow busy(this, QStringLiteral("Importing %1").arg(QFileInfo(path).fileName()), false);
+        const bool ok = busy.run([&] {
+            PrintModel model;
+            if (!readPrintFile(path, metersPerUnit, model, &err)) return false;
+            triangles = model.tris.size();
+            made = importPrintModel(read, model, QFileInfo(path).completeBaseName().toStdString(), &err);
+            return true;
+        });
+        busy.close();
+        if (!ok || made == kNone) {
+            QMessageBox::warning(this, QStringLiteral("Import"), ok ? err : QStringLiteral("Could not read %1:\n%2").arg(path, err));
+            return false;
+        }
     }
     if (intoEmpty) doc_.reset();
     doc_.beginOp("Import");
-    const Id inst = importPrintModel(doc_, model, QFileInfo(path).completeBaseName().toStdString(), &err);
-    if (inst == kNone) {
-        doc_.cancelOp();
-        QMessageBox::warning(this, QStringLiteral("Import"), err);
-        return false;
+    ComponentDef def = std::move(read.state.defs[read.state.instances[made].def]);
+    def.name = uniqueComponentName(doc_.state, def.name);
+    if (read.state.materials.size() != doc_.state.materials.size()) {
+        doc_.state.materials = std::move(read.state.materials);
+        ++doc_.materialsRevision;
     }
+    doc_.state.defs.push_back(std::move(def));
+    Instance placed;
+    placed.def = (Id)doc_.state.defs.size() - 1;
+    placed.parent = doc_.state.activeDef();
+    doc_.state.instances.push_back(placed);
+    const Id inst = (Id)doc_.state.instances.size() - 1;
     doc_.selection.clear();
     doc_.selection.instances.insert(inst);
     doc_.commitOp();
@@ -2382,7 +2460,7 @@ bool MainWindow::importPrintFile(const QString& path, bool intoEmpty) {
     instanceBounds(doc_.state, inst, mn, mx);
     const Vec3 size = mx - mn;
     statusLabel_->setText(QStringLiteral("Imported %1 triangles as the component \"%2\", %3 × %4 × %5")
-                              .arg(model.tris.size())
+                              .arg(triangles)
                               .arg(QString::fromStdString(doc_.state.defs[doc_.state.instances[inst].def].name))
                               .arg(QString::fromStdString(doc_.units.format(size.x)), QString::fromStdString(doc_.units.format(size.y)),
                                    QString::fromStdString(doc_.units.format(size.z))));
@@ -2453,6 +2531,47 @@ void MainWindow::rebuildRecentMenu() {
         recentMenu_->addAction(QStringLiteral("Clear Recent Files"), this, [this] { clearRecentFiles(); });
     }
     recentMenu_->setEnabled(true);
+}
+
+// Edit > Checkpoints: keep the model as it is, or go back to how it was (io/Checkpoints.h).
+void MainWindow::fillCheckpointMenu(QMenu* menu) {
+    menu->clear();
+    menu->addAction(QStringLiteral("Save Checkpoint…"), this, [this] {
+        if (doc_.filePath.empty() && !saveAs()) return;
+        bool ok = false;
+        const QString name = QInputDialog::getText(this, QStringLiteral("Save Checkpoint"), QStringLiteral("Name:"), QLineEdit::Normal,
+                                                   QString::fromStdString(doc_.undoName()), &ok);
+        if (!ok) return;
+        Checkpoint c;
+        QString e;
+        if (!saveCheckpoint(doc_, name, QString::fromStdString(doc_.author), &c, &e)) QMessageBox::warning(this, QStringLiteral("Save Checkpoint"), e);
+        else say(QStringLiteral("Checkpoint saved: %1").arg(c.name), 5000);
+    });
+    const auto all = checkpoints(QString::fromStdString(doc_.filePath));
+    if (all.empty()) return;
+    menu->addSeparator();
+    for (size_t i = all.size(), shown = 0; i-- > 0 && shown < 40; ++shown) {   // (the latest first)
+        const Checkpoint& c = all[i];
+        QString label = c.name;
+        label.replace(QLatin1Char('&'), QStringLiteral("&&"));
+        label += QLatin1Char('\t') + QLocale().toString(c.time, QLocale::ShortFormat);
+        QAction* a = menu->addAction(label, this, [this, n = c.number, name = c.name] {
+            QString password;
+            if (doc_.seal) {
+                bool ok = false;
+                password = QInputDialog::getText(this, QStringLiteral("Checkpoints"), QStringLiteral("Password:"), QLineEdit::Password, {}, &ok);
+                if (!ok) return;
+            }
+            QString e;
+            if (!restoreCheckpoint(doc_, n, &e, password)) {
+                QMessageBox::warning(this, QStringLiteral("Checkpoints"), e);
+                return;
+            }
+            viewport_->update();
+            say(QStringLiteral("Back to checkpoint: %1 (Undo takes it back)").arg(name), 6000);
+        });
+        a->setToolTip(c.author);
+    }
 }
 
 QJsonObject MainWindow::viewState() const {
@@ -3507,6 +3626,8 @@ public:
     }
     ~ViewShape() override { clear(); }
     const Vec3& spot() const { return spot_; }
+    // What else the step does while the shape is shown (a ramp hidden, whose place it takes).
+    std::function<void(ModelState&)> meanwhile;
     void clear() {
         if (!open_) return;
         open_ = false;
@@ -3528,6 +3649,7 @@ public:
             doc_.state.instances.push_back(in);
             inst_ = (Id)doc_.state.instances.size() - 1;
             open_ = true;
+            if (meanwhile) meanwhile(doc_.state);
         }
         ComponentDef& d = doc_.state.defs[def_];
         d.mesh = *mesh;
@@ -3563,6 +3685,60 @@ void MainWindow::makeGearsFromSelected() {
     viewport_->cancelTool();
     QString said;
     if (makeGearsDialog(this, doc_, viewport_, &said)) say(said, 15000);
+}
+
+void MainWindow::insertStairs() {
+    viewport_->cancelTool();
+    StairParams p;
+    ViewShape shown(doc_, viewport_);
+    const bool ok = stairsDialog(this, p, &shown, shown.spot());
+    shown.clear();
+    if (!ok) return;
+    Mesh mesh;
+    std::string name, err;
+    if (!buildStairs(p, mesh, &name, nullptr, &err)) return say(QString::fromStdString(err));
+    const Mat4 at = stairsAt(p, shown.spot());
+    if (startMeshPlacement(std::move(mesh), name, {}, &at))
+        say(i18n::tr(QStringLiteral("Placed the %1 where it was shown (selected: Move takes it elsewhere). ")).arg(QString::fromStdString(name)));
+}
+
+void MainWindow::stairsFromRamp() {
+    viewport_->cancelTool();
+    const Selection ramp = wholeRamp(doc_.state, doc_.selection);
+    RampShape shape;
+    std::string err;
+    if (!findRamps(doc_.state, ramp, shape, &err)) {
+        QMessageBox::information(this, QStringLiteral("Stairs from Ramp"),
+                                 i18n::tr(QString::fromStdString(err)) + QStringLiteral("\n\n") +
+                                     i18n::tr(QStringLiteral("A ramp can be a wedge, a sloping slab or face, several slopes with landings between, a curved ramp, or an upright triangle.")));
+        return;
+    }
+    StairParams p;
+    bool keep = false;
+    ViewShape shown(doc_, viewport_);
+    shown.meanwhile = [&ramp](ModelState& st) {
+        for (Id i : ramp.instances) st.instances[i].hidden = true;
+        if (ramp.faces.empty()) return;
+        Mesh& m = st.activeMesh();
+        for (Id f : ramp.faces) {
+            m.faces[f].hidden = true;
+            for (Id e : m.faceEdges(f)) m.edges[e].hidden = true;
+        }
+        m.touch();
+    };
+    const bool ok = stairsDialog(this, p, &shown, shown.spot(), &shape, &keep);
+    shown.clear();
+    if (!ok) return;
+    Mesh mesh;
+    std::string name;
+    if (!buildRampStairs(shape, p, mesh, &name, nullptr, &err)) return say(QString::fromStdString(err));
+    doc_.beginOp("Stairs from Ramp");
+    if (!keep) removeRamp(doc_.state, ramp);
+    doc_.selection.clear();
+    const Mat4 at;
+    startMeshPlacement(std::move(mesh), name, {}, &at);
+    if (doc_.commitOp()) say(keep ? QStringLiteral("Stairs made on the ramp.") : QStringLiteral("Stairs made in the ramp's place."));
+    doc_.notifySelection();
 }
 
 void MainWindow::insertPart(PartFamily family) {
@@ -4123,6 +4299,7 @@ void MainWindow::contextMenu(const QPoint& globalPos, const PickResult& pick) {
         menu.addAction(acts_["makeunique"]);
         menu.addAction(acts_["explode"]);
         menu.addAction(acts_["gearup"]);
+        menu.addAction(acts_["stairsramp"]);
         QMenu* solids = menu.addMenu(Icons::get("solid_union"), QStringLiteral("Solid Tools"));
         for (ToolId id : kSolidTools) solids->addAction(toolActions_[id]);
         menu.addSeparator();

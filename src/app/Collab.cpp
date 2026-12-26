@@ -396,9 +396,10 @@ void MainWindow::addViewMethods() {
                                     {"perspective", c.perspective}};
              }});
     api.add("render.frame",
-            {"{camera?: id|name, path?, width?, height?}",
-             "The 3D view as an image (Render > Capture View), or what a camera placed in the model sees: written to path "
-             "(.png .jpg .webp), or answered as base64 PNG in \"png\" (remote callers: always base64).",
+            {"{camera?: id|name | eye?, target?, up?, fov?, perspective?, only?: [instance], hide?: [instance], edges?, path?, width?, height?}",
+             "The 3D view as an image (Render > Capture View), what a camera placed in the model sees, or a look from eye at target "
+             "(what is not given is the view's; the view itself stays where it is). only / hide: these instances alone / left out, in the "
+             "picture only. Written to path (.png .jpg .webp), or answered as base64 PNG in \"png\" (remote callers: always base64).",
              false, [this, &api](const QJsonObject& p, QString* err) -> QJsonValue {
                  Id cam = kNone;
                  if (p.contains("camera")) {
@@ -409,6 +410,61 @@ void MainWindow::addViewMethods() {
                              (c.isDouble() ? c.toInt() == i : QString::fromStdString(objs[i].name) == c.toString()))
                              cam = i;
                      if (cam == kNone) return *err = "camera: the id or name of a camera in the model", QJsonValue();
+                 }
+                 // The picture's own camera, instances and edges: put back as they were however this ends.
+                 struct Back {
+                     MainWindow& w;
+                     Camera camera;
+                     RenderStyle style;
+                     Selection selection;
+                     std::vector<std::pair<Id, bool>> hidden;
+                     bool touched = false;
+                     ~Back() {
+                         if (!touched) return;
+                         w.viewport_->camera() = camera;
+                         w.doc_.style = style;
+                         w.doc_.selection = selection;
+                         for (const auto& [i, h] : hidden) w.doc_.state.instances[i].hidden = h;
+                         w.viewport_->update();
+                     }
+                 } back{*this, viewport_->camera(), doc_.style, doc_.selection, {}};
+                 Camera look = viewport_->camera();
+                 for (const auto& [key, to] : {std::pair<const char*, Vec3*>{"eye", &look.eye}, {"target", &look.target}, {"up", &look.up}})
+                     if (p.contains(QLatin1String(key)) && !vec(p[QLatin1String(key)], *to)) return *err = QStringLiteral("%1: [x,y,z]").arg(QLatin1String(key)), QJsonValue();
+                 if (p.contains("fov")) look.fovY = std::clamp(p["fov"].toDouble(), 1.0, 170.0);
+                 if (p.contains("perspective")) look.perspective = p["perspective"].toBool();
+                 if ((look.eye - look.target).length() < 1e-9) return *err = "eye and target: not the same point", QJsonValue();
+                 const bool own = p.contains("eye") || p.contains("target") || p.contains("up") || p.contains("fov") || p.contains("perspective");
+                 if (own && cam != kNone) return *err = "camera, or eye and target: not both", QJsonValue();
+                 std::set<Id> only, hide;
+                 for (const auto& [key, to] : {std::pair<const char*, std::set<Id>*>{"only", &only}, {"hide", &hide}})
+                     for (const QJsonValue& v : p[QLatin1String(key)].toArray()) {
+                         const Id i = v.toInt(-1);
+                         if (i < 0 || i >= (Id)doc_.state.instances.size() || !doc_.state.instances[i].alive) return *err = "no such instance", QJsonValue();
+                         to->insert(i);
+                     }
+                 if (own || !only.empty() || !hide.empty() || p.contains("edges")) {
+                     back.touched = true;
+                     if (own) viewport_->camera() = look;
+                     if (p.contains("edges")) doc_.style.edges = p["edges"].toBool();
+                     doc_.selection.clear();
+                     // (what is asked for shows with all it is inside of and all inside it)
+                     auto within = [&](Id i, const std::set<Id>& s) {
+                         for (; i != kNone; i = doc_.state.instances[i].parent)
+                             if (s.count(i)) return true;
+                         return false;
+                     };
+                     std::set<Id> above;
+                     for (Id i : only)
+                         for (Id k = i; k != kNone; k = doc_.state.instances[k].parent) above.insert(k);
+                     for (Id i = 0; i < (Id)doc_.state.instances.size(); ++i) {
+                         auto& I = doc_.state.instances[i];
+                         if (!I.alive) continue;
+                         const bool h = hide.count(i) || (!only.empty() && !above.count(i) && !within(i, only)) ? true : only.empty() ? I.hidden : false;
+                         if (h == I.hidden) continue;
+                         back.hidden.push_back({i, I.hidden});
+                         I.hidden = h;
+                     }
                  }
                  QImage img;
                  if (!captureView(cam, {}, &img)) return *err = "the view could not be read", QJsonValue();
