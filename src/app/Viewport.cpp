@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "Viewport.h"
 #include "BoneTool.h"
+#include "core/EntityClass.h"
 #include "Icons.h"
 
 #include "WeightTool.h"
@@ -108,6 +109,7 @@ void Viewport::setTool(ToolId id) {
     case ToolId::PlaceDirectionalLight:
     case ToolId::PlaceCamera:
     case ToolId::PlaceSpawn: tool_ = std::make_unique<PlaceObjectTool>(this, id); break;
+    case ToolId::PlacePointEntity: tool_ = std::make_unique<PlacePointEntityTool>(this); break;
     }
     inference_->resetMemory();
     vcbLabel_ = tool_->vcbLabel();
@@ -356,6 +358,29 @@ void Viewport::paintOverlay(QPainter& p, const Preview& pv) {
             if (v >= 0 && v < (Id)m.vertices.size() && m.vertices[v].alive && camera_.project(m.pos(v), x, y)) p.drawEllipse(QPointF(x, y), 4, 4);
         }
         p.restore();
+    }
+    // A point entity's icon, flat to the screen in the middle of its cube. Only while modelling: in Game Mode
+    // nothing of a point entity is drawn at all (RenderStyle::playing).
+    if (doc_->style.showObjects && !doc_->style.playing) {
+        const ModelState& ms = doc_->state;
+        for (Id i = 0; i < (Id)ms.instances.size(); ++i) {
+            const Instance& in = ms.instances[i];
+            if (!in.alive || in.hidden || in.parent != kNone) continue;
+            if (!in.entity.pointEntity() || in.def >= 0) continue;
+            double x, y;
+            if (!camera_.project(in.xf.transformPoint(Vec3()), x, y)) continue;
+            // The cube is half a metre: the icon follows it in size, within what stays readable.
+            double ex, ey;
+            const bool edgeIn = camera_.project(in.xf.transformPoint(Vec3(kPointEntitySize * 0.5, 0, 0)), ex, ey);
+            const double across = edgeIn ? std::hypot(ex - x, ey - y) * 1.1 : 11.0;
+            const int size = int(std::clamp(across, 9.0, 40.0));
+            const QPixmap icon = Icons::pixmap(Icons::entityIconName(in.entity.classname), size);
+            if (icon.isNull()) continue;
+            p.save();
+            p.setOpacity(doc_->selection.instances.count(i) ? 1.0 : 0.85);
+            p.drawPixmap(QPointF(x - size * 0.5, y - size * 0.5), icon);
+            p.restore();
+        }
     }
     for (const auto& m : pv.markers) {
         double x, y;

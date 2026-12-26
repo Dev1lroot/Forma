@@ -1260,6 +1260,9 @@ void InstructorPanel::showTool(ToolId id) {
     case ToolId::PlaceSpawn: i = {"Spawn Point", "Marks where players come into this world in Spatia, and which way they face. With several, each player comes in at one of them.",
         "Click the ground where they stand, then the way they face. Move it with the Move tool; its position and aim are in Window &gt; Scene.",
         "Type a value: height above the ground &nbsp; Esc: cancel"}; break;
+    case ToolId::PlacePointEntity: i = {"Point Entity", "Puts down an entity with no geometry at all: only a place, a name and a script. func_audio is a sound a script can start where it stands; func_origin is a named place to aim at, measure from or put things at. Draw &gt; Point Entities, or the Scene toolbar, picks which class the next one is.",
+        "Click a surface or the ground. It shows as a see-through cube half a metre across with its icon in the middle, and none of that is drawn in a world being played. Select it to give it a name, targets and a script in Properties; move it with the Move tool.",
+        "Type a value: height above the surface &nbsp; Esc: cancel"}; break;
     case ToolId::PlaceCamera: i = {"Place Camera", "Puts a camera in the world to come back to.",
         "Click where it stands, then what it looks at. Double-click its marker, or use Window &gt; Scene, to look through it. Camera &gt; Add Camera From View saves the current view instead.",
         "Type a value: height above the surface &nbsp; Esc: cancel"}; break;

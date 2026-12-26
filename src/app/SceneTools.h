@@ -44,6 +44,32 @@ private:
     Vec3 pos_;
 };
 
+// Puts down a point entity: one with no geometry at all, only a place and a turn (func_audio, func_origin and
+// whatever else core/EntityClass.h marks `point`). As in Valve Hammer: pick the class, click where it goes. In the
+// editor it shows as a see-through cube half a metre across with its class's icon in the middle of it.
+class PlacePointEntityTool : public Tool {
+public:
+    explicit PlacePointEntityTool(Viewport* vp);
+    ToolId id() const override { return ToolId::PlacePointEntity; }
+    QString status() const override;
+    QString vcbLabel() const override { return QStringLiteral("Height"); }
+    void reset() override;
+    void mouseMove(const MouseEvent& e) override;
+    void mousePress(const MouseEvent& e) override;
+    bool vcbEnter(const QString& text) override;
+    void buildPreview(Preview& pv) override;
+
+private:
+    bool hasPoint_ = false;
+    double height_ = 0;
+    Vec3 at_;
+};
+
+// Which class the next point entity will be, and the list to pick it from. Empty until something is chosen: the
+// first point class in the table.
+const std::string& pointEntityClass();
+void setPointEntityClass(const std::string& classname);
+
 // What the next light placed by the light tools is like (Properties panel
 // while such a tool is equipped).
 SceneObject& placementDefaults(SceneObject::Kind kind);

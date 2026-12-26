@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "Icons.h"
+
+#include "core/EntityClass.h"
 #include "Theme.h"
 
 #include <QGuiApplication>
@@ -19,6 +21,11 @@ const char* svgFor(const QString& n) {
         {"history_first", R"svg(<path d="M5 5 L5 19" stroke="#1d3b66" stroke-width="2.2" stroke-linecap="round"/><path d="M19 5 L8 12 L19 19 Z" fill="#3b6fb6" stroke="#1d3b66" stroke-width=".8" stroke-linejoin="round"/>)svg"},
         {"history_last", R"svg(<path d="M19 5 L19 19" stroke="#1d3b66" stroke-width="2.2" stroke-linecap="round"/><path d="M5 5 L16 12 L5 19 Z" fill="#3b6fb6" stroke="#1d3b66" stroke-width=".8" stroke-linejoin="round"/>)svg"},
         {"history", R"svg(<circle cx="12" cy="12" r="9" fill="#fff" stroke="#334" stroke-width="1.4"/><path d="M12 6.5 L12 12 L16 14.5" stroke="#334" stroke-width="1.8" stroke-linecap="round" fill="none"/>)svg"},
+        // point entities' markers (EntityClass::icon): drawn flat to the screen in the middle of their cube
+        {"entity_audio", R"svg(<circle cx="12" cy="12" r="10" fill="#efe9f8" stroke="#5c4a86" stroke-width="1.2"/><path d="M7 10 L7 14 L9.5 14 L13 17 L13 7 L9.5 10 Z" fill="#5c4a86"/><path d="M15 9.5 A3.5 3.5 0 0 1 15 14.5 M16.8 7.4 A6.5 6.5 0 0 1 16.8 16.6" fill="none" stroke="#5c4a86" stroke-width="1.3" stroke-linecap="round"/>)svg"},
+        {"entity_origin", R"svg(<circle cx="12" cy="12" r="10" fill="#efe9f8" stroke="#5c4a86" stroke-width="1.2"/><path d="M12 4.5 L12 19.5 M4.5 12 L19.5 12" stroke="#5c4a86" stroke-width="1.3"/><circle cx="12" cy="12" r="3" fill="none" stroke="#5c4a86" stroke-width="1.5"/><circle cx="12" cy="12" r="1.1" fill="#5c4a86"/>)svg"},
+        {"entity_point", R"svg(<circle cx="12" cy="12" r="10" fill="#efe9f8" stroke="#5c4a86" stroke-width="1.2"/><path d="M7 9 L12 6.2 L17 9 L17 15 L12 17.8 L7 15 Z" fill="none" stroke="#5c4a86" stroke-width="1.3" stroke-linejoin="round"/><circle cx="12" cy="12" r="1.6" fill="#5c4a86"/>)svg"},
+        {"entity_place", R"svg(<path d="M4 16 L12 20 L20 16" fill="none" stroke="#7a8898" stroke-width="1.2" stroke-dasharray="2 1.6"/><path d="M6.5 7 L12 4 L17.5 7 L17.5 13.5 L12 16.5 L6.5 13.5 Z" fill="#efe9f8" stroke="#5c4a86" stroke-width="1.3" stroke-linejoin="round"/><circle cx="12" cy="10.2" r="1.8" fill="#5c4a86"/>)svg"},
         {"light_point", R"svg(<circle cx="12" cy="12" r="5" fill="#f7cd46" stroke="#7d5e0c" stroke-width="1"/><path d="M12 2 L12 5 M12 19 L12 22 M2 12 L5 12 M19 12 L22 12 M5 5 L7 7 M17 17 L19 19 M19 5 L17 7 M7 17 L5 19" stroke="#b78a10" stroke-width="1.6" stroke-linecap="round"/>)svg"},
         {"light_spot", R"svg(<path d="M8 2.5 L16 2.5 L14.5 8 L9.5 8 Z" fill="#556" stroke="#223" stroke-width="1"/><path d="M9.5 8 L14.5 8 L21 21.5 L3 21.5 Z" fill="#f7e08a" stroke="#b78a10" stroke-width="1" stroke-linejoin="round"/>)svg"},
         {"light_directional", R"svg(<circle cx="5.5" cy="5.5" r="3.5" fill="#f7cd46" stroke="#7d5e0c" stroke-width="1"/><path d="M9 11 L19 21 M13 7 L21 15 M7 13 L15 21" stroke="#b78a10" stroke-width="1.5" stroke-linecap="round"/>)svg"},
@@ -219,6 +226,15 @@ QPixmap pixmap(const QString& name, int size) {
 
 QIcon get(const QString& name) { return QIcon(new ThemedIconEngine(name)); }
 
+QString entityIconName(const std::string& classname) {
+    const EntityClass* c = entityClass(classname);
+    if (c && !c->icon.empty()) {
+        const QString name = QStringLiteral("entity_") + QString::fromStdString(c->icon);
+        if (!pixmap(name, 16).isNull()) return name;
+    }
+    return QStringLiteral("entity_point");
+}
+
 QString toolIconName(ToolId id) {
     switch (id) {
     case ToolId::Select: return "select";
@@ -264,6 +280,7 @@ QString toolIconName(ToolId id) {
     case ToolId::PlaceDirectionalLight: return "light_directional";
     case ToolId::PlaceCamera: return "camera_place";
     case ToolId::PlaceSpawn: return "spawn_place";
+    case ToolId::PlacePointEntity: return "entity_place";
     }
     return "select";
 }

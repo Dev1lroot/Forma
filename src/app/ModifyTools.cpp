@@ -1176,8 +1176,13 @@ bool TransformTool::ensureSelection(const MouseEvent& e) {
     Selection s;
     Id object = engine().pickObject(e.x, e.y);
     if (object != kNone && st.objects[object].locked) object = kNone;
+    // A point entity has no geometry: its marker is picked by where it is on the screen, as a light's is, and it
+    // wins over whatever is behind it.
+    const Id point = engine().pickPointEntity(e.x, e.y);
     if (object != kNone) {
         s.objects.insert(object);
+    } else if (point != kNone) {
+        s.instances.insert(point);
     } else if (pr.instance != kNone) {
         s.instances.insert(pr.instance);
     } else if (pr.edge != kNone) {

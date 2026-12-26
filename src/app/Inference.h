@@ -124,6 +124,8 @@ public:
     Id pickInstance(double px, double py, double* tOut = nullptr, Vec3* normalOut = nullptr, InstanceFaceHit* hitOut = nullptr) const;
     // Light or camera whose marker is under the cursor (none while a component is open).
     Id pickObject(double px, double py, double tolPx = 14.0) const;
+    // The point entity (an instance with no geometry: func_audio, func_origin) whose marker is under the cursor.
+    Id pickPointEntity(double px, double py, double tolPx = 14.0) const;
     // Instances being moved by a tool: not picked, snapped to or occluding.
     std::set<Id> ignoredInstances;
     void addPreview(const InferenceResult& r, Preview& pv) const;

@@ -897,7 +897,10 @@ QJsonObject modelRoot(const ModelState& stateIn, const QJsonObject& view) {
         for (Id k = 0; k < (Id)defOrder.size(); ++k) defMap[defOrder[k]] = k;
         for (Id i = 0; i < (Id)state.instances.size(); ++i) {
             const Instance& in = state.instances[i];
-            if (!in.alive || in.def < 0 || in.def >= (Id)state.defs.size()) continue;
+            if (!in.alive) continue;
+            // A point entity has no component at all (core/EntityClass.h): it is saved by its class and its place.
+            const bool point = in.def < 0 && in.entity.pointEntity();
+            if (!point && (in.def < 0 || in.def >= (Id)state.defs.size())) continue;
             if (in.parent != kNone && !defMap.count(in.parent)) continue;
             instMap[i] = (Id)instOrder.size();
             instOrder.push_back(i);
@@ -950,7 +953,8 @@ QJsonObject modelRoot(const ModelState& stateIn, const QJsonObject& view) {
     for (Id i : instOrder) {
         const Instance& in = state.instances[i];
         QJsonObject o;
-        o["component"] = defMap[in.def];
+        if (in.def < 0) o["point"] = true;   // a point entity: no component, only where it is and what class it is
+        else o["component"] = defMap[in.def];
         if (in.parent != kNone) o["parent"] = defMap[in.parent];
         QJsonArray xf;
         for (double v : in.xf.m) xf.append(v);
@@ -1847,12 +1851,13 @@ bool modelFromRoot(const QJsonObject& root, ModelState& st, QJsonObject* view, Q
         ++fileIndex;
         QJsonObject o = ij.toObject();
         Instance in;
-        in.def = o["component"].toInt(kNone);
-        if (in.def < 0 || in.def >= (Id)st.defs.size()) continue;
+        const bool point = o["point"].toBool();
+        in.def = point ? kNone : o["component"].toInt(kNone);
+        if (!point && (in.def < 0 || in.def >= (Id)st.defs.size())) continue;
         in.parent = o.value("parent").toInt(kNone);
         // Parents come before what is inside them: a file cannot make a
-        // component contain itself.
-        if (in.parent != kNone && (in.parent < 0 || in.parent >= in.def)) continue;
+        // component contain itself. A point entity is inside no component of its own, so only its parent is checked.
+        if (in.parent != kNone && (in.parent < 0 || (point ? in.parent >= (Id)st.defs.size() : in.parent >= in.def))) continue;
         QJsonArray xf = o["transform"].toArray();
         if (xf.size() == 16)
             for (int i = 0; i < 16; ++i) in.xf.m[i] = xf[i].toDouble();

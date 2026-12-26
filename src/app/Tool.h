@@ -26,7 +26,7 @@ enum class ToolId {
     PlaceCharacter, Bend, TexturePosition,
     PlacePointLight, PlaceSpotLight, PlaceDirectionalLight, PlaceCamera,
     SolidKnife, Curve3D, Bone, WeightPaint, PlaceSpawn,
-    SurfacePainter, WaterBrush
+    SurfacePainter, WaterBrush, PlacePointEntity
 };
 // The tool that places a scene object of this kind (its icon too).
 inline ToolId placeToolFor(int sceneObjectKind) {

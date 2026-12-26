@@ -22,6 +22,7 @@
 
 #include "Browsers.h"
 #include "MaterialEditor.h"
+#include "core/EntityClass.h"
 #include "SceneTools.h"
 #include "Hierarchy.h"
 #include "BonesPanel.h"
@@ -844,6 +845,19 @@ void MainWindow::buildMenus() {
     QMenu* lightsMenu = draw->addMenu(Icons::get("light_point"), QStringLiteral("L&ights"));
     for (ToolId id : {ToolId::PlacePointLight, ToolId::PlaceSpotLight, ToolId::PlaceDirectionalLight}) lightsMenu->addAction(toolActions_[id]);
     draw->addAction(toolActions_[ToolId::PlaceSpawn]);
+    // Point entities: the classes with no geometry at all (core/EntityClass.h). Picking one here chooses what the
+    // next click puts down, as choosing from Hammer's entity list does.
+    QMenu* pointEntities = draw->addMenu(Icons::get("entity_point"), QStringLiteral("Point &Entities"));
+    for (const EntityClass& c : animus::entityClasses()) {
+        if (!c.point) continue;
+        const std::string cls = c.name;
+        QAction* a = pointEntities->addAction(Icons::get(Icons::entityIconName(cls)), QString::fromStdString(cls));
+        a->setStatusTip(QString::fromStdString(c.summary));
+        connect(a, &QAction::triggered, this, [this, cls] {
+            setPointEntityClass(cls);
+            if (viewport_) viewport_->setTool(ToolId::PlacePointEntity);
+        });
+    }
     QMenu* shapes = draw->addMenu(QStringLiteral("&Shapes"));
     shapes->addAction(toolActions_[ToolId::Rectangle]);
     shapes->addAction(toolActions_[ToolId::Circle]);
@@ -1108,6 +1122,29 @@ void MainWindow::buildToolbars() {
     scene->setIconSize(QSize(24, 24));
     for (ToolId id : {ToolId::PlacePointLight, ToolId::PlaceSpotLight, ToolId::PlaceDirectionalLight, ToolId::PlaceCamera, ToolId::PlaceSpawn})
         scene->addAction(toolActions_[id]);
+    {   // the point entities, with the class to put down next chosen from its menu
+        auto* point = new QToolButton(scene);
+        point->setIcon(Icons::get(Icons::entityIconName(pointEntityClass())));
+        point->setToolTip(QStringLiteral("Place a point entity: one with no geometry, only a place (func_audio, func_origin)"));
+        point->setPopupMode(QToolButton::MenuButtonPopup);
+        auto* menu = new QMenu(point);
+        for (const EntityClass& c : animus::entityClasses()) {
+            if (!c.point) continue;
+            const std::string cls = c.name;
+            QAction* a = menu->addAction(Icons::get(Icons::entityIconName(cls)), QString::fromStdString(cls));
+            a->setStatusTip(QString::fromStdString(c.summary));
+            connect(a, &QAction::triggered, this, [this, cls, point] {
+                setPointEntityClass(cls);
+                point->setIcon(Icons::get(Icons::entityIconName(cls)));
+                if (viewport_) viewport_->setTool(ToolId::PlacePointEntity);
+            });
+        }
+        point->setMenu(menu);
+        connect(point, &QToolButton::clicked, this, [this] {
+            if (viewport_) viewport_->setTool(ToolId::PlacePointEntity);
+        });
+        scene->addWidget(point);
+    }
     scene->addAction(acts_["addcamera"]);
     {
         auto* look = new QToolButton(scene);

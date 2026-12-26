@@ -2,6 +2,7 @@
 #include "SceneTools.h"
 
 #include "Icons.h"
+#include "core/EntityClass.h"
 #include "Viewport.h"
 
 #include <QCheckBox>
@@ -87,6 +88,107 @@ void PlaceObjectTool::mousePress(const MouseEvent& e) {
     }
     if ((inf_.p - pos_).length2() < 1e-6) return; // it needs a direction
     place(inf_.p);
+}
+
+// ---- point entities: no geometry, only a place (as Valve Hammer's point entities) ----
+
+const std::string& pointEntityClass() {
+    static std::string chosen;
+    if (chosen.empty())
+        for (const EntityClass& c : animus::entityClasses())
+            if (c.point) {
+                chosen = c.name;
+                break;
+            }
+    return chosen;
+}
+
+void setPointEntityClass(const std::string& classname) {
+    const EntityClass* c = entityClass(classname);
+    if (!c || !c->point) return;
+    const_cast<std::string&>(pointEntityClass()) = classname;
+}
+
+PlacePointEntityTool::PlacePointEntityTool(Viewport* vp) : Tool(vp) {
+    // Half the marker up, so the cube sits on what was clicked rather than half inside it.
+    height_ = kPointEntitySize * 0.5;
+}
+
+QString PlacePointEntityTool::status() const {
+    const EntityClass* c = entityClass(pointEntityClass());
+    return QStringLiteral("Click where the %1 goes%2. Type a value to put it that far above the surface.")
+        .arg(QString::fromStdString(pointEntityClass()),
+             c && !c->summary.empty() ? QStringLiteral(" (%1)").arg(QString::fromStdString(c->summary)) : QString());
+}
+
+void PlacePointEntityTool::reset() {
+    hasPoint_ = false;
+    clearLocks();
+    refreshStatus();
+    update();
+}
+
+void PlacePointEntityTool::mouseMove(const MouseEvent& e) {
+    inf_ = inferPoint(e, std::nullopt);
+    hasPoint_ = inf_.type != InferenceResult::None;
+    // Away from the surface along its own normal, so one put on a wall stands off the wall.
+    Vec3 up(0, 0, 1);
+    if (inf_.face != kNone && inf_.face < (Id)vp_->doc().mesh().faces.size()) {
+        const Vec3 n = vp_->doc().mesh().faces[inf_.face].normal;
+        up = n.dot(vp_->camera().eye - inf_.p) >= 0 ? n : -n;
+    }
+    at_ = inf_.p + up * height_;
+    update();
+}
+
+void PlacePointEntityTool::mousePress(const MouseEvent& e) {
+    if (e.button != Qt::LeftButton) return;
+    mouseMove(e);
+    if (!hasPoint_) return;
+    const std::string cls = pointEntityClass();
+    if (cls.empty()) return;
+    Instance in;
+    in.def = kNone;                    // no geometry at all: that is what makes it a point entity
+    in.parent = doc().state.activeDef();
+    in.xf = Mat4::translation(at_);
+    in.entity.classname = cls;
+    doc().beginOp(std::string("Place ") + cls);
+    doc().state.instances.push_back(in);
+    const Id id = (Id)doc().state.instances.size() - 1;
+    doc().selection.clear();
+    doc().selection.instances.insert(id);
+    doc().commitOp();
+    doc().notifySelection();
+    // Next click selects it again; not from here, setTool destroys this tool.
+    QTimer::singleShot(0, vp_, [vp = vp_] { vp->setTool(ToolId::Select); });
+}
+
+bool PlacePointEntityTool::vcbEnter(const QString& text) {
+    double v;
+    if (!parseLen(text, v)) return false;
+    height_ = v;
+    setVcb(fmtLen(height_));
+    refreshStatus();
+    return true;
+}
+
+void PlacePointEntityTool::buildPreview(Preview& pv) {
+    if (!hasPoint_) return;
+    engine().addPreview(inf_, pv);
+    const Color c = Color::rgb8(120, 90, 170);
+    const double h = kPointEntitySize * 0.5;
+    for (int axis = 0; axis < 3; ++axis)
+        for (int a = 0; a < 2; ++a)
+            for (int b = 0; b < 2; ++b) {
+                Vec3 p0, p1;
+                p0[axis] = -h;
+                p1[axis] = h;
+                p0[(axis + 1) % 3] = p1[(axis + 1) % 3] = a ? h : -h;
+                p0[(axis + 2) % 3] = p1[(axis + 2) % 3] = b ? h : -h;
+                pv.line(at_ + p0, at_ + p1, c, 1.3f, Dash::None);
+            }
+    if (height_ > 1e-9) pv.line(inf_.p, at_, c, 1.2f, Dash::Dashed);
+    pv.markers.push_back({at_, Preview::MarkerKind::Center});
 }
 
 SceneObject& placementDefaults(SceneObject::Kind kind) {

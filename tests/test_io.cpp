@@ -2068,5 +2068,66 @@ on("trigger", function (arg) {
         std::printf("[ ok ] scripts: sounds, hinges, triggers and a store of their own\n");
     }
 
+    {
+        // A point entity has no component at all: it survives saving by its class and its place.
+        QTemporaryDir data;
+        Document d;
+        d.beginOp("make");
+        ComponentDef floor;
+        floor.name = "Floor";
+        floor.mesh.drawPolyline({{0, 0, 0}, {4, 0, 0}, {4, 4, 0}, {0, 4, 0}}, true);
+        d.state.defs.push_back(floor);
+        Instance geom;
+        geom.def = 0;
+        d.state.instances.push_back(geom);
+        Instance speaker;
+        speaker.def = kNone;
+        speaker.xf = Mat4::translation(Vec3(1.5, 2.5, 1.25));
+        speaker.entity.classname = "func_audio";
+        speaker.entity.targetname = "tannoy";
+        speaker.entity.setText("sound", "alarm");
+        speaker.entity.setNumber("range", 35);
+        speaker.entity.setFlag("loop", true);
+        d.state.instances.push_back(speaker);
+        Instance here;
+        here.def = kNone;
+        here.xf = Mat4::translation(Vec3(3, 1, 0));
+        here.entity.classname = "func_origin";
+        here.entity.targetname = "bench";
+        d.state.instances.push_back(here);
+        d.commitOp();
+
+        const QString path = QDir(data.path()).filePath(QStringLiteral("points.scena"));
+        QString err;
+        CHECK(saveNative(d, path, {}, &err));
+        Document e;
+        CHECK(loadNative(e, path, nullptr, &err));
+        CHECK(e.state.instances.size() == 3);
+        int points = 0, geometry = 0;
+        for (const Instance& in : e.state.instances) {
+            if (in.def == kNone) ++points;
+            else ++geometry;
+        }
+        CHECK(points == 2 && geometry == 1);
+        auto named = [&](const char* name) -> const Instance* {
+            for (const Instance& in : e.state.instances)
+                if (in.entity.targetname == name) return &in;
+            return nullptr;
+        };
+        const Instance* sp = named("tannoy");
+        CHECK(sp && sp->def == kNone && sp->entity.classname == "func_audio" && sp->entity.pointEntity());
+        CHECK(sp && sp->entity.text("sound") == "alarm" && std::fabs(sp->entity.number("range") - 35) < 1e-9 && sp->entity.flag("loop"));
+        CHECK(sp && std::fabs(sp->xf.transformPoint(Vec3()).z - 1.25) < 1e-9);
+        const Instance* og = named("bench");
+        CHECK(og && og->def == kNone && og->entity.classname == "func_origin");
+        // It becomes an entity in a world being played, with no parts to move.
+        ModelState play = e.state;
+        const std::vector<AnimEntity> ents = prepareEntities(play);
+        int withoutParts = 0;
+        for (const AnimEntity& a : ents) withoutParts += a.parts.empty();
+        CHECK(ents.size() == 2 && withoutParts == 2);
+        std::printf("[ ok ] point entities save, load and become entities\n");
+    }
+
     return g_failed ? 1 : 0;
 }
