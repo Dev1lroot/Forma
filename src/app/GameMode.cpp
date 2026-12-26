@@ -173,6 +173,7 @@ bool GameWindow::load(const QString& path, const Vec3& feet, double yaw, QString
     // Only the world shows: no modelling aids, and a style one can walk around in.
     RenderStyle& s = doc_.style;
     s.showAxes = s.showGuides = s.showHidden = s.showObjects = false;
+    s.playing = true;   // a world being played: a func_trigger's volume and a point entity's marker are not drawn
     s.xray = s.backEdges = false;
     s.edges = false;
     // faces' fronts only, as Spatia draws a world: their backs (the red-dotted ones) and the not-a-solid marks are for
@@ -237,6 +238,14 @@ void GameWindow::simulate(double seconds) {
         const Vec3 side(std::sin(walker_.yaw()), -std::cos(walker_.yaw()), 0);
         Vec3 wish = facing * in.forward + side * in.strafe;
         for (int i = 0; i < entities_->count(); ++i) {
+            const EntityProps& props = entities_->entity(i).props;
+            // A func_trigger is in no collision world: whether the character is inside it is worked out from its
+            // own volume, at the feet and at the eye, so a low one and a high one both notice.
+            if (props.trigger()) {
+                entities_->setInside(i, entities_->contains(i, walker_.feet() + Vec3(0, 0, 0.1)) ||
+                                            entities_->contains(i, walker_.eye()));
+                continue;
+            }
             bool touching = false;
             for (const AnimPart& p : entities_->entity(i).parts)
                 touching = touching || (p.body >= 0 && walker_.touches(p.body, 0.08));

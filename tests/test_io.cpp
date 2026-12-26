@@ -1941,5 +1941,132 @@ on("trigger", function (arg) {
         std::printf("[ ok ] scenes protected by a password\n");
     }
 
+    {
+        // What a script can do besides posing: make a sound, turn a hinge, notice what comes into a trigger,
+        // and remember something. Nothing here needs a window.
+        auto box = [](ModelState& st, const Vec3& at, const Vec3& size, const char* cls, const std::string& name,
+                      const std::string& target, const QString& script) {
+            ComponentDef def;
+            def.name = cls;
+            def.uid = name + "uid";
+            // a closed box: one solid, so it is one part with a volume to be inside
+            const Vec3& z = size;
+            def.mesh.drawPolyline({{0, 0, 0}, {z.x, 0, 0}, {z.x, z.y, 0}, {0, z.y, 0}}, true);
+            def.mesh.drawPolyline({{0, 0, z.z}, {z.x, 0, z.z}, {z.x, z.y, z.z}, {0, z.y, z.z}}, true);
+            def.mesh.drawPolyline({{0, 0, 0}, {z.x, 0, 0}, {z.x, 0, z.z}, {0, 0, z.z}}, true);
+            def.mesh.drawPolyline({{0, z.y, 0}, {z.x, z.y, 0}, {z.x, z.y, z.z}, {0, z.y, z.z}}, true);
+            def.mesh.drawPolyline({{0, 0, 0}, {0, z.y, 0}, {0, z.y, z.z}, {0, 0, z.z}}, true);
+            def.mesh.drawPolyline({{z.x, 0, 0}, {z.x, z.y, 0}, {z.x, z.y, z.z}, {z.x, 0, z.z}}, true);
+            st.defs.push_back(def);
+            Instance in;
+            in.def = (Id)st.defs.size() - 1;
+            in.xf = Mat4::translation(at);
+            in.entity.classname = cls;
+            in.entity.targetname = name;
+            if (!target.empty()) in.entity.targets.push_back({target, 0});
+            in.entity.script = script.toStdString();
+            st.instances.push_back(in);
+            return (int)st.instances.size() - 1;
+        };
+
+        ModelState st;
+        // A trigger around the origin that fires the hinge next to it.
+        const int trig = box(st, Vec3(-1, -1, 0), Vec3(2, 2, 2), "func_trigger", "gate/sensor", "arm",
+                             QStringLiteral("on(\"enter\", function () { self.save(\"seen\", (self.load(\"seen\") || 0) + 1); self.fire(); });\n"
+                                            "on(\"leave\", function () { self.sound(\"chime\", { gain: 0.5 }); });\n"));
+        st.instances[trig].entity.setFlag("enabled", true);
+        // A hinge that turns a quarter when triggered, and says so.
+        const int arm = box(st, Vec3(5, 0, 0), Vec3(1, 1, 1), "func_hinge", "arm", "",
+                            QStringLiteral("var turns = 0, ends = 0;\n"
+                                           "on(\"trigger\", function () { self.setAngle(self.angle + 30); });\n"
+                                           "on(\"turn\", function () { turns = turns + 1; self.save(\"turns\", turns); });\n"
+                                           "on(\"endstop\", function () { ends = ends + 1; self.save(\"ends\", ends); });\n"
+                                           "on(\"far\", function () { self.setAngle(1000); });\n"));
+        st.instances[arm].entity.setText("axis", "z");
+        st.instances[arm].entity.setNumber("min", 0);
+        st.instances[arm].entity.setNumber("max", 90);
+        st.instances[arm].entity.setText("driven", "script");
+        // A sound source that starts itself, placed as a point entity: no geometry at all.
+        Instance speaker;
+        speaker.def = kNone;
+        speaker.xf = Mat4::translation(Vec3(0, 0, 4));
+        speaker.entity.classname = "func_audio";
+        speaker.entity.targetname = "tannoy";
+        speaker.entity.setText("sound", "hum");
+        speaker.entity.setFlag("autoplay", true);
+        speaker.entity.setFlag("loop", true);
+        speaker.entity.setNumber("gain", 0.4);
+        st.instances.push_back(speaker);
+
+        EntityWorld world(st);
+        CHECK(world.count() == 3);     // the trigger, the hinge and the point entity all became entities
+        CollisionWorld col;
+        col.buildFromModel(st);
+        world.start(col);
+        CHECK(world.errors().isEmpty());
+        if (!world.errors().isEmpty()) std::printf("%s\n", qPrintable(world.errors().join('\n')));
+        auto find = [&](const char* name) {
+            for (int i = 0; i < world.count(); ++i)
+                if (world.entity(i).props.targetname == name) return i;
+            return -1;
+        };
+        const int t = find("gate/sensor"), h = find("arm"), a = find("tannoy");
+        CHECK(t >= 0 && h >= 0 && a >= 0);
+
+        // The sound source started itself, where it stands, looping and at its own gain.
+        std::vector<SoundRequest> heard = world.takeSounds();
+        CHECK(heard.size() == 1 && heard[0].name == "hum" && heard[0].loop && heard[0].entity == a);
+        CHECK(std::fabs(heard[0].gain - 0.4) < 1e-9 && std::fabs(heard[0].pos.z - 4) < 1e-9 && heard[0].handle != 0);
+        CHECK(world.takeSounds().empty());   // taken once
+
+        // A trigger is not in the collision world: only the hinge's box is.
+        // A trigger is in no collision world at all; the hinge's geometry is.
+        CHECK(!world.entity(t).parts.empty() && !world.entity(h).parts.empty() && world.entity(a).parts.empty());
+        for (const AnimPart& p : world.entity(t).parts) CHECK(p.body < 0);
+        for (const AnimPart& p : world.entity(h).parts) CHECK(p.body >= 0);
+        CHECK(world.contains(t, Vec3(0, 0, 1)) && !world.contains(t, Vec3(4, 0, 1)));
+
+        // Walking in fires the hinge; walking out makes a sound; going in again counts again.
+        world.setInside(t, true);
+        world.update(0.02);
+        CHECK(std::fabs(world.hingeAngle(h) - 30) < 1e-9);
+        world.setInside(t, true);                       // still inside: nothing new
+        CHECK(std::fabs(world.hingeAngle(h) - 30) < 1e-9);
+        world.setInside(t, false);
+        heard = world.takeSounds();
+        CHECK(heard.size() == 1 && heard[0].name == "chime" && !heard[0].loop && std::fabs(heard[0].gain - 0.5) < 1e-9);
+        world.setInside(t, true);
+        CHECK(std::fabs(world.hingeAngle(h) - 60) < 1e-9);
+
+        // Its travel is kept: it stops at 90 and says it ran into the end.
+        world.entity(h);
+        CHECK(std::fabs(world.setHingeAngle(h, 400) - 90) < 1e-9);
+        CHECK(std::fabs(world.hingeAngle(h) - 90) < 1e-9);
+        CHECK(std::fabs(world.setHingeAngle(h, -50) - 0) < 1e-9);
+
+        // What each script remembered.
+        CHECK(world.recall(t, "seen") == "2");
+        CHECK(std::atoi(world.recall(h, "turns").c_str()) >= 3 && std::atoi(world.recall(h, "ends").c_str()) >= 1);
+        CHECK(world.recall(h, "nothing").empty());
+
+        // A setting read and changed while it runs.
+        CHECK(world.setting(a, "sound") == "hum");
+        world.setSetting(a, "sound", "alarm");
+        CHECK(world.setting(a, "sound") == "alarm");
+
+        // A disabled trigger says nothing at all.
+        ModelState off;
+        const int quiet = box(off, Vec3(-1, -1, 0), Vec3(2, 2, 2), "func_trigger", "quiet", "",
+                              QStringLiteral("on(\"enter\", function () { self.sound(\"never\", {}); });\n"));
+        off.instances[quiet].entity.setFlag("enabled", false);
+        EntityWorld w2(off);
+        CollisionWorld c2;
+        c2.buildFromModel(off);
+        w2.start(c2);
+        w2.setInside(0, true);
+        CHECK(w2.takeSounds().empty());
+        std::printf("[ ok ] scripts: sounds, hinges, triggers and a store of their own\n");
+    }
+
     return g_failed ? 1 : 0;
 }

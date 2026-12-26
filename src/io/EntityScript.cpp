@@ -54,6 +54,7 @@ function __Entity(i, info) {
     this.target = info.targets.length ? info.targets[0].name : "";
     this.states = info.states;
     this.linked = info.linked;
+    this.settings = info.settings;
     this.state = info.start;
     this._h = {};
     this._a = null;
@@ -136,6 +137,23 @@ __Entity.prototype = {
         return __native.resolve(this._i, name).map(function (k) { return __E[k]; });
     },
     stop: function () { this._a = null; this._seq = null; return this; },
+    get angle() { return __native.hingeAngle(this._i); },
+    setAngle: function (degrees) { __native.setHingeAngle(this._i, Number(degrees) || 0); return this; },
+    sound: function (name, opts) { return __native.sound(this._i, String(name), opts || {}); },
+    stopSound: function (handle) { __native.stopSound(this._i, handle === undefined ? -1 : handle | 0); return this; },
+    setting: function (key) { return __native.setting(this._i, String(key)); },
+    setSetting: function (key, value) {
+        var text = typeof value === "boolean" ? (value ? "1" : "0") : String(value);
+        __native.setSetting(this._i, String(key), text);
+        this.settings[key] = text;
+        return this;
+    },
+    save: function (key, value) { __native.store(this._i, String(key), value === undefined ? "" : JSON.stringify(value)); return this; },
+    load: function (key) {
+        var text = __native.recall(this._i, String(key));
+        if (text === "") return undefined;
+        try { return JSON.parse(text); } catch (e) { return undefined; }
+    },
     send: function (event, arg) {
         var h = this._h[event];
         if (h) for (var k = 0; k < h.length; ++k) h[k].call(this, arg);
@@ -284,6 +302,50 @@ function run() {
 on("use", run);
 on("trigger", run);
 )JS"), true, QString()},
+        {QStringLiteral("Sound: play when told"), QStringLiteral("func_audio"), QStringLiteral(R"JS(// A sound source standing in the world. Its settings say which sound, how loud and how far it carries.
+// "autoplay" starts it as the world starts; otherwise it waits to be triggered.
+var playing = 0;
+
+function play() {
+    if (playing) self.stopSound(playing);
+    playing = self.sound(self.settings.sound || "", {});
+}
+function stop() {
+    self.stopSound(playing);
+    playing = 0;
+}
+on("start", function () { if (self.settings.autoplay === "1") play(); });
+on("trigger", play);
+on("use", play);
+on("play", play);
+on("stop", stop);
+)JS"), true, QString()},
+        {QStringLiteral("Trigger: fire what it targets"), QStringLiteral("func_trigger"), QStringLiteral(R"JS(// A volume nobody can see or touch: it notices what comes in and fires its targets.
+// Set "once" if it should only ever fire the first time.
+on("enter", function () { self.fire(); });
+on("leave", function () { /* self.fire() again, or send something else */ });
+)JS"), true, QString()},
+        {QStringLiteral("Hinge: report where it is turned"), QStringLiteral("func_hinge"), QStringLiteral(R"JS(// A part that turns on an axis: a dial, a valve wheel, a joystick, a robot arm's joint.
+// Its settings say the axis, how far it travels, and who turns it.
+on("turn", function () {
+    log(self.name || self.classname, "at", self.angle.toFixed(1), "degrees");
+});
+on("detent", function () { self.sound("click", { gain: 0.4 }); });
+on("endstop", function () { self.sound("thud", { gain: 0.3 }); });
+)JS"), true, QString()},
+        {QStringLiteral("Hinge: a joystick that drives another hinge"), QStringLiteral("func_hinge"), QStringLiteral(R"JS(// Push it over and what it targets keeps turning, the further over the faster. Let go (it is
+// "sprung") and it comes back to the middle and the turning stops. The arm's own hinges are
+// "driven: script", so nothing but this moves them.
+var speed = 60;   // degrees a second at full deflection
+
+on("tick", function (dt) {
+    if (Math.abs(self.angle) < 0.5) return;
+    var by = (self.angle / 45) * speed * dt;
+    self.targets.forEach(function (t) {
+        self.find(t.name).forEach(function (e) { e.setAngle(e.angle + by); });
+    });
+});
+)JS"), true, QString()},
     };
 }
 
@@ -366,6 +428,69 @@ void ScriptBridge::print(const QString& text) {
 }
 void ScriptBridge::error(const QString& text) { world_->addError(text); }
 
+double ScriptBridge::hingeAngle(int i) { return world_->hingeAngle(i); }
+void ScriptBridge::setHingeAngle(int i, double degrees) { world_->setHingeAngle(i, degrees); }
+
+int ScriptBridge::sound(int i, const QString& name, const QJSValue& opts) {
+    if (name.isEmpty()) {
+        world_->addError(QStringLiteral("sound() needs the name of a sound"));
+        return 0;
+    }
+    auto num = [&opts](const char* key, double fallback) {
+        const QJSValue v = opts.property(QString::fromLatin1(key));
+        return v.isNumber() ? v.toNumber() : fallback;
+    };
+    auto flag = [&opts](const char* key, bool fallback) {
+        const QJSValue v = opts.property(QString::fromLatin1(key));
+        return v.isBool() ? v.toBool() : fallback;
+    };
+    SoundRequest r;
+    r.entity = i;
+    r.name = name.toStdString();
+    r.pos = world_->entityPosition(i);
+    // "at": somewhere else entirely, in the world's own coordinates
+    if (const QJSValue at = opts.property(QStringLiteral("at")); at.isArray() || at.isObject()) {
+        if (at.property(QStringLiteral("length")).toInt() >= 3)
+            r.pos = Vec3(at.property(0u).toNumber(), at.property(1u).toNumber(), at.property(2u).toNumber());
+        else if (at.property(QStringLiteral("x")).isNumber())
+            r.pos = Vec3(at.property(QStringLiteral("x")).toNumber(), at.property(QStringLiteral("y")).toNumber(),
+                         at.property(QStringLiteral("z")).toNumber());
+    }
+    // What the entity itself says (a func_audio's gain, range, pitch) unless the call says otherwise.
+    r.gain = std::clamp(num("gain", world_->settingNumber(i, "gain", 1)), 0.0, 4.0);
+    r.pitch = std::clamp(num("pitch", world_->settingNumber(i, "pitch", 1)), 0.25, 4.0);
+    r.range = std::max(0.1, num("range", world_->settingNumber(i, "range", 20)));
+    r.loop = flag("loop", world_->settingFlag(i, "loop", false));
+    r.spatial = flag("spatial", world_->settingFlag(i, "spatial", true));
+    r.handle = world_->nextSoundHandle();
+    world_->addSound(r);
+    return int(r.handle);
+}
+
+void ScriptBridge::stopSound(int i, int handle) {
+    SoundRequest r;
+    r.entity = i;
+    r.handle = handle > 0 ? uint32_t(handle) : 0;   // 0: every sound of this entity
+    r.stop = true;
+    world_->addSound(r);
+}
+
+QString ScriptBridge::setting(int i, const QString& key) {
+    return QString::fromStdString(world_->setting(i, key.toStdString()));
+}
+
+void ScriptBridge::setSetting(int i, const QString& key, const QString& value) {
+    world_->setSetting(i, key.toStdString(), value.toStdString());
+}
+
+void ScriptBridge::store(int i, const QString& key, const QString& json) {
+    world_->store(i, key.toStdString(), json.toStdString());
+}
+
+QString ScriptBridge::recall(int i, const QString& key) {
+    return QString::fromStdString(world_->recall(i, key.toStdString()));
+}
+
 // A script stuck in a loop must not freeze the game: it gets interrupted.
 struct EntityWorld::Watchdog {
     QJSEngine* engine;
@@ -399,6 +524,12 @@ EntityWorld::EntityWorld(ModelState& state) : state_(state) {
     entities_ = prepareEntities(state_);
     linked_.assign(entities_.size(), 0);
     touching_.assign(entities_.size(), 0);
+    inside_.assign(entities_.size(), 0);
+    fired_.assign(entities_.size(), 0);
+    store_.assign(entities_.size(), {});
+    hinge_.assign(entities_.size(), 0);
+    for (size_t i = 0; i < entities_.size(); ++i)      // a hinge starts where the author left it
+        if (entities_[i].props.hinge()) hinge_[i] = entities_[i].props.number("angle");
     for (size_t i = 0; i < entities_.size(); ++i)
         for (size_t j = 0; j < entities_.size(); ++j)
             for (const EntityTarget& t : entities_[j].props.targets) {
@@ -521,8 +652,12 @@ bool EntityWorld::call(const QString& function, int entity, const QString& event
 
 void EntityWorld::start(CollisionWorld& world) {
     world_ = &world;
-    for (AnimEntity& e : entities_)
+    for (AnimEntity& e : entities_) {
+        // A class that is not solid is not in the collision world at all: a func_trigger is walked straight
+        // through, and whether anything is inside it is worked out from its own geometry instead.
+        if (!e.props.solidClass()) continue;
         for (AnimPart& p : e.parts) p.body = world.addBody(state_.defs[p.def].mesh, state_.instances[p.instance].xf);
+    }
     engine_ = std::make_unique<QJSEngine>();
     watchdog_ = std::make_unique<Watchdog>(engine_.get());
     bridge_ = std::make_unique<ScriptBridge>(this);
@@ -551,6 +686,13 @@ void EntityWorld::start(CollisionWorld& world) {
         QJSValue names = engine_->newArray((uint)e.states.size());
         for (int k = 0; k < (int)e.states.size(); ++k) names.setProperty((quint32)k, QString::fromStdString(e.states[k]));
         info.setProperty(QStringLiteral("states"), names);
+        // Its class settings, as the file has them, plus every default the class declares.
+        QJSValue settings = engine_->newObject();
+        if (const EntityClass* cls = entityClass(e.props.classname))
+            for (const ClassProperty& prop : cls->properties)
+                settings.setProperty(QString::fromStdString(prop.key), QString::fromStdString(e.props.text(prop.key)));
+        for (const auto& [key, value] : e.props.settings) settings.setProperty(QString::fromStdString(key), QString::fromStdString(value));
+        info.setProperty(QStringLiteral("settings"), settings);
         add.call({i, info});
     }
     // All entities exist before any script runs: find() sees them all.
@@ -574,6 +716,15 @@ void EntityWorld::start(CollisionWorld& world) {
 
 void EntityWorld::update(double dt) {
     if (!engine_) return;
+    now_ += dt;
+    // A func_trigger with a delay: its event comes due now.
+    if (!later_.empty()) {
+        std::vector<Later> due;
+        auto it = std::stable_partition(later_.begin(), later_.end(), [this](const Later& l) { return l.at > now_; });
+        due.assign(it, later_.end());
+        later_.erase(it, later_.end());
+        for (const Later& l : due) call(QStringLiteral("__event"), l.entity, l.event);
+    }
     Watchdog::Scope scope(*watchdog_);
     QJSValue fn = engine_->globalObject().property(QStringLiteral("__update"));
     const QJSValue r = fn.call({dt});
@@ -584,6 +735,143 @@ void EntityWorld::update(double dt) {
 
 void EntityWorld::use(int i) {
     if (usable(i)) call(QStringLiteral("__event"), i, QStringLiteral("use"));
+}
+
+bool EntityWorld::contains(int i, const Vec3& point) const {
+    if (i < 0 || i >= count()) return false;
+    const AnimEntity& e = entities_[i];
+    for (const AnimPart& p : e.parts) {
+        const Mesh& m = state_.defs[p.def].mesh;
+        if (m.vertices.empty()) continue;
+        // In the part's own coordinates, inside the box its geometry fills. A trigger is drawn as a box; a
+        // stranger shape is taken as the box around it, which is what Hammer does too.
+        const Mat4 inv = state_.instances[p.instance].xf.inverted();
+        const Vec3 local = inv.transformPoint(point);
+        Vec3 lo(1e300, 1e300, 1e300), hi(-1e300, -1e300, -1e300);
+        for (const Vertex& v : m.vertices) {
+            lo = Vec3(std::min(lo.x, v.p.x), std::min(lo.y, v.p.y), std::min(lo.z, v.p.z));
+            hi = Vec3(std::max(hi.x, v.p.x), std::max(hi.y, v.p.y), std::max(hi.z, v.p.z));
+        }
+        if (local.x >= lo.x && local.x <= hi.x && local.y >= lo.y && local.y <= hi.y &&
+            local.z >= lo.z && local.z <= hi.z)
+            return true;
+    }
+    return false;
+}
+
+void EntityWorld::setInside(int i, bool inside) {
+    if (i < 0 || i >= count() || (bool)inside_[i] == inside) return;
+    inside_[i] = inside;
+    if (!entities_[i].props.flag("enabled")) return;
+    if (inside && entities_[i].props.flag("once") && fired_[i]) return;
+    if (inside) fired_[i] = 1;
+    const QString event = inside ? QStringLiteral("enter") : QStringLiteral("leave");
+    if (const double delay = entities_[i].props.number("delay"); delay > 0) later_.push_back({i, event, now_ + delay});
+    else call(QStringLiteral("__event"), i, event);
+}
+
+// ---- func_hinge: a part that turns on an axis ----
+
+double EntityWorld::hingeAngle(int i) const {
+    return i >= 0 && i < count() ? hinge_[i] : 0;
+}
+
+double EntityWorld::setHingeAngle(int i, double degrees, bool tellScript) {
+    if (i < 0 || i >= count() || !entities_[i].props.hinge()) return 0;
+    AnimEntity& e = entities_[i];
+    double want = degrees;
+    const bool hitEnd = clampHinge(e.props, want);
+    const double was = hinge_[i];
+    if (want == was && !hitEnd) return was;
+    hinge_[i] = want;
+    // Turn the geometry, then tell the collision world where its parts went.
+    placeHinge(state_, e, want);
+    if (world_)
+        for (const AnimPart& p : e.parts)
+            if (p.body >= 0) world_->setBodyTransform(p.body, state_.instances[p.instance].xf);
+    if (!inPhysics_) physics_.wakeAll();   // something turned: what rests on it may have to follow
+    if (!tellScript) return want;
+    // Its script hears what happened, in the order it happened.
+    if (want != was) {
+        const double clicks = entities_[i].props.number("detents");
+        if (clicks > 0) {
+            const double step = 360.0 / clicks;
+            if (std::floor(want / step) != std::floor(was / step)) call(QStringLiteral("__event"), i, QStringLiteral("detent"));
+        }
+        call(QStringLiteral("__event"), i, QStringLiteral("turn"));
+    }
+    if (hitEnd) call(QStringLiteral("__event"), i, QStringLiteral("endstop"));
+    return want;
+}
+
+// ---- sounds: described here, played by whoever plays the world ----
+
+Vec3 EntityWorld::entityPosition(int i) const {
+    if (i < 0 || i >= count()) return Vec3();
+    const AnimEntity& e = entities_[i];
+    // A point entity has no parts: it is where it was put.
+    if (e.parts.empty())
+        return e.source != kNone && e.source < (Id)state_.instances.size()
+                   ? state_.instances[e.source].xf.transformPoint(Vec3())
+                   : Vec3();
+    Vec3 sum;
+    int n = 0;
+    for (const AnimPart& p : e.parts) {
+        sum = sum + state_.instances[p.instance].xf.transformPoint(Vec3());
+        ++n;
+    }
+    return n ? sum * (1.0 / n) : Vec3();
+}
+
+void EntityWorld::addSound(const SoundRequest& s) {
+    if (sounds_.size() < 256) sounds_.push_back(s);   // a script in a loop must not eat the memory
+}
+
+std::vector<SoundRequest> EntityWorld::takeSounds() {
+    std::vector<SoundRequest> out;
+    out.swap(sounds_);
+    return out;
+}
+
+// ---- settings and the entity's own store ----
+
+std::string EntityWorld::setting(int i, const std::string& key) const {
+    return i >= 0 && i < count() ? entities_[i].props.text(key) : std::string();
+}
+
+double EntityWorld::settingNumber(int i, const char* key, double fallback) const {
+    if (i < 0 || i >= count()) return fallback;
+    const EntityClass* cls = entityClass(entities_[i].props.classname);
+    if (!cls || !cls->property(key)) return fallback;   // the class does not have such a setting
+    return entities_[i].props.number(key);
+}
+
+bool EntityWorld::settingFlag(int i, const char* key, bool fallback) const {
+    if (i < 0 || i >= count()) return fallback;
+    const EntityClass* cls = entityClass(entities_[i].props.classname);
+    if (!cls || !cls->property(key)) return fallback;
+    return entities_[i].props.flag(key);
+}
+
+void EntityWorld::setSetting(int i, const std::string& key, const std::string& value) {
+    if (i < 0 || i >= count()) return;
+    entities_[i].props.setText(key, value);
+}
+
+void EntityWorld::store(int i, const std::string& key, const std::string& json) {
+    if (i < 0 || i >= count() || key.empty()) return;
+    if (json.empty()) {
+        store_[i].erase(key);
+        return;
+    }
+    if (store_[i].size() >= 64 && !store_[i].count(key)) return;   // a script must not grow it without end
+    store_[i][key] = json.substr(0, 64 * 1024);
+}
+
+std::string EntityWorld::recall(int i, const std::string& key) const {
+    if (i < 0 || i >= count()) return {};
+    const auto it = store_[i].find(key);
+    return it == store_[i].end() ? std::string() : it->second;
 }
 
 void EntityWorld::setTouching(int i, bool touching) {
