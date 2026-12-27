@@ -64,6 +64,8 @@ The zip is not encrypted: whoever has the game can take its levels, pages and so
 A level keeps what is needed to play it; bones, the Animator's timeline and guides are left out. Saves are kept under the game's `id` in
 `~/.local/share/forma-games` or `%APPDATA%\FormaGames`; keep the `id` and players keep them.
 
+An `.AppImage` made on Windows must be made executable on Linux (`chmod +x`): Windows keeps no such permission.
+
 The `.exe` is not signed, so Windows may ask before it starts a downloaded one; signing it afterwards with `signtool` keeps it working
 as long as the signature is under 250 KB.
 

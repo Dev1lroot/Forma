@@ -1022,8 +1022,16 @@ int runSelfTest(MainWindow& w) {
             QImage aliased = vp->grabFramebuffer();
             d.check(!doc.style.antialiasing && diffCount(base, aliased, nullptr) > 100, "antialiasing can be switched off");
             aa->trigger();
-            // (a few pixels may differ under some software renderers: at most 0.1 %)
-            d.check(diffCount(base, vp->grabFramebuffer(), nullptr) <= base.width() * base.height() / 1000,
+            // (under software renderers a face may come back a shade lighter or darker, up to 8 of 255, which nobody sees:
+            // only what differs by more than 10 counts, and at most 0.1 % of the picture)
+            const QImage back = vp->grabFramebuffer();
+            int seen = 0;
+            for (int y = 0; y < base.height(); ++y)
+                for (int x = 0; x < base.width(); ++x) {
+                    const QRgb p = base.pixel(x, y), q = back.pixel(x, y);
+                    seen += std::max({std::abs(qRed(p) - qRed(q)), std::abs(qGreen(p) - qGreen(q)), std::abs(qBlue(p) - qBlue(q))}) > 10;
+                }
+            d.check(back.size() == base.size() && seen <= base.width() * base.height() / 1000,
                     "toggling both back restores the frame");
         }
     }

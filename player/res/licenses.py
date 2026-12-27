@@ -9,12 +9,16 @@ os.makedirs(out)
 read = lambda f: open(f, encoding="utf-8", errors="replace").read().strip()
 
 shutil.copy(forma + "/LICENSE", out + "/AGPL-3.0.txt")
-open(out + "/README.txt", "w").write("""The program that runs this game is the Forma game player: Forma, Animus and Raccoon, by Dev1lroot.
+def commit(root):   # (which source, exactly)
+    r = subprocess.run(["git", "-C", root, "rev-parse", "HEAD"], capture_output=True, text=True)
+    return r.stdout.strip() or "main"
+
+open(out + "/README.txt", "w").write(f"""The program that runs this game is the Forma game player: Forma, Animus and Raccoon, by Dev1lroot.
 They are free software under the GNU Affero General Public License, version 3 or later (AGPL-3.0.txt). Their source:
 
-  https://github.com/Dev1lroot/Forma    (the player: player/)
-  https://github.com/Dev1lroot/Animus
-  https://github.com/Dev1lroot/Raccoon
+  https://github.com/Dev1lroot/Forma/tree/{commit(forma)}    (the player: player/)
+  https://github.com/Dev1lroot/Animus/tree/{commit(forma + "/../Animus")}
+  https://github.com/Dev1lroot/Raccoon/tree/{commit(raccoon)}
 
 The other files here are the licences of the libraries inside it. The game's own levels, pages, pictures and sounds
 belong to whoever made them, under the terms that they give.

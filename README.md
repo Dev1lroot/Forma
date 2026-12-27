@@ -31,8 +31,24 @@ code, formats or artwork); models are stored as open, documented JSON.
 **[Animation tutorial →](ANIMATION.md)** ·
 **[Examples: animations, scripts, a Spatia world →](examples/README.md)** ·
 **[Gears: meshing gears, racks and bevel pairs →](GEARS.md)** ·
+**[Games: levels and an HTML HUD into one file →](docs/GAMES.md)** ·
 **[API: drive Forma from scripts and agents →](API.md)** ·
 **[Downloads (Linux AppImage, Windows) →](https://github.com/Dev1lroot/Forma/releases)**
+
+## New in 0.6.0
+
+- **Make games:** Build → Game Creator Companion packs your levels and a HUD written in HTML, CSS and
+  JavaScript into a game of one file, a Windows `.exe` or a Linux `.AppImage`, with everything inside
+  ([docs/GAMES.md](docs/GAMES.md)).
+- **Entities with more to them:** point entities stand in a level without any geometry, scripts play sounds, turn hinges and
+  watch triggers, and talk to a game's HUD. Placing a point entity no longer crashes.
+- **Stairs** (Draw → Stairs): straight, L- and U-shaped, spiral and curved, with railings, checked by a
+  building standard; or made from a ramp you have drawn.
+- **Mechanisms and flights:** Simulate Mechanism works out gears, springs, cams and screws with real stiffness and friction;
+  Ballistics, flights with drag and wind.
+- **Password protection** for scenes (AES-256-GCM), and **checkpoints** to go back to.
+- **Much less memory** for undo, solid tools on any closed model, faster STL and 3MF import, and crash
+  reports that say what happened.
 
 ## New in 0.5.3
 

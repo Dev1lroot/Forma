@@ -30,6 +30,7 @@ Section "Forma" SecMain
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateDirectory "$SMPROGRAMS\Forma"
   CreateShortcut "$SMPROGRAMS\Forma\Forma.lnk" "$INSTDIR\bin\forma.exe" "" "$INSTDIR\forma.ico"
+  CreateShortcut "$SMPROGRAMS\Forma\Game Creator Companion.lnk" "$INSTDIR\bin\forma-game-creator.exe" "" "$INSTDIR\forma.ico"
   CreateShortcut "$SMPROGRAMS\Forma\Uninstall Forma.lnk" "$INSTDIR\Uninstall.exe"
   CreateShortcut "$DESKTOP\Forma.lnk" "$INSTDIR\bin\forma.exe" "" "$INSTDIR\forma.ico"
   ; .scena, .forma, .materia and .spina files (and .gsketch, from before the rename) open in Forma

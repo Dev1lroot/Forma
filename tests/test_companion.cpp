@@ -89,7 +89,11 @@ int main(int argc, char** argv) {
     if (!playerFor(GameTarget::Windows).isEmpty() && !playerFor(GameTarget::Linux).isEmpty()) {
         CHECK(w.build(dir.path(), true, true));
         CHECK(QFileInfo(dir.filePath(gameFileName(w.project(), GameTarget::Windows))).size() > 20'000'000);
+#ifdef Q_OS_WIN   // (Windows' file systems keep no such permission)
+        CHECK(QFileInfo(dir.filePath(gameFileName(w.project(), GameTarget::Linux))).size() > 5'000'000);
+#else
         CHECK(QFileInfo(dir.filePath(gameFileName(w.project(), GameTarget::Linux))).isExecutable());
+#endif
         if (qEnvironmentVariableIsSet("FORMA_TEST_PLAY")) {
             CHECK(w.play());
             auto* log = w.findChild<QPlainTextEdit*>();

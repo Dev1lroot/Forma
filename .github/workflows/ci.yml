@@ -13,7 +13,61 @@ permissions:
   contents: write
 
 jobs:
+  # The game players (player/) the Game Creator Companion makes games with, for both systems: Raccoon and MinGW take a
+  # while, so what was built is kept until one of its sources changes.
+  players:
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    env:
+      RACCOON_REF: 5fc662b   # (Raccoon's embed crate; its commit, so that a build is the same tomorrow)
+    steps:
+      - name: Install dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git curl build-essential cmake pkg-config zstd \
+            python3 python3-pip python3-pil squashfs-tools g++-mingw-w64-x86-64-posix binutils-mingw-w64-x86-64 libclang-dev \
+            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libwayland-dev libxkbcommon-dev wayland-protocols
+      - uses: actions/checkout@v4
+        with:
+          path: Forma
+      - name: Animus and Raccoon beside Forma
+        id: sources
+        run: |
+          git clone -q --depth 1 https://github.com/Dev1lroot/Animus.git
+          git clone -q https://github.com/Dev1lroot/Raccoon.git
+          git -C Raccoon checkout -q "$RACCOON_REF"
+          echo "key=$(git -C Animus rev-parse --short HEAD)-$(git -C Raccoon rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: Forma/build/share/Forma/players
+          key: players-${{ steps.sources.outputs.key }}-${{ hashFiles('Forma/player/**', 'Forma/src/io/EntityPrelude.h', 'Forma/tools/build-players.sh', 'Forma/CMakeLists.txt', 'Forma/packaging/forma.png') }}
+      - name: Tools
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.92.0 \
+            --target x86_64-pc-windows-gnu --target x86_64-unknown-linux-gnu
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          T=Raccoon/builds/.tools; mkdir -p $T/zigbin
+          python3 -m pip install -q --target $T/zig ziglang==0.17.1
+          python3 -m pip install -q --target $T/zigbuild cargo-zigbuild==0.25.1
+          ln -s ../zig/ziglang/zig $T/zigbin/zig
+          ln -s zigbuild/bin $T/bin
+          curl -fsSL -o $T/runtime-x86_64 https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
+      - name: Build the players
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: Forma/tools/build-players.sh
+      - name: Pack them (an artifact keeps no permissions)
+        run: tar -C Forma/build/share/Forma -czf players.tar.gz players
+      - uses: actions/upload-artifact@v4
+        with:
+          name: players
+          path: players.tar.gz
+
   linux:
+    needs: players
     # Built on Ubuntu 26.04 (the project's platform), in a container.
     runs-on: ubuntu-latest
     container: ubuntu:26.04
@@ -24,6 +78,7 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates git wget file xvfb xauth \
+            python3 python3-pil \
             build-essential cmake ninja-build zlib1g-dev libssl-dev pkg-config \
             qt6-base-dev qt6-base-dev-tools qt6-declarative-dev libqt6opengl6-dev \
             qt6-image-formats-plugins qt6-svg-plugins qt6-wayland libxcb-cursor0 weston libgl1-mesa-dev libegl1-mesa-dev libgl1-mesa-dri
@@ -31,6 +86,11 @@ jobs:
           apt-get install -y --no-install-recommends qt6-svg-dev || apt-get install -y --no-install-recommends libqt6svg6-dev
 
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: players
+      - name: The game players
+        run: mkdir -p build/share/Forma && tar -C build/share/Forma -xzf players.tar.gz
 
       - name: Configure
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBDIR=lib
@@ -60,6 +120,7 @@ jobs:
           path: build/Forma-*.AppImage
 
   windows:
+    needs: players
     runs-on: windows-latest
     defaults:
       run:
@@ -86,6 +147,12 @@ jobs:
             mingw-w64-ucrt-x86_64-qt6-tools
             mingw-w64-ucrt-x86_64-mesa
             mingw-w64-ucrt-x86_64-nsis
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: players
+      - name: The game players
+        run: mkdir -p build/share/Forma && tar -C build/share/Forma -xzf players.tar.gz
 
       - name: Configure
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -136,6 +203,12 @@ jobs:
             -DOUTFILE="$(cygpath -w "$PWD/dist/Forma-${VERSION}-windows-x64-setup.exe")" packaging/windows/installer.nsi
           ls -la dist
           "$DIST/bin/forma.exe" --version
+          # The packaged Companion makes a game, for both systems.
+          G=$("$DIST/bin/forma-game-creator.exe" --create "$PWD/try" Try | tail -1 | tr -d '\r')
+          cp examples/scripting/lift.scena try/levels/
+          sed -i 's|"levels": \[|"levels": [{"name": "lift", "file": "levels/lift.scena"}|' try/try.formagame
+          "$DIST/bin/forma-game-creator.exe" --build try/try.formagame --windows try/Try.exe --linux try/Try.AppImage
+          ls -la try/Try.exe try/Try.AppImage
 
       - uses: actions/upload-artifact@v4
         with:
@@ -157,6 +230,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" artifacts/*/* \
+          files=(artifacts/linux/* artifacts/windows/*)
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then exit 0; fi   # (published from a draft: it has them)
+          gh release create "$GITHUB_REF_NAME" "${files[@]}" \
             --title "Forma ${GITHUB_REF_NAME#v}" \
             --notes-file packaging/release-notes.md --prerelease

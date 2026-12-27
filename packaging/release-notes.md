@@ -12,8 +12,10 @@ See the [README](https://github.com/Dev1lroot/Forma#readme) and the
 - **Windows (64-bit):** `Forma-*-windows-x64-setup.exe` installs it (Start menu,
   desktop shortcut, opens .scena and .forma files); or unpack `Forma-*-windows-x64.zip`
   anywhere and run `bin\forma.exe`. Needs a graphics driver with OpenGL 3.3.
+- Both have the Game Creator Companion (Build menu; on Windows in the Start menu too). The games it makes run on 64-bit
+  Windows 10 and later, and on Linux with glibc 2.31 or later.
 
-### Next
+### New in 0.6.0
 - **Games:** Build > Game Creator Companion, a program of its own, packs levels and a HUD in HTML, CSS and JavaScript into a game of one
   file, a Windows `.exe` or a Linux `.AppImage` ([docs/GAMES.md](https://github.com/Dev1lroot/Forma/blob/main/docs/GAMES.md)).
 - **Fixed:** Forma crashed when a point entity was placed with the Hierarchy or the entity settings open.
