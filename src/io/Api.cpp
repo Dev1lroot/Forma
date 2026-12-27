@@ -331,7 +331,9 @@ QJsonObject instanceJson(const ModelState& st, Id i) {
     QJsonObject o;
     o["id"] = i;
     o["component"] = I.def;
-    o["name"] = QString::fromStdString(st.defs[I.def].name);
+    o["name"] = QString::fromStdString(hasDefinition(st, i) ? st.defs[I.def].name : instanceName(st, i));
+    if (I.entity.isEntity()) o["class"] = QString::fromStdString(I.entity.classname);
+    if (isPointInstance(st, i)) o["point"] = true;   // (no component: "component" is -1)
     o["transform"] = fromMat(I.xf);
     o["parent"] = I.parent;
     if (I.hidden) o["hidden"] = true;
@@ -789,6 +791,7 @@ void Api::addBuiltins() {
     auto treeOf = [&d](const QJsonValue& v, QString* err) -> std::unique_ptr<TriangleTree> {
         const Id i = v.toInt(-1);
         if (!validInstance(d.state, i)) return *err = "no such instance", nullptr;
+        if (!hasDefinition(d.state, i)) return *err = "the instance is a point entity: it has no geometry", nullptr;
         auto t = std::make_unique<TriangleTree>(d.state.defs[d.state.instances[i].def].mesh, instanceWorldXf(d.state, i));
         if (t->empty()) return *err = "the instance has no faces of its own", nullptr;
         return t;
@@ -1415,13 +1418,13 @@ void Api::addBuiltins() {
         d.selection.clear();
         return QJsonValue(true);
     });
-    ed("instance.set", "{id, hidden?, locked?, name?}", "Hides/locks an instance; name renames its component.", [&d](const QJsonObject& p, QString* err) {
+    ed("instance.set", "{id, hidden?, locked?, name?}", "Hides/locks an instance; name renames its component (a point entity: what targets call it).", [&d](const QJsonObject& p, QString* err) {
         const Id i = p["id"].toInt(-1);
         if (!validInstance(d.state, i)) return *err = "no such instance", QJsonValue();
         Instance& I = d.state.instances[i];
         if (p.contains("hidden")) I.hidden = p["hidden"].toBool();
         if (p.contains("locked")) I.locked = p["locked"].toBool();
-        if (p.contains("name")) d.state.defs[I.def].name = p["name"].toString().toStdString();
+        if (p.contains("name")) (hasDefinition(d.state, i) ? d.state.defs[I.def].name : I.entity.targetname) = p["name"].toString().toStdString();
         return QJsonValue(instanceJson(d.state, i));
     });
     // -- solids
@@ -1430,6 +1433,7 @@ void Api::addBuiltins() {
        [&d](const QJsonObject& p, QString* err) {
            const Id i = p["id"].toInt(-1);
            if (!validInstance(d.state, i)) return *err = "no such instance", QJsonValue();
+           if (!hasDefinition(d.state, i)) return *err = "the instance is a point entity: it has no geometry", QJsonValue();
            const Mesh& m = d.state.defs[d.state.instances[i].def].mesh;
            std::string why;
            const bool solid = isSolid(m, &why);

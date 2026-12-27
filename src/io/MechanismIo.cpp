@@ -87,7 +87,7 @@ bool mechanismFromJson(const ModelState& st, const QJsonObject& j, MechanismSetu
         Mat4 xf;
         const ComponentDef* def = nullptr;
         if (inst != kNone) {
-            if (inst < 0 || inst >= (Id)st.instances.size() || !st.instances[inst].alive || st.instances[inst].parent != kNone)
+            if (!hasDefinition(st, inst) || st.instances[inst].parent != kNone)
                 return fail(error, QStringLiteral("axis %1: no such component at the top of the model").arg(i));
             P.instance = inst;
             xf = instanceWorldXf(st, inst);

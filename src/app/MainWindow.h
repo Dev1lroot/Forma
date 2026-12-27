@@ -227,6 +227,7 @@ private:
     void editComponent();
     void traceImage();
     void runEffect(const EffectDef& def, bool repeat);
+    void openGameCreator();   // Build menu: the Game Creator Companion, with the open model as a level
     void launchGame(const Vec3& feet, double yaw, bool native = false);
     void about();
     void showShortcuts();

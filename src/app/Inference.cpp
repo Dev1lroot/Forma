@@ -1076,15 +1076,13 @@ Id InferenceEngine::pickPointEntity(double px, double py, double tolPx) const {
     if (!doc_.style.showObjects) return kNone;
     Id best = kNone;
     double bestD = tolPx;
-    const auto& ins = doc_.state.instances;
-    for (Id i = 0; i < (Id)ins.size(); ++i) {
-        if (!ins[i].alive || ins[i].hidden || ins[i].locked) continue;
-        if (!ins[i].entity.pointEntity() || ins[i].def >= 0) continue;
+    for (const PlacedPoint& p : placedPoints(doc_.state)) {
+        if (!p.active || doc_.state.instances[p.inst].locked) continue;   // (one inside a component is picked with it open)
         double x, y;
-        if (!cam_.project(ins[i].xf.transformPoint(Vec3()), x, y)) continue;
+        if (!cam_.project(p.xf.transformPoint(Vec3()), x, y)) continue;
         if (const double d = std::hypot(x - px, y - py); d < bestD) {
             bestD = d;
-            best = i;
+            best = p.inst;
         }
     }
     return best;

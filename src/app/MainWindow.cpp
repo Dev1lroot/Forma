@@ -1073,6 +1073,11 @@ void MainWindow::buildMenus() {
     win->addAction(acts_["materialeditor"]);
     win->addAction(acts_["prefabbrowser"]);
 
+    QMenu* build = menuBar()->addMenu(QStringLiteral("&Build"));
+    build->setObjectName(QStringLiteral("BuildMenu"));
+    QAction* creator = build->addAction(QStringLiteral("&Game Creator Companion…"), this, [this] { openGameCreator(); });
+    creator->setObjectName(QStringLiteral("gamecreator"));
+    creator->setStatusTip(QStringLiteral("Pack levels and an HTML HUD into a game of one file: a Windows .exe or a Linux .AppImage."));
     collabMenu_ = menuBar()->addMenu(QStringLiteral("&Collaborate"));
     QMenu* help = menuBar()->addMenu(QStringLiteral("&Help"));
     help->addAction(acts_["instructor"]);
@@ -1410,12 +1415,12 @@ void MainWindow::onSelectionChanged() {
     const bool instances = !doc_.selection.instances.empty();
     acts_["makecomponent"]->setEnabled(geometry || instances);
     acts_["saveprefab"]->setEnabled(geometry || instances);
-    acts_["editcomponent"]->setEnabled(doc_.selection.instances.size() == 1);
+    acts_["editcomponent"]->setEnabled(doc_.selection.instances.size() == 1 && hasDefinition(doc_.state, *doc_.selection.instances.begin()));
     acts_["entityprops"]->setEnabled(doc_.selection.instances.size() == 1 || doc_.editingComponent());
     acts_["closecomponent"]->setEnabled(doc_.editingComponent());
     acts_["explode"]->setEnabled(instances);
     bool shared = false;
-    for (Id i : doc_.selection.instances) shared = shared || instanceCount(doc_.state, doc_.state.instances[i].def) > 1;
+    for (Id i : doc_.selection.instances) shared = shared || (hasDefinition(doc_.state, i) && instanceCount(doc_.state, doc_.state.instances[i].def) > 1);
     acts_["makeunique"]->setEnabled(shared);
     viewport_->update();
 }
@@ -2755,7 +2760,16 @@ void MainWindow::paste() {
     // Components: reuse a definition with the same identity so pasted copies
     // stay linked to the originals. Materials merge on the way in.
     for (const Instance& in : c.instances) {
-        if (in.parent != kNone || in.def < 0 || in.def >= (Id)c.defs.size()) continue;
+        if (in.parent != kNone) continue;
+        if (in.def < 0 && in.entity.isEntity()) {   // (a point entity: no component to bring)
+            Instance ni = in;
+            ni.parent = doc_.state.activeDef();
+            ni.alive = true;
+            doc_.state.instances.push_back(ni);
+            sel.instances.insert((Id)doc_.state.instances.size() - 1);
+            continue;
+        }
+        if (in.def < 0 || in.def >= (Id)c.defs.size()) continue;
         const Id d = importDefinition(doc_, c, in.def);
         if (d == kNone) continue;
         if (!canPlaceInActive(doc_.state, d)) {
@@ -3216,6 +3230,22 @@ void MainWindow::runEffect(const EffectDef& def, bool repeat) {
     viewport_->update();
 }
 
+// The Game Creator Companion (companion/): a program of its own, beside this one. The model open here goes with it as
+// a level, from its file: so it is saved first.
+void MainWindow::openGameCreator() {
+    QString program = QCoreApplication::applicationDirPath() + QStringLiteral("/forma-game-creator");
+#ifdef Q_OS_WIN
+    program += QStringLiteral(".exe");
+#endif
+    QStringList args;
+    if (!maybeSave()) return;
+    const QString model = QString::fromStdString(doc_.filePath);
+    if (model.endsWith(QLatin1String(".scena"), Qt::CaseInsensitive) || model.endsWith(QLatin1String(".forma"), Qt::CaseInsensitive))
+        args << QStringLiteral("--level") << QFileInfo(model).absoluteFilePath();
+    if (!QProcess::startDetached(program, args))
+        QMessageBox::warning(this, QStringLiteral("Game Creator Companion"), QStringLiteral("The Game Creator Companion could not be started: %1").arg(program));
+}
+
 void MainWindow::launchGame(const Vec3& feet, double yaw, bool native) {
     if (game_) {
         game_->disconnect(this);
@@ -3366,7 +3396,7 @@ void MainWindow::makeComponent() {
 }
 
 QString MainWindow::savePrefabOf(Id instance, const QString& name) {
-    if (instance < 0 || instance >= (Id)doc_.state.instances.size() || !doc_.state.instances[instance].alive) return {};
+    if (!hasDefinition(doc_.state, instance)) return {};
     const Id def = doc_.state.instances[instance].def;
     const QImage thumb = OffscreenRenderer::instance().modelThumbnail(extractDefinition(doc_.state, def), 256);
     QString err;
@@ -3383,6 +3413,12 @@ QString MainWindow::savePrefabOf(Id instance, const QString& name) {
 void MainWindow::saveAsPrefab() {
     viewport_->cancelTool();
     Selection s = doc_.selection;
+    // A point entity is no component, so no prefab by itself: one in a group is saved with the group.
+    std::erase_if(s.instances, [&](Id i) { return !hasDefinition(doc_.state, i); });
+    if (s.instances.empty() && s.faces.empty() && s.edges.empty()) {
+        statusLabel_->setText(QStringLiteral("Group a point entity (Make Component) to save it as a prefab."));
+        return;
+    }
     QString suggested = QStringLiteral("Prefab");
     std::set<Id> defs;
     for (Id i : s.instances) defs.insert(doc_.state.instances[i].def);
@@ -4326,7 +4362,10 @@ void MainWindow::contextMenu(const QPoint& globalPos, const PickResult& pick) {
     QMenu menu(this);
     const bool geometry = !s.faces.empty() || !s.edges.empty();
     if (!s.instances.empty()) {
-        if (s.instances.size() == 1) {
+        if (s.instances.size() == 1 && !hasDefinition(doc_.state, *s.instances.begin())) {
+            menu.addSection(QStringLiteral("Point Entity: %1").arg(QString::fromStdString(instanceName(doc_.state, *s.instances.begin()))));
+            menu.addAction(acts_["entityprops"]);
+        } else if (s.instances.size() == 1) {
             const ComponentDef& d = doc_.state.defs[doc_.state.instances[*s.instances.begin()].def];
             menu.addSection(QStringLiteral("Component: %1").arg(QString::fromStdString(d.name)));
             menu.addAction(acts_["editcomponent"]);

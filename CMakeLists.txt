@@ -53,8 +53,10 @@ add_library(forma_io SHARED
   src/io/AssetLibrary.h src/io/AssetLibrary.cpp
   src/io/ArchMaterials.h src/io/ArchMaterials.cpp
   src/io/SurfaceLibrary.h src/io/SurfaceLibrary.cpp
-  src/io/EntityScript.h src/io/EntityScript.cpp
+  src/io/EntityScript.h src/io/EntityScript.cpp src/io/EntityPrelude.h
   src/io/Api.h src/io/Api.cpp
+  src/io/Checkpoints.h src/io/Checkpoints.cpp
+  src/io/Measure.h src/io/Measure.cpp
   src/io/GearTag.h src/io/GearTag.cpp
   src/io/MechanismIo.h src/io/MechanismIo.cpp
   src/io/Session.h src/io/Session.cpp
@@ -104,7 +106,7 @@ add_executable(forma
   src/app/Viewport.h src/app/Viewport.cpp
   src/app/Icons.h src/app/Icons.cpp
   src/app/Panels.h src/app/Panels.cpp
-  src/app/MainWindow.h src/app/MainWindow.cpp src/app/BusyWindow.h src/app/BusyWindow.cpp src/app/ShapePreview.h src/app/ShapePreview.cpp src/app/GearUpDialog.h src/app/GearUpDialog.cpp src/app/MechanismDialog.h src/app/MechanismDialog.cpp src/app/I18n.h src/app/I18n.cpp src/app/DockTitle.h src/app/DockTitle.cpp src/app/BakeDialog.h src/app/BakeDialog.cpp src/app/BakeMaterialsDialog.h src/app/BakeMaterialsDialog.cpp
+  src/app/MainWindow.h src/app/MainWindow.cpp src/app/BusyWindow.h src/app/BusyWindow.cpp src/app/ShapePreview.h src/app/ShapePreview.cpp src/app/GearUpDialog.h src/app/GearUpDialog.cpp src/app/MechanismDialog.h src/app/MechanismDialog.cpp src/app/StairsDialog.h src/app/StairsDialog.cpp src/app/I18n.h src/app/I18n.cpp src/app/DockTitle.h src/app/DockTitle.cpp src/app/BakeDialog.h src/app/BakeDialog.cpp src/app/BakeMaterialsDialog.h src/app/BakeMaterialsDialog.cpp
   src/app/Plugins.h src/app/Plugins.cpp
   src/app/Collab.cpp
   src/app/RenderMenu.cpp
@@ -129,17 +131,41 @@ if(NOT WIN32)
   set_target_properties(forma PROPERTIES ENABLE_EXPORTS ON)
 endif()
 
+# ---- Game Creator Companion -----------------------------------------------------
+# A program of its own (companion/), started from Forma's Build menu: levels and a HUD packed into a game, one .exe or
+# .AppImage. The players it puts them in (player/) are built apart, for each system: tools/build-players.sh.
+add_executable(forma-game-creator
+  packaging/forma.qrc i18n/i18n.qrc companion/companion.qrc
+  companion/main.cpp
+  companion/GameProject.h companion/GameProject.cpp
+  companion/Packager.h companion/Packager.cpp
+  companion/CompanionWindow.h companion/CompanionWindow.cpp
+  src/app/Theme.h src/app/Theme.cpp src/app/I18n.h src/app/I18n.cpp src/app/Icons.h src/app/Icons.cpp
+)
+target_include_directories(forma-game-creator PRIVATE companion)
+target_link_libraries(forma-game-creator PRIVATE forma_io Qt6::Widgets Qt6::Svg)
+target_compile_options(forma-game-creator PRIVATE -Wall -Wextra)
+if(WIN32)
+  target_sources(forma-game-creator PRIVATE packaging/forma.rc)
+  set_target_properties(forma-game-creator PROPERTIES WIN32_EXECUTABLE ON)
+endif()
+install(FILES packaging/forma-game-creator.desktop DESTINATION share/applications)
+install(DIRECTORY "${CMAKE_BINARY_DIR}/share/Forma/players" DESTINATION share/Forma USE_SOURCE_PERMISSIONS OPTIONAL)
+if(NOT EXISTS "${CMAKE_BINARY_DIR}/share/Forma/players")
+  message(STATUS "Game Creator Companion: no game players yet (tools/build-players.sh makes them); it cannot build games without")
+endif()
+
 # Installing over a Forma that is running: the old files are removed first, never written over. A program keeps
 # running from what it loaded (the old file lives on until it closes), where overwriting a library it has loaded
 # crashes it; and a copy that failed halfway cannot be left looking "up to date".
 install(CODE [[
-  file(GLOB _old "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/bin/forma" "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/lib*/libforma_*"
+  file(GLOB _old "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/bin/forma" "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/bin/forma-game-creator" "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/lib*/libforma_*"
                  "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/lib*/forma/plugins/*")
   if(_old)
     file(REMOVE ${_old})
   endif()
 ]])
-install(TARGETS forma RUNTIME DESTINATION bin)
+install(TARGETS forma forma-game-creator RUNTIME DESTINATION bin)
 # Windows' Explorer: previews of .scena, .forma and .materia (src/shell; the installer registers it). No Qt, and the
 # compiler's runtime linked in: Explorer loads it into a process of its own, far from the program's folder.
 if(WIN32)
@@ -174,6 +200,7 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/plugins/packing/CMakeLists.txt)
 endif()
 # Jolt Physics, under Animus: its MIT licence goes with every copy
 install(FILES "${ANIMUS_LICENSES}" DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/forma RENAME JoltPhysics-LICENSE.txt)
+install(FILES "${ANIMUS_MANIFOLD_LICENSE}" DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/forma RENAME Manifold-LICENSE.txt)
 # The standard materials (ambientCG's, CC0: assets/materials, made by tools/make-materials.sh): in the Materials
 # library, from share/Forma/materials beside the program (AssetLibrary's assetDirs), installed and in the build folder
 file(GLOB FORMA_MATERIALS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/assets/materials/*.materia")
@@ -250,6 +277,20 @@ if(FORMA_BUILD_TESTS)
   add_executable(forma_api_tests tests/test_api.cpp)
   target_link_libraries(forma_api_tests PRIVATE forma_io)
   add_test(NAME api COMMAND forma_api_tests)
+
+  add_executable(forma_game_level tests/make_game_level.cpp)
+  target_link_libraries(forma_game_level PRIVATE forma_io)
+  add_executable(forma_companion_tests tests/test_companion.cpp packaging/forma.qrc i18n/i18n.qrc companion/companion.qrc
+    companion/GameProject.h companion/GameProject.cpp companion/Packager.h companion/Packager.cpp companion/CompanionWindow.h companion/CompanionWindow.cpp
+    src/app/Theme.h src/app/Theme.cpp src/app/I18n.h src/app/I18n.cpp src/app/Icons.h src/app/Icons.cpp)
+  target_include_directories(forma_companion_tests PRIVATE companion)
+  target_compile_definitions(forma_companion_tests PRIVATE FORMA_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+  target_link_libraries(forma_companion_tests PRIVATE forma_io Qt6::Widgets Qt6::Svg)
+  add_test(NAME companion COMMAND forma_companion_tests)
+  set_tests_properties(companion PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  # A game made and played, start to end (skipped, 77, without the players or a virtual screen)
+  add_test(NAME game COMMAND ${CMAKE_SOURCE_DIR}/player/tests/play.sh $<TARGET_FILE:forma-game-creator> $<TARGET_FILE:forma_game_level>)
+  set_tests_properties(game PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
 
   add_executable(forma_valve_tests tests/test_valve.cpp)
   target_link_libraries(forma_valve_tests PRIVATE forma_valve_format forma_io)

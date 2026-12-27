@@ -4,6 +4,7 @@
 
 #include "Viewport.h"
 #include "core/Animation.h"
+#include "core/Components.h"
 #include "core/EntityClass.h"
 #include "io/EntityScript.h"
 
@@ -354,7 +355,7 @@ void EntityProperties::setInstance(Id instance) {
     if (instance != inst_) applyScript(), applyShader();
     inst_ = instance;
     script_->clear();
-    shader_->clear();
+    if (shader_) shader_->clear();   // (there is one only while a class with a shader is shown)
     lastShader_.reset();
     refresh();
 }
@@ -660,14 +661,22 @@ void EntityProperties::refresh() {
     Instance* in = instance();
     ComponentDef* def = definition();
     setEnabled(in != nullptr);
-    if (!in || !def) {
+    const bool point = in && isPointInstance(doc_->state, inst_);   // (no component: no geometry, states or physics)
+    if (!in || (!def && !point)) {
         title_->setText(QStringLiteral("The component is gone."));
         updating_ = false;
         return;
     }
-    title_->setText(QString::fromStdString(def->name));
+    title_->setText(QString::fromStdString(point ? instanceName(doc_->state, inst_) : def->name));
     refreshPluginTabs();
     const EntityProps& e = in->entity;
+    // (the list offers what geometry can become; a point entity stays what it was put down as)
+    if (const int extra = class_->findData(QStringLiteral("point"), Qt::UserRole + 1); extra >= 0) class_->removeItem(extra);
+    if (point) {
+        class_->addItem(QString::fromStdString(e.classname), QString::fromStdString(e.classname));
+        class_->setItemData(class_->count() - 1, QStringLiteral("point"), Qt::UserRole + 1);
+    }
+    class_->setEnabled(!point);
     class_->setCurrentIndex(std::max(0, class_->findData(QString::fromStdString(e.classname))));
     if (!name_->hasFocus()) name_->setText(QString::fromStdString(e.targetname));
     const bool isEntity = e.isEntity();
@@ -676,7 +685,8 @@ void EntityProperties::refresh() {
     const EntityClass* cls = entityClass(e.classname);
     const bool scriptable = !cls || cls->scriptable;
     for (QWidget* w : std::initializer_list<QWidget*>{start_, preset_, script_}) w->setEnabled(isEntity && scriptable);
-    tabs_->setTabVisible(tabs_->indexOf(animationPage_), e.hasStates());
+    tabs_->setTabVisible(tabs_->indexOf(animationPage_), e.hasStates() && !point);
+    tabs_->setTabVisible(tabs_->indexOf(physicsPage_), !point);
     tabs_->setTabVisible(tabs_->indexOf(scriptsPage_), scriptable);
     refreshClassTab(e);
     physics_->setChecked(e.physics);
@@ -692,7 +702,9 @@ void EntityProperties::refresh() {
     states_->blockSignals(true);
     const QString currentState = states_->currentItem() ? states_->currentItem()->text() : QString();
     states_->clear();
-    for (const AnimState& s : def->states) {
+    static const std::vector<AnimState> kNoStates;
+    const std::vector<AnimState>& states = def ? def->states : kNoStates;
+    for (const AnimState& s : states) {
         const QString n = QString::fromStdString(s.name);
         start_->addItem(n);
         states_->addItem(n);
@@ -710,7 +722,9 @@ void EntityProperties::refresh() {
     record_->setToolTip(open ? QStringLiteral("Saves the geometry of the open component as a state")
                              : QStringLiteral("Open the component first: double-click it in the model"));
     fillPresets();
-    if (isEntity && def->states.size() < 2)
+    if (point || (isEntity && !e.hasStates()))
+        message_->clear();
+    else if (isEntity && states.size() < 2)
         message_->setText(open ? QStringLiteral("Press F5 to save this state, move or rotate the geometry, press F5 again.")
                                : QStringLiteral("It needs two states to move: double-click the component, press F5, move or rotate the geometry, press F5 again."));
     else if (message_->text().startsWith(QStringLiteral("Press F5")) || message_->text().startsWith(QStringLiteral("It needs")))
@@ -841,9 +855,7 @@ void EntityProperties::refreshSources() {
     addSource_->clear();
     if (!in) return;
     auto label = [&](Id i) {
-        const Instance& o = doc_->state.instances[i];
-        const QString name = QString::fromStdString(o.entity.targetname);
-        return name.isEmpty() ? QString::fromStdString(doc_->state.defs[o.def].name) : name;
+        return QString::fromStdString(instanceName(doc_->state, i));
     };
     const std::vector<Id> list = sources();
     for (Id s : list) {

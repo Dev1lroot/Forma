@@ -35,6 +35,11 @@
 //                   named front. Targets are looked up the same way.
 //   log(...)        prints to the terminal
 //   game.time       seconds since the start
+//   game.send(name, data)  game.on(name, fn)   messages to and from the HUD of a game made with the Companion
+//   game.set(key, value)   game.get(key, otherwise)   values kept from level to level, shared with the HUD
+//                   (game.on("set:" + key, fn): when the HUD changes one)
+//   game.level(name)  game.restart()  game.quit()   another level, this one again, the end
+//                   (in Game Mode, which has one level and no HUD, these do nothing)
 //   Easing names: linear, inQuad, outQuad, inOutQuad, inCubic, outCubic, inOutCubic,
 //   outBack, outBounce, outElastic
 //

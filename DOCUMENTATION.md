@@ -99,6 +99,39 @@ or a fine thread takes a moment, typing stays smooth; the shape before stays til
 one is there). **Place** leaves it right there, selected (Move takes it elsewhere), as one
 undo step; **Cancel** takes it away. A bevel gear made as a pair shows both, meshing.
 
+### Stairs (Draw → Stairs)
+
+**Stairs…** makes stairs from floor to floor, shown in the view as you choose:
+
+| | |
+|---|---|
+| ![L-shaped stairs](docs/media/stairs_l.png) | ![Spiral staircase](docs/media/stairs_spiral.png) |
+
+* **Shape:** straight (in several flights with landings), L- and U-shaped, three flights round an open well,
+  **spiral** round a column, or curved with an open middle; to the left or the right. Turns are on a landing or on
+  **winders**, whose centre is moved into the well so that their narrow ends are as wide as the standard asks.
+* **Standard:** the number of risers and the going (from one step's front edge to the next's) are worked out by it:
+  IBC and IRC (USA), Approved Document K (UK), DIN 18065 (Germany), ERP rules (France), SP 1.13130 (Russia), GB 50352
+  (China), CTE DB SUA (Spain), ISO 14122-3 (machinery), or simply comfortable steps (2 risers + going about 630 mm).
+  Any size can be typed instead. The dialog then lists what the standard does not allow: risers, goings, slope,
+  width, risers in a flight, winders, handrail height, headroom under a spiral's own turns. These are summaries to
+  design by, and not all a code asks for: check the one in force where you build.
+* **Last step level with the upper floor:** off, the last riser goes up to the floor itself (16 risers, 15 treads); on,
+  the stairs have a step at the floor's height.
+* **Built as:** solid to the floor, a sloping slab, treads on stringers (closed risers if you like), or treads alone.
+* **Railing:** a handrail on posts, balusters (never further apart than you say), or panels, on either side.
+
+**Stairs from Ramp…** (also on the right-click menu) puts stairs in the place of a ramp in the model. Select a component,
+or a face of loose geometry: a wedge, a sloping slab (the stairs get its thickness), a single sloping face, several
+slopes with landings between, or a curved ramp. The rise, length, width and turn are the ramp's; you choose the rest. An
+upright **triangle** works too: it is the stairs' side, and you give the width. The ramp goes (unless **Keep the ramp
+too**), as one undo step.
+
+![A ramp and the stairs in its place](docs/media/stairs_ramp.png)
+
+A solid or slab staircase without railings is one closed body. The others are closed parts let into each other, as they
+are built, so a volume measured of them counts what overlaps more than once. Scripts: `stairs.add`, `stairs.fromRamp`, `stairs.standards`.
+
 ### Standard parts (Draw → Engineering, Draw → Mechanical)
 
 Ready-made parts to standard sizes, generated from their dimensions (nothing is a
@@ -306,6 +339,7 @@ doors and moving parts.
 
 Union, Intersect, Subtract, Trim and Split on closed components (Tools → Solid Tools,
 or the toolbar). Faces stay n-gons; Entity Info shows a solid's volume.
+Scans and dense imports work too, as long as they are closed.
 
 ## Simulating mechanisms and flights
 
@@ -525,6 +559,11 @@ move with it), eye height, width, walk and run speed in km/h, jump height, the h
 without jumping, the steepest walkable slope, the field of view and the mouse sensitivity. The green capsule
 under the cursor shows the player's size. The settings are kept for the next time and apply when the game
 window starts; Reset to Defaults brings back the standard player.
+
+## Making games
+
+**Build → Game Creator Companion…** opens a program of its own that packs levels and a HUD written in HTML, CSS and
+JavaScript into a game: one `.exe` for Windows, one `.AppImage` for Linux. [docs/GAMES.md](docs/GAMES.md) has all of it.
 
 ## Files and 3D printing
 

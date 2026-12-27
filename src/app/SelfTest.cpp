@@ -9,6 +9,7 @@
 #include "core/Blueprint.h"
 #include "core/Animation.h"
 #include "core/Effects.h"
+#include "core/EntityClass.h"
 #include "GameMode.h"
 #include "MaterialEditor.h"
 #include "Panels.h"
@@ -210,6 +211,176 @@ struct Driver {
 
 } // namespace
 
+// Point entities (func_audio, func_origin): instances with no component at all (Instance::def is kNone), put down with
+// their tool and then taken through everything that reads a component. Any of it reading one they do not have crashes.
+static void pointEntityChecks(MainWindow& w, Viewport* vp, Driver& d) {
+    std::printf("selftest: point entities\n");
+    Document& doc = vp->doc();
+    doc.reset();
+    solidBoxAt(d.mesh(), Vec3(0, 0, 0), Vec3(2, 2, 0.5));
+    d.mesh().touch();
+    vp->camera().zoomExtents(Vec3(-1, -1, 0), Vec3(3, 3, 1.5));
+    d.pump();
+    auto trigger = [&](const char* text) {   // (an action by its words, as the menus have it)
+        for (QAction* a : w.findChildren<QAction*>())
+            if (a->text().remove('&').remove(QStringLiteral("…")) == QLatin1String(text)) return a->trigger(), d.pump(), true;
+        return false;
+    };
+    auto select = [&](std::set<Id> ids) {
+        doc.selection.clear();
+        doc.selection.instances = std::move(ids);
+        doc.notifySelection();
+        d.pump();
+    };
+    auto points = [&](Id parent) {
+        std::vector<Id> out;
+        for (Id i = 0; i < (Id)doc.state.instances.size(); ++i)
+            if (const Instance& I = doc.state.instances[i]; I.alive && I.def == kNone && I.entity.pointEntity() && I.parent == parent) out.push_back(i);
+        return out;
+    };
+    for (const EntityClass& c : animus::entityClasses()) {
+        if (!c.point) continue;
+        setPointEntityClass(c.name);
+        vp->setTool(ToolId::PlacePointEntity);
+        d.click(d.screen(c.name == "func_audio" ? Vec3(0.5, 0.5, 0.5) : Vec3(1.5, 1.5, 0.5)));
+        d.pump();
+    }
+    const std::vector<Id> placed = points(kNone);
+    d.check(placed.size() == 2, "a click puts down each class of point entity");
+    if (placed.size() != 2) return;
+    const Id a = placed[0], b = placed[1];
+    auto* hp = w.findChild<HierarchyPanel*>();
+    hp->refresh();
+    QTreeWidgetItem* row = hp->findInstance(a);
+    d.check(row && hp->findInstance(b) && row->text(0).contains(QString::fromStdString(doc.state.instances[a].entity.classname)), "the Hierarchy lists them by their class");
+    if (row) row->setText(0, QStringLiteral("here"));
+    d.pump();
+    d.check(doc.state.instances[a].entity.targetname == "here", "renamed there, it is what targets call it");
+    select({a});
+    EntityProperties* props = w.entityProperties();
+    props->setInstance(a);
+    props->show();
+    d.pump();
+    props->setInstance(b);
+    d.pump();
+    props->close();
+    d.check(true, "Properties shows them");
+    const Vec3 at = doc.state.instances[a].xf.transformPoint(Vec3());
+    vp->setTool(ToolId::Select);
+    d.click(QPointF(5, 5));
+    d.click(d.screen(at));
+    d.check(doc.selection.instances == std::set<Id>{a}, "a click selects its marker");
+    d.dblclick(d.screen(at));
+    d.check(doc.state.editing == kNone, "it has no inside to open");
+    {   // the right button: its own menu (closed again from inside it, as it waits)
+        select({});
+        bool own = false;
+        QTimer::singleShot(150, &w, [&own] {
+            if (QWidget* popup = QApplication::activePopupWidget()) {
+                for (QAction* act : popup->actions()) own |= act->text().startsWith(QStringLiteral("Point Entity"));
+                popup->close();
+            }
+        });
+        const QPointF q = d.screen(at);
+        for (const QEvent::Type t : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+            QMouseEvent e(t, q, vp->mapToGlobal(q), Qt::RightButton, t == QEvent::MouseButtonPress ? Qt::RightButton : Qt::NoButton, Qt::NoModifier);
+            QApplication::sendEvent(vp, &e);
+        }
+        d.pump();
+        d.check(own && doc.selection.instances == std::set<Id>{a}, "the right button selects it and shows its menu");
+        vp->setTool(ToolId::Eraser);
+        d.click(q);
+        d.check(!doc.state.instances[a].alive && doc.state.instances[b].alive, "the Eraser takes the one under it");
+        doc.undo();
+        d.check(doc.state.instances[a].alive, "and undo brings it back");
+        vp->setTool(ToolId::Select);
+    }
+    vp->grabFramebuffer();
+    for (int t = 0; t <= int(ToolId::PlacePointEntity); ++t) {   // every tool, with them selected and under the cursor
+        select({a, b});
+        const size_t steps = doc.history().size();
+        vp->setTool(ToolId(t));
+        d.move(d.screen(at));
+        d.pump();
+        vp->cancelTool();
+        while (doc.history().size() > steps && doc.undo()) {}
+    }
+    vp->setTool(ToolId::Select);
+    d.check(points(kNone).size() == 2, "every tool passes over them");
+
+    auto inside = [&] {   // the point entities inside the first component there is
+        for (Id i = 0; i < (Id)doc.state.instances.size(); ++i)
+            if (doc.state.instances[i].alive && doc.state.instances[i].def != kNone && doc.state.instances[i].parent == kNone) return points(doc.state.instances[i].def).size();
+        return size_t(0);
+    };
+    // Copied, grouped, taken apart, made unique, saved as a prefab: they come along.
+    doc.beginOp("Copy");
+    const Id c = cloneInstance(doc.state, a);
+    doc.commitOp();
+    d.check(c != kNone && doc.state.instances[c].entity == doc.state.instances[a].entity, "copied (Ctrl+Move)");
+    doc.undo();
+    select({a, b});
+    d.check(trigger("Copy"), "Copy is there");
+    select({});
+    trigger("Paste");
+    vp->cancelTool();
+    if (points(kNone).size() != 4) d.key(Qt::Key_Return);
+    {
+        const Selection sel = [&] { Selection s; s.instances = {a, b}; return s; }();
+        const ModelState clip = extractSelection(doc.state, sel);
+        int n = 0;
+        for (const Instance& I : clip.instances) n += I.alive && I.def == kNone && I.entity.pointEntity();
+        d.check(n == 2, "the clipboard has them");
+    }
+    while (points(kNone).size() > 2 && doc.undo()) {}
+    select({a, b});
+    const Id grp = hp->groupSelection();
+    d.check(grp != kNone && inside() == 2, "Group takes them in");
+    if (grp != kNone) {
+        const Id def = doc.state.instances[grp].def;
+        d.check(((instanceWorldXf(doc.state, grp) * doc.state.instances[a].xf).transformPoint(Vec3()) - at).length() < 1e-9, "and they stay where they were");
+        doc.openComponent(grp);
+        d.check((doc.state.instances[a].xf.transformPoint(Vec3()) - at).length() < 1e-9, "opened too");
+        doc.closeComponent();
+        const ModelState prefab = extractDefinition(doc.state, def);
+        int n = 0;
+        for (const Instance& I : prefab.instances) n += I.def == kNone && I.entity.pointEntity();
+        d.check(n == 2, "a prefab keeps them");
+        Document other;
+        d.check(importDefinition(other, prefab, 0) == 0 && other.state.instances.size() == 2, "and brings them where it is placed");
+        doc.beginOp("Copy");
+        const Id twin = cloneInstance(doc.state, grp);
+        makeUnique(doc.state, {twin});
+        doc.commitOp();
+        d.check(points(doc.state.instances[twin].def).size() == 2 && doc.state.instances[twin].def != def, "Make Unique copies them");
+        doc.undo();
+        QTemporaryDir dir;
+        const QString path = QDir(dir.path()).filePath(QStringLiteral("points.scena"));
+        QString err;
+        Document back;
+        d.check(saveNative(doc, path, {}, &err) && loadNative(back, path, nullptr, &err), "saved and read");
+        int kept = 0;
+        for (const Instance& I : back.state.instances) kept += I.alive && I.def == kNone && I.entity.pointEntity() && I.parent != kNone;
+        d.check(kept == 2, "still in their group");
+        GameWindow game;
+        d.check(game.load(path, Vec3(1, 1, 0.6), 0.0, &err), "Game Mode loads them");
+        select({grp});
+        trigger("Explode");
+        d.check(points(kNone).size() == 2, "Explode lets them out");
+    }
+    for (Id i : points(kNone)) {
+        select({i});
+        for (const char* t : {"Make Unique", "Explode", "Edit Component", "Hide"}) trigger(t);
+        while (doc.state.editing != kNone) doc.closeComponent();
+    }
+    while (doc.undo()) {}
+    while (doc.redo()) {}
+    d.pump();
+    d.check(true, "undone and redone, all the way");
+    doc.reset();
+    doc.modified = false;
+}
+
 int runSelfTest(MainWindow& w) {
     auto* vp = w.findChild<Viewport*>();
     if (!vp) return 2;
@@ -227,6 +398,8 @@ int runSelfTest(MainWindow& w) {
     d.pump();
     vp->setFocus();
     vp->camera().setViewport(vp->width(), vp->height());
+    pointEntityChecks(w, vp, d);
+    if (qEnvironmentVariable("FORMA_SELFTEST_ONLY") == QStringLiteral("points")) return d.failures ? 1 : 0;   // (while working on them)
 
     // --- Render menu: captures, the vector picture and the blueprint; view.standard and view.orbit ------
     {
@@ -4004,7 +4177,8 @@ int runSelfTest(MainWindow& w) {
 
         // func_water: the Water tab shows the template shader; only one's own is stored.
         props->setClass(QStringLiteral("func_water"));
-        d.check(props->shaderEdit()->toPlainText() == EntityProperties::underwaterTemplate() && doc.state.instances[door].entity.text("shader").empty(),
+        props->refresh();   // (the window is closed by now, and a closed one does not follow the model)
+        d.check(props->shaderEdit() && props->shaderEdit()->toPlainText() == EntityProperties::underwaterTemplate() && doc.state.instances[door].entity.text("shader").empty(),
                 "a func_water shows the underwater template");
         props->shaderEdit()->setPlainText(QStringLiteral("void main() { frag = vec4(1.0); }"));
         props->applyShader();
@@ -5597,6 +5771,10 @@ int runSelfTest(MainWindow& w) {
                     names.contains(QStringLiteral("Open Block Model")),
                 "the Valve exports and Open Block Model are installed");
         d.check(details, "each with vendor, license and loaded");
+        QMenu* build = w.findChild<QMenu*>(QStringLiteral("BuildMenu"));
+        d.check(build && build->actions().size() == 1 && build->actions().front()->isEnabled() &&
+                    QFileInfo(QCoreApplication::applicationDirPath() + QStringLiteral("/forma-game-creator")).isExecutable(),
+                "the Build menu has the Game Creator Companion, and it is there");
         QMenu* exp = w.findChild<QMenu*>(QStringLiteral("ExportMenu"));
         QString texts;
         if (exp)
@@ -6567,7 +6745,7 @@ int runRenderBench(const QString& path, int frames) {
     }
     int faces = 0, tris = 0, edges = 0;
     for (const Instance& in : doc.state.instances)
-        if (in.alive) {
+        if (in.alive && in.def >= 0) {
             const Mesh& m = doc.state.defs[in.def].mesh;
             faces += m.aliveFaceCount();
             edges += m.aliveEdgeCount();

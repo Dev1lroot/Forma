@@ -1,6 +1,6 @@
 # Dev1lroot Software: file formats
 
-The formats Forma (the modeller), Materia (the material editor), Spatia (the VR platform), its Creator Companion and the
+The formats Forma (the modeller), Materia (the material editor), Spatia (the VR platform), its Creator Companion, Lira (the DAW) and the
 other tools share. This is the one declaration of them; each repository keeps a copy in `docs/FORMATS.md`.
 
 | Format | What it is | Container | Status |
@@ -10,6 +10,7 @@ other tools share. This is the one declaration of them; each repository keeps a 
 | `.textura` | a **texture** | (planned) | reserved: any image file (PNG, JPEG) stands in |
 | `.spina` | the **bones** of a body: skeletons and their weights | JSON | in use |
 | `.scena` | a **scene**: a body with its materials and bones, its lights, cameras, spawn points, animation and baked shadows | zip | in use: what Forma saves |
+| `.musica` | a **piece of music**: Lira's project, with its audio files and its plugins' states | zip | in use: what Lira saves (described in Lira's `docs/FORMAT.md`) |
 
 All JSON is UTF-8. Coordinates are metres, Z up (`"units": "meter"`, `"up": "Z"`). Readers never trust a file: they
 cap sizes, check every index, and refuse paths that climb out of a zip (`..`, absolute paths).
@@ -160,7 +161,12 @@ The shader is a **surface shader**: GLSL 3.30 defining `void surface(inout Surfa
 `viewDir` to read) and may sample the material's maps (`_BaseMap`, `_NormalMap`, `_MetallicMap`, `_RoughnessMap`,
 `_OcclusionMap`, `_HeightMap`, `_EmissionMap`, `_OpacityMap`) and `_Time`. A `uniform float _Speed; // range(0, 10)
 default(2)` (or `uniform vec3 _Tint; // color default(1, 1, 1)`) is a property: its value per material is in
-`shaderProps`. Forma and Spatia both run it.
+`shaderProps`. Forma and Spatia both run it, in Forma's coordinates (Z up: the ground is `worldPos.xy`).
+
+It may also define `void displace(inout Vertex v)`, run on each vertex (`position`, `normal` in the world, `uv`;
+`pinned` 1 where the surface meets a wall or a hard edge) to move the surface: waves, a Height map
+(`textureLod(_HeightMap, v.uv, 0.0)`). Faces with such a material are cut finely when loaded, as relief is, `_Detail`
+metres apart (its property, if declared; else 0.25). Nothing more is saved: the cut is made again wherever it is opened.
 
 `graph`: the node graph Materia made the shader from (Forma's core/MaterialGraph: the node types, and the compiler
 from a graph to the shader). Only editors read it: whatever draws needs `shaderFile` alone, which is always written
@@ -222,11 +228,12 @@ thumbnail.png         a picture of it for file managers' previews: as Forma's vi
 - `objects`: point, spot and directional lights, cameras, and **spawn points** (`"kind": "spawn"`: where players come
   into the world in Spatia, facing its `target`).
 - `entities`: what an instance does (doors, buttons, actors, their scripts, physics), by the instance's number.
-  `func_water` is water: its component's top face is the water's outline and level, walked into (`collision: false`)
-  and swum in (Spatia: Jump held swims up); it has no script and doesn't move. Its own keys: `shader`, a GLSL fragment
-  shader Spatia draws the world through while the eye is in the water (none: Strata's underwater look);
-  `waterColor`, `[r, g, b]` 0..1, the water's colour seen from inside (none: its material's), the shader's
-  `uWaterColor`; `visibility`, how far one sees through it in metres (default 16), the shader's `uVisibility`.
+  `func_water` is water: its component is a closed volume (any shape), walked into (`collision: false`), swum in
+  and seen under (Spatia: Jump held up, Crouch held down). A component of one flat face alone (older files) is water
+  everywhere under that face. It has no script and doesn't move. Its own keys: `shader` (GLSL, at most 64 KB), how the
+  world looks from inside it (none: Strata's underwater look; Spatia/docs/water.md); `waterColor`, `[r, g, b]` 0..1,
+  the water's colour seen from inside (none: its material's), the shader's `uWaterColor`; `visibility`, how far one
+  sees through it in metres (default 16), the shader's `uVisibility`.
   `func_detail` is detail (the Surface Painter plants its trees, bushes, rocks and crystals so): drawn only as near as
   its size makes worth it (Spatia: some 55 metres a metre of its height), fading out before; it is still walked on
   and into where it collides, has no script and doesn't move.

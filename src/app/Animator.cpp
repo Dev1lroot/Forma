@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "Animator.h"
+#include "core/Components.h"
 
 #include "Icons.h"
 #include "Viewport.h"
@@ -32,7 +33,7 @@ namespace {
 QString targetName(const ModelState& st, const TimelineLayer& l) {
     if (!layerTargetAlive(st, l)) return QStringLiteral("(gone)");
     if (l.kind == TimelineLayer::Object) return QString::fromStdString(st.objects[l.target].name);
-    return QString::fromStdString(st.defs[st.instances[l.target].def].name);
+    return QString::fromStdString(hasDefinition(st, l.target) ? st.defs[st.instances[l.target].def].name : instanceName(st, l.target));
 }
 
 bool targetHidden(const ModelState& st, const TimelineLayer& l) {

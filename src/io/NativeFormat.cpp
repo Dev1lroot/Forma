@@ -899,7 +899,7 @@ QJsonObject modelRoot(const ModelState& stateIn, const QJsonObject& view) {
             const Instance& in = state.instances[i];
             if (!in.alive) continue;
             // A point entity has no component at all (core/EntityClass.h): it is saved by its class and its place.
-            const bool point = in.def < 0 && in.entity.pointEntity();
+            const bool point = isPointInstance(state, i);
             if (!point && (in.def < 0 || in.def >= (Id)state.defs.size())) continue;
             if (in.parent != kNone && !defMap.count(in.parent)) continue;
             instMap[i] = (Id)instOrder.size();

@@ -119,6 +119,7 @@ void BendTool::collectGhost() {
         if (m.edges[e].alive && !m.edges[e].soft && !m.edges[e].hidden) ghost_.emplace_back(m.pos(m.edges[e].v[0]), m.pos(m.edges[e].v[1]));
     if (d.editingComponent()) return;
     for (Id i : d.selection.instances) {
+        if (!hasDefinition(d.state, i)) continue;   // (a point entity)
         const Mat4 xf = instanceWorldXf(d.state, i);
         const Mesh& def = d.state.defs[d.state.instances[i].def].mesh;
         for (const Edge& E : def.edges)

@@ -14,11 +14,27 @@ See the [README](https://github.com/Dev1lroot/Forma#readme) and the
   anywhere and run `bin\forma.exe`. Needs a graphics driver with OpenGL 3.3.
 
 ### Next
+- **Games:** Build > Game Creator Companion, a program of its own, packs levels and a HUD in HTML, CSS and JavaScript into a game of one
+  file, a Windows `.exe` or a Linux `.AppImage` ([docs/GAMES.md](https://github.com/Dev1lroot/Forma/blob/main/docs/GAMES.md)).
+- **Fixed:** Forma crashed when a point entity was placed with the Hierarchy or the entity settings open.
+- **Stairs** (Draw > Stairs): straight, L- and U-shaped, round a well, spiral and curved, with landings or winders, solid, slab or on
+  stringers, with railings; worked out and checked by a building standard (IBC, IRC, Approved Document K, DIN 18065 and others).
+  **Stairs from Ramp** puts them in the place of a wedge, a sloping slab or face, a curved ramp or an upright triangle.
 - **Password protection:** File > Password Protection encrypts a `.scena` (AES-256-GCM, scrypt), its autosaves and Game Mode
   copies included. A forgotten password cannot be recovered.
 - **Simulate Mechanism** (Draw > Mechanical): gears with real tooth stiffness, play and friction, worms that lock or not, springs,
   cams, latches, ratchets and preloaded screws, in double precision; results as curves, stresses, and on the timeline.
 - **Ballistics** (Draw > Mechanical): flights with G1, G7 or constant drag, wind and the standard atmosphere.
+
+- **Memory:** undo keeps only the parts a step changed, within a budget (a sixteenth of the memory, 256 MB to 2 GB): moving
+  a 122,000-face component 15 times takes 68 MB instead of 1.2 GB. When memory runs low the oldest steps are let go.
+- **Crash reports:** a crash, or the system ending Forma for want of memory, leaves a log in the `crashes` folder of the
+  application data: the last step begun, the memory in use and a backtrace. The next start says so and opens the folder.
+- **Solid tools on any closed model:** Union, Subtract, Trim, Intersect and Split work on scans and dense imports
+  (with [Manifold](https://github.com/elalish/manifold)); from scripts as `solid.*`.
+- **STL and 3MF import** is several times faster, runs beside the window, and keeps closed solids closed where the file has
+  triangles without a width. Making a component of a dense mesh no longer takes minutes.
+- **API:** a client that goes away between `op.begin` and `op.commit` has its step undone.
 
 ### New in 0.5.3
 - **Large models:** orbiting and zooming a model of a million faces went from about 155 ms a frame to about 5 ms

@@ -1,0 +1,7 @@
+<RCC>
+  <qresource prefix="/">
+    <file>template/ui/index.html</file>
+    <file>template/ui/style.css</file>
+    <file>template/ui/hud.js</file>
+  </qresource>
+</RCC>

@@ -1,0 +1,65 @@
+# The Build menu and the Game Creator Companion (companion/)
+&Build	&Construire	&Сборка	&Bauen	构建(&B)	&Construir
+&Game Creator Companion…	&Game Creator Companion…	&Game Creator Companion…	&Game Creator Companion…	&Game Creator Companion…	&Game Creator Companion…
+Pack levels and an HTML HUD into a game of one file: a Windows .exe or a Linux .AppImage.	Réunit des niveaux et un HUD en HTML dans un jeu d'un seul fichier : un .exe pour Windows ou une .AppImage pour Linux.	Собрать уровни и HUD на HTML в игру из одного файла: .exe для Windows или .AppImage для Linux.	Packt Level und ein HTML-HUD in ein Spiel aus einer Datei: eine .exe für Windows oder ein .AppImage für Linux.	把关卡和 HTML 界面打包成单个文件的游戏：Windows 的 .exe 或 Linux 的 .AppImage。	Empaqueta niveles y un HUD en HTML en un juego de un solo archivo: un .exe para Windows o un .AppImage para Linux.
+The Game Creator Companion could not be started: %1	Impossible de lancer le Game Creator Companion : %1	Не удалось запустить Game Creator Companion: %1	Der Game Creator Companion konnte nicht gestartet werden: %1	无法启动 Game Creator Companion：%1	No se pudo iniciar Game Creator Companion: %1
+&Game	&Jeu	&Игра	&Spiel	游戏(&G)	&Juego
+Game	Jeu	Игра	Spiel	游戏	Juego
+New Game	Nouveau jeu	Новая игра	Neues Spiel	新建游戏	Juego nuevo
+New Game…	Nouveau jeu…	Новая игра…	Neues Spiel…	新建游戏…	Juego nuevo…
+&New Game…	&Nouveau jeu…	&Новая игра…	&Neues Spiel…	新建游戏(&N)…	&Juego nuevo…
+Open Game	Ouvrir un jeu	Открыть игру	Spiel öffnen	打开游戏	Abrir juego
+Open Game…	Ouvrir un jeu…	Открыть игру…	Spiel öffnen…	打开游戏…	Abrir juego…
+&Open Game…	&Ouvrir un jeu…	&Открыть игру…	Spiel ö&ffnen…	打开游戏(&O)…	&Abrir juego…
+&Save	&Enregistrer	&Сохранить	&Speichern	保存(&S)	&Guardar
+Save Game	Enregistrer le jeu	Сохранить игру	Spiel speichern	保存游戏	Guardar juego
+Save the changes to "%1"?	Enregistrer les modifications de « %1 » ?	Сохранить изменения в «%1»?	Änderungen an „%1“ speichern?	保存对“%1”的更改吗？	¿Guardar los cambios de «%1»?
+&Play	&Jouer	&Играть	S&pielen	试玩(&P)	&Jugar
+Play	Jouer	Играть	Spielen	试玩	Jugar
+&Build Game…	&Construire le jeu…	&Собрать игру…	Spiel &bauen…	构建游戏(&B)…	&Construir el juego…
+Build Game…	Construire le jeu…	Собрать игру…	Spiel bauen…	构建游戏…	Construir el juego…
+Build Game	Construire le jeu	Собрать игру	Spiel bauen	构建游戏	Construir el juego
+Build…	Construire…	Собрать…	Bauen…	构建…	Construir…
+Windows (.exe)	Windows (.exe)	Windows (.exe)	Windows (.exe)	Windows (.exe)	Windows (.exe)
+Linux (.AppImage)	Linux (.AppImage)	Linux (.AppImage)	Linux (.AppImage)	Linux (.AppImage)	Linux (.AppImage)
+Where the Game Goes	Où placer le jeu	Куда сохранить игру	Wohin mit dem Spiel	游戏保存到哪里	Dónde guardar el juego
+Where its folder goes	Où placer son dossier	Где создать её папку	Wohin mit seinem Ordner	文件夹放在哪里	Dónde va su carpeta
+What is the game called?	Comment s'appelle le jeu ?	Как называется игра?	Wie heißt das Spiel?	游戏叫什么名字？	¿Cómo se llama el juego?
+The game is ready in %1.	Le jeu est prêt dans %1.	Игра готова: %1.	Das Spiel liegt fertig in %1.	游戏已生成，位于 %1。	El juego está listo en %1.
+Levels	Niveaux	Уровни	Level	关卡	Niveles
+Add…	Ajouter…	Добавить…	Hinzufügen…	添加…	Añadir…
+Add Levels	Ajouter des niveaux	Добавить уровни	Level hinzufügen	添加关卡	Añadir niveles
+Edit in Forma	Modifier dans Forma	Изменить в Forma	In Forma bearbeiten	在 Forma 中编辑	Editar en Forma
+Up	Monter	Вверх	Nach oben	上移	Subir
+Down	Descendre	Вниз	Nach unten	下移	Bajar
+Starts with	Commence par	Начинается с	Beginnt mit	起始关卡	Empieza con
+HUD	HUD	HUD	HUD	HUD	HUD
+Folder	Dossier	Папка	Ordner	文件夹	Carpeta
+Choose…	Choisir…	Выбрать…	Auswählen…	选择…	Elegir…
+Open	Ouvrir	Открыть	Öffnen	打开	Abrir
+Page	Page	Страница	Seite	页面	Página
+Start in the menu, with the mouse free	Commencer dans le menu, souris libre	Начинать с меню, со свободной мышью	Im Menü beginnen, mit freier Maus	从菜单开始，鼠标可自由移动	Empezar en el menú, con el ratón libre
+Sounds	Sons	Звуки	Klänge	声音	Sonidos
+WAV, MP3 and FLAC: a script's self.sound("door") plays door.wav.	WAV, MP3 et FLAC : self.sound("door") dans un script joue door.wav.	WAV, MP3 и FLAC: self.sound("door") в скрипте играет door.wav.	WAV, MP3 und FLAC: self.sound("door") in einem Skript spielt door.wav.	WAV、MP3 和 FLAC：脚本中的 self.sound("door") 播放 door.wav。	WAV, MP3 y FLAC: self.sound("door") en un script reproduce door.wav.
+Version	Version	Версия	Version	版本	Versión
+Author	Auteur	Автор	Autor	作者	Autor
+Icon	Icône	Значок	Symbol	图标	Icono
+Size	Taille	Размер	Größe	大小	Tamaño
+Full screen	Plein écran	Во весь экран	Vollbild	全屏	Pantalla completa
+Graphics	Graphismes	Графика	Grafik	画质	Gráficos
+High	Élevés	Высокая	Hoch	高	Altos
+Medium	Moyens	Средняя	Mittel	中	Medios
+Low	Bas	Низкая	Niedrig	低	Bajos
+Player	Joueur	Игрок	Spieler	玩家	Jugador
+Eye height	Hauteur des yeux	Высота глаз	Augenhöhe	眼睛高度	Altura de los ojos
+Walking speed	Vitesse de marche	Скорость ходьбы	Gehgeschwindigkeit	行走速度	Velocidad al andar
+Running speed	Vitesse de course	Скорость бега	Laufgeschwindigkeit	奔跑速度	Velocidad al correr
+Jump speed	Vitesse du saut	Скорость прыжка	Sprunggeschwindigkeit	跳跃速度	Velocidad de salto
+Step height	Hauteur de marche	Высота ступени	Stufenhöhe	台阶高度	Altura de escalón
+Steepest slope	Pente maximale	Предельный уклон	Steilster Hang	最大坡度	Pendiente máxima
+Field of view	Champ de vision	Поле зрения	Sichtfeld	视野	Campo de visión
+Mouse speed	Vitesse de la souris	Скорость мыши	Mausgeschwindigkeit	鼠标速度	Velocidad del ratón
+What the game and its scripts say shows here.	Ce que disent le jeu et ses scripts s'affiche ici.	Здесь видно, что сообщают игра и её скрипты.	Hier erscheint, was das Spiel und seine Skripte melden.	游戏及其脚本的输出显示在这里。	Aquí aparece lo que dicen el juego y sus scripts.
+Password	Mot de passe	Пароль	Passwort	密码	Contraseña
+The password of %1:	Le mot de passe de %1 :	Пароль для %1:	Das Passwort von %1:	%1 的密码：	La contraseña de %1:
+Stop	Arrêter	Остановить	Stopp	停止	Detener

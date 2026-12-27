@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>HUD</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<!-- Shown over the game. What is not painted shows the world behind it. -->
+<div id="hud">
+  <div id="crosshair"></div>
+  <div id="hint"></div>
+  <div id="message"></div>
+</div>
+
+<div id="loading">Loading…</div>
+
+<!-- The menu: Escape opens and closes it. -->
+<div id="menu" hidden>
+  <h1 id="title"></h1>
+  <button id="resume">Play</button>
+  <button id="restart">Restart level</button>
+  <button id="quality"></button>
+  <button id="quit">Quit</button>
+  <p>W A S D walk · Shift run · Space jump · E use</p>
+</div>
+<script src="hud.js"></script>
+</body>
+</html>

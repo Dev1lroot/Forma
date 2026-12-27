@@ -363,21 +363,19 @@ void Viewport::paintOverlay(QPainter& p, const Preview& pv) {
     // nothing of a point entity is drawn at all (RenderStyle::playing).
     if (doc_->style.showObjects && !doc_->style.playing) {
         const ModelState& ms = doc_->state;
-        for (Id i = 0; i < (Id)ms.instances.size(); ++i) {
-            const Instance& in = ms.instances[i];
-            if (!in.alive || in.hidden || in.parent != kNone) continue;
-            if (!in.entity.pointEntity() || in.def >= 0) continue;
+        for (const PlacedPoint& pp : placedPoints(ms)) {
+            const Instance& in = ms.instances[pp.inst];
             double x, y;
-            if (!camera_.project(in.xf.transformPoint(Vec3()), x, y)) continue;
+            if (!camera_.project(pp.xf.transformPoint(Vec3()), x, y)) continue;
             // The cube is half a metre: the icon follows it in size, within what stays readable.
             double ex, ey;
-            const bool edgeIn = camera_.project(in.xf.transformPoint(Vec3(kPointEntitySize * 0.5, 0, 0)), ex, ey);
+            const bool edgeIn = camera_.project(pp.xf.transformPoint(Vec3(kPointEntitySize * 0.5, 0, 0)), ex, ey);
             const double across = edgeIn ? std::hypot(ex - x, ey - y) * 1.1 : 11.0;
             const int size = int(std::clamp(across, 9.0, 40.0));
             const QPixmap icon = Icons::pixmap(Icons::entityIconName(in.entity.classname), size);
             if (icon.isNull()) continue;
             p.save();
-            p.setOpacity(doc_->selection.instances.count(i) ? 1.0 : 0.85);
+            p.setOpacity(!pp.active ? 0.4 : doc_->selection.instances.count(pp.inst) ? 1.0 : 0.85);
             p.drawPixmap(QPointF(x - size * 0.5, y - size * 0.5), icon);
             p.restore();
         }
@@ -523,6 +521,8 @@ void Viewport::mouseReleaseEvent(QMouseEvent* e) {
             return;
         }
         PickResult pr = inference_->pick(e->position().x(), e->position().y());
+        if (const Id point = inference_->pickPointEntity(e->position().x(), e->position().y()); point != kNone)
+            pr = PickResult(), pr.instance = point;   // (its marker is drawn over the model: it comes first, as for a click)
         pr.object = inference_->pickObject(e->position().x(), e->position().y());
         emit contextMenuAt(e->globalPosition().toPoint(), pr);
         return;

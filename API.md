@@ -37,7 +37,7 @@ Messages are newline-delimited JSON (one UTF-8 object per line):
 | subscribe | `{"id": n, "subscribe": true}`, then `{"event":"changed","rev","what"}` after every change |
 | identify | `{"name": "..."}`: who the steps this connection makes are credited to in the History (default `API`; `forma-api --name`, or `$FORMA_API_NAME`) |
 
-- **Undo:** each editing call is one Undo step named `API: <method>`. `op.begin` / `op.commit` / `op.cancel` group several calls into one step. A call that fails changes nothing.
+- **Undo:** each editing call is one Undo step named `API: <method>`. `op.begin` / `op.commit` / `op.cancel` group several calls into one step, over one connection: a client that disconnects before `op.commit` has its step undone. A call that fails changes nothing.
 - **Scripts:** `script.eval {code}` runs JavaScript with `forma.<group>.<method>(params)` and `log(...)`. The whole run is one Undo step, and a run that throws is undone. It answers `{value, log}`. **Collaborate > Script Console** (Ctrl+Alt+J) is the same thing inside the app.
 
 Method groups:
@@ -47,11 +47,15 @@ Method groups:
 | `api.*` | help, version |
 | `doc.*` | info, new, open, save, export, import, json, setJson |
 | `history.*` | undo, redo, state, list (every step with its author), jump |
+| `checkpoint.*` | save, list, restore: the model as it was at chosen moments, on disk beside its file |
+| `measure.*` | clearance (between two instances), thickness (a solid's walls), section (what a plane cuts out) |
 | `op.*` | begin, commit, cancel |
 | `mesh.*` | get, line, polygon, add, pushPull, transform, setVertices, erase, reverse, soften |
 | `primitive.*` | kinds, add |
 | `gear.*` | plan, fromParts (Make Gears from Selected: round parts that touch become meshing gears, slanted or straight, worms and their wheels, lead screws; `roles`, `helix`; see GEARS.md) |
+| `stairs.*` | standards, add, fromRamp (stairs by a building standard, or in the place of a ramp; they answer what the standard does not allow in `issues`) |
 | `component.*`, `instance.*` | list, make, transform, clone, erase, set, open, close |
+| `solid.*` | check (is an instance a closed solid, its volume), union, intersect, subtract, trim, split: the Solid Tools on two instances |
 | `material.*` | list, add, paint |
 | `selection.*` | get, set |
 | `view.*` | screenshot, camera, zoomExtents, standard, orbit, style (only in the app) |
@@ -76,6 +80,9 @@ forma-api call render.frame '{"camera": "Street", "path": "/tmp/street.png"}' # 
   through the view's target, the `selection`'s centre, the `model`'s centre or a point `[x,y,z]`.
 - `render.frame {camera?, path?, width?, height?}` is the 3D view as an image, or what a camera of the model
   (its id or name) sees; the view stays as it was.
+- `render.frame {eye, target, up?, fov?, perspective?, only?, hide?, edges?, ...}` looks from a point of its own, so an
+  agent can inspect the model while you keep your view (it may flicker for a frame). `only` and `hide` are instances
+  to show alone or leave out, in the picture only.
 - `render.vector {view? | dir?, up?, hidden?, faces?, selection?, scale?, path?, format?}`: the edges in parallel
   projection, exactly: each edge split where something in front starts and stops hiding it. Hidden pieces come
   dashed (`hidden: false` leaves them out); `faces: true` fills the faces seen, lit by their normals and in their
@@ -179,6 +186,22 @@ forma-api call timeline.pose '{"frame": 16}'     # 135 degrees round, about [0,1
 - Your own steps carry your Collaborate name. Steps from a session peer carry that peer's name, and steps from an API client carry the name the client gave.
 - In a session, the panel shows the shared model's history, which the host keeps, and a click on any person's Forma moves everyone there.
 
+### Checkpoints
+
+The undo history ends with the window; checkpoints stay. **Edit > Checkpoints > Save Checkpoint…** (`checkpoint.save {name?}`)
+keeps the model as it is in `<name>.checkpoints/` beside its file, numbered, with its name, author and time. Picking one in the
+menu (`checkpoint.restore {number}`) puts the model back as it was then, as one undo step: Undo takes that back too.
+A protected model's checkpoints are protected with the same password.
+
+## Measuring
+
+Distances are in meters, on the instances as they are placed in the model.
+
+- `measure.clearance {first, second}`: `{distance, at: [on first, on second], firstInside, secondInside}`; 0 where they cross or touch.
+- `measure.thickness {id, below?}`: `{min, p1, p5, median}`; with `below`, also the `share` of the surface thinner than that and the
+  thinnest `places`.
+- `measure.section {ids, origin, normal}`: each instance's outline in a plane, as loose segments.
+
 ## Collaborate (LAN)
 
 1. **Host Session…** shares your model on a TCP port (default 47800) with a password.
@@ -203,7 +226,7 @@ forma-api --host 192.168.1.20 --password ...
 
 - The password is never sent. Peers prove they know it with HMAC-SHA256 over a random nonce, and a wrong password is answered only after a delay.
 - Remote peers cannot touch the host's files. These are refused to them, including from inside `script.eval`:
-  - `doc.open`, `doc.save`, `doc.export`, `doc.import`
+  - `doc.open`, `doc.save`, `doc.export`, `doc.import`, `checkpoint.*`
   - texture paths
   - `session.host`, `session.join`, `session.leave`
   - `view.screenshot` and `render.frame` writing to a path (remote peers get the image as base64 instead)

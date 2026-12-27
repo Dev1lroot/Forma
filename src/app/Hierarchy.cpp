@@ -5,6 +5,7 @@
 #include "Tool.h"
 #include "Viewport.h"
 #include "core/Components.h"
+#include "core/EntityClass.h"
 #include "core/Solids.h"
 
 #include <QAction>
@@ -81,12 +82,11 @@ private:
 
 QString instanceLabel(const ModelState& st, Id i) {
     const Instance& I = st.instances[i];
-    const ComponentDef& d = st.defs[I.def];
-    QString s = I.entity.targetname.empty() ? QString::fromStdString(d.name) : QString::fromStdString(I.entity.targetname);
+    QString s = QString::fromStdString(instanceName(st, i));
     QStringList tags;
     if (I.entity.isEntity()) tags << QString::fromStdString(I.entity.classname);
     if (I.entity.physics) tags << QStringLiteral("physics");
-    if (!d.prefab.empty()) tags << QStringLiteral("prefab");
+    if (hasDefinition(st, i) && !st.defs[I.def].prefab.empty()) tags << QStringLiteral("prefab");
     if (!tags.isEmpty()) s += QStringLiteral("  [%1]").arg(tags.join(QStringLiteral(", ")));
     return s;
 }
@@ -181,7 +181,7 @@ void HierarchyPanel::rebuild() {
     std::map<Id, std::vector<Id>> kids;
     for (Id i = 0; i < (Id)st.instances.size(); ++i) {
         const Instance& I = st.instances[i];
-        if (I.alive && I.def >= 0 && I.def < (Id)st.defs.size()) kids[I.parent].push_back(i);
+        if (hasDefinition(st, i) || isPointInstance(st, i)) kids[I.parent].push_back(i);
     }
     auto fill = [](QTreeWidgetItem* it, const QString& name, bool visible, Kind kind, int id, const QString& key, const QList<int>& path,
                    bool locked = false) {
@@ -230,6 +230,11 @@ void HierarchyPanel::rebuild() {
         auto* it = parent ? new QTreeWidgetItem(parent) : new QTreeWidgetItem(tree_);
         key += QStringLiteral("/%1").arg(i);
         fill(it, instanceLabel(st, i), !I.hidden, InstanceKind, i, key, path, I.locked);
+        if (isPointInstance(st, i)) {   // (no component: nothing in it, and nothing to be solid)
+            it->setIcon(0, Icons::get(Icons::entityIconName(I.entity.classname)));
+            if (const EntityClass* c = entityClass(I.entity.classname)) it->setToolTip(0, QString::fromStdString(c->summary));
+            return;
+        }
         // a solid: a box with its faces; anything else: a box's edges
         it->setIcon(0, Icons::get(isSolidCached(st.defs[I.def].mesh) ? "hier_solid" : "hier_wire"));
         if (isSolidCached(st.defs[I.def].mesh))
@@ -480,7 +485,7 @@ void HierarchyPanel::itemChanged(QTreeWidgetItem* it, int column) {
         Instance& I = st.instances[id];
         // What targets call it, if it has that; or else the component's own name.
         if (!I.entity.targetname.empty() || I.entity.isEntity()) I.entity.targetname = name;
-        else st.defs[I.def].name = name;
+        else if (hasDefinition(st, id)) st.defs[I.def].name = name;
     }
     doc_->commitOp();
     shown_.clear();
@@ -677,7 +682,7 @@ bool HierarchyPanel::drop(const QList<RowRef>& rows, const RowRef* target, int p
             if (under || !takesInstances || r.id < 0 || r.id >= (int)st.instances.size()) continue;
             const Instance& I = st.instances[r.id];
             const Id def = into.isEmpty() ? kNone : st.instances[into.back()].def;
-            if (into.contains(r.id) || def == I.def || (def != kNone && definitionContains(st, I.def, def))) continue;   // (into itself)
+            if (into.contains(r.id) || (def != kNone && (def == I.def || definitionContains(st, I.def, def)))) continue;   // (into itself)
             if (r.path == into) continue;   // (already there)
             moves << r;
         } else if (r.kind == GeometryKind) {

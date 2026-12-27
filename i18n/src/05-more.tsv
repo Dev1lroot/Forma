@@ -179,3 +179,120 @@ Cams and Latches	Cames et loquets	Кулачки и защёлки	Nocken und Ri
 Screwed Joints	Assemblages vissés	Резьбовые соединения	Schraubverbindungen	螺纹连接	Uniones atornilladas
 Elevation:	Élévation :	Угол возвышения:	Erhöhung:	仰角：	Elevación:
 Launch height:	Hauteur de départ :	Высота старта:	Starthöhe:	起始高度：	Altura de salida:
+# Stairs
+Stairs	Escaliers	Лестницы	Treppen	楼梯	Escaleras
+Stairs…	Escalier…	Лестница…	Treppe…	楼梯…	Escalera…
+Stairs from Ramp…	Escalier à partir d'une rampe…	Лестница из пандуса…	Treppe aus Rampe…	由坡道生成楼梯…	Escalera a partir de una rampa…
+Stairs from Ramp	Escalier à partir d'une rampe	Лестница из пандуса	Treppe aus Rampe	由坡道生成楼梯	Escalera a partir de una rampa
+Make Stairs	Créer l'escalier	Создать лестницу	Treppe erstellen	生成楼梯	Crear escalera
+Straight, L- and U-shaped, spiral or curved stairs from floor to floor, by a building standard, with railings.	Escaliers droits, en L, en U, en colimaçon ou courbes, d'étage à étage, selon une norme, avec garde-corps.	Прямые, Г- и П-образные, винтовые и криволинейные лестницы от этажа до этажа по строительным нормам, с перилами.	Gerade, L- und U-förmige, Spindel- oder gebogene Treppen von Geschoss zu Geschoss, nach einer Baunorm, mit Geländer.	按建筑规范生成层间的直跑、L形、U形、螺旋或弧形楼梯，可带栏杆。	Escaleras rectas, en L, en U, de caracol o curvas de planta a planta, según una norma, con barandillas.
+Select a ramp (a wedge, a sloping slab or face, a curved ramp) or an upright triangle: stairs take its place.	Sélectionnez une rampe (un coin, une dalle ou une face inclinée, une rampe courbe) ou un triangle vertical : un escalier prend sa place.	Выберите пандус (клин, наклонную плиту или грань, криволинейный пандус) или вертикальный треугольник: на его месте появится лестница.	Eine Rampe (Keil, schräge Platte oder Fläche, gebogene Rampe) oder ein stehendes Dreieck auswählen: Eine Treppe tritt an ihre Stelle.	选择坡道（楔形体、斜板或斜面、弧形坡道）或直立三角形：楼梯将取代它。	Seleccione una rampa (una cuña, una losa o cara inclinada, una rampa curva) o un triángulo vertical: una escalera ocupa su lugar.
+A ramp can be a wedge, a sloping slab or face, several slopes with landings between, a curved ramp, or an upright triangle.	Une rampe peut être un coin, une dalle ou une face inclinée, plusieurs pentes avec des paliers, une rampe courbe ou un triangle vertical.	Пандусом может быть клин, наклонная плита или грань, несколько уклонов с площадками, криволинейный пандус или вертикальный треугольник.	Eine Rampe kann ein Keil, eine schräge Platte oder Fläche, mehrere Schrägen mit Podesten, eine gebogene Rampe oder ein stehendes Dreieck sein.	坡道可以是楔形体、斜板或斜面、带平台的多段斜坡、弧形坡道或直立三角形。	Una rampa puede ser una cuña, una losa o cara inclinada, varias pendientes con descansillos, una rampa curva o un triángulo vertical.
+Stairs made in the ramp's place.	Escalier créé à la place de la rampe.	Лестница создана на месте пандуса.	Treppe anstelle der Rampe erstellt.	已在坡道位置生成楼梯。	Escalera creada en lugar de la rampa.
+Stairs made on the ramp.	Escalier créé sur la rampe.	Лестница создана на пандусе.	Treppe auf der Rampe erstellt.	已在坡道上生成楼梯。	Escalera creada sobre la rampa.
+Straight (no turn)	Droit (sans tournant)	Прямая (без поворота)	Gerade (ohne Wendung)	直跑（不转弯）	Recta (sin giro)
+L-shaped (quarter turn)	En L (quart tournant)	Г-образная (поворот на 90°)	L-förmig (viertelgewendelt)	L形（转90°）	En L (cuarto de vuelta)
+U-shaped (half turn)	En U (demi-tournant)	П-образная (поворот на 180°)	U-förmig (halbgewendelt)	U形（转180°）	En U (media vuelta)
+Round an open well (two turns)	Autour d'un jour (deux tournants)	Вокруг проёма (два поворота)	Um ein offenes Auge (zwei Wendungen)	绕梯井（两次转弯）	Alrededor de un hueco (dos giros)
+Spiral (round a column)	En colimaçon (autour d'un fût)	Винтовая (вокруг столба)	Spindeltreppe (um eine Säule)	螺旋（绕中柱）	De caracol (alrededor de una columna)
+Curved	Courbe	Криволинейная	Gebogen	弧形	Curva
+Standard:	Norme :	Норма:	Norm:	规范：	Norma:
+Floor to floor:	De sol à sol :	От пола до пола:	Geschosshöhe:	层高：	De suelo a suelo:
+Risers:	Hauteurs :	Подступенки:	Steigungen:	踢面数：	Contrahuellas:
+Going:	Giron :	Проступь:	Auftritt:	踏面宽：	Huella:
+Turns:	Tourne :	Поворот:	Wendung:	转向：	Gira:
+To the left going up	À gauche en montant	Налево при подъёме	Beim Aufstieg nach links	上行左转	A la izquierda al subir
+To the right going up	À droite en montant	Направо при подъёме	Beim Aufstieg nach rechts	上行右转	A la derecha al subir
+Turn on:	Tourner sur :	Поворот через:	Wenden über:	转弯方式：	Girar en:
+A landing	Un palier	Площадку	Ein Podest	平台	Un descansillo
+Winders	Des marches balancées	Забежные ступени	Wendelstufen	扇形踏步	Peldaños compensados
+Winders in a quarter turn:	Marches par quart tournant :	Забежных ступеней на 90°:	Wendelstufen je Viertel:	每90°扇形踏步数：	Peldaños por cuarto de vuelta:
+Steps before the turn:	Marches avant le tournant :	Ступеней до поворота:	Stufen vor der Wendung:	转弯前踏步数：	Peldaños antes del giro:
+Flights:	Volées :	Маршей:	Läufe:	梯段数：	Tramos:
+Landing depth:	Profondeur du palier :	Глубина площадки:	Podesttiefe:	平台深度：	Fondo del descansillo:
+As the width	Comme la largeur	Как ширина	Wie die Breite	同梯段宽	Como el ancho
+Between the flights:	Entre les volées :	Между маршами:	Zwischen den Läufen:	梯段间距：	Entre los tramos:
+Inner radius:	Rayon intérieur :	Внутренний радиус:	Innenradius:	内半径：	Radio interior:
+Column radius:	Rayon du fût :	Радиус столба:	Säulenradius:	中柱半径：	Radio de la columna:
+Whole turn:	Rotation totale :	Полный поворот:	Gesamtdrehung:	总转角：	Giro total:
+Pieces in a circle:	Segments par cercle :	Сегментов в круге:	Segmente im Kreis:	圆周分段：	Segmentos por círculo:
+Last step level with the upper floor	Dernière marche au niveau de l'étage	Последняя ступень вровень с верхним этажом	Letzte Stufe bündig mit dem oberen Geschoss	末级踏步与上层楼面平齐	Último peldaño al nivel de la planta superior
+Built as:	Construction :	Конструкция:	Bauart:	构造：	Construcción:
+Solid to the floor	Plein jusqu'au sol	Сплошная до пола	Massiv bis zum Boden	实心到地面	Maciza hasta el suelo
+Sloping slab	Paillasse inclinée	Наклонная плита	Laufplatte	斜板式	Losa inclinada
+Treads on stringers	Marches sur limons	Ступени на косоурах	Stufen auf Wangen	梯梁式踏板	Peldaños sobre zancas
+Treads alone	Marches seules	Только ступени	Nur Stufen	悬挑踏板	Solo peldaños
+Slab thickness:	Épaisseur de la paillasse :	Толщина плиты:	Plattendicke:	梯板厚度：	Espesor de la losa:
+Tread thickness:	Épaisseur des marches :	Толщина ступени:	Stufendicke:	踏板厚度：	Espesor del peldaño:
+Nosing:	Nez de marche :	Свес ступени:	Unterschneidung:	踏步前缘：	Vuelo:
+Closed risers	Contremarches pleines	С подступенками	Setzstufen	封闭踢面	Con tabicas
+Stringer thickness:	Épaisseur du limon :	Толщина косоура:	Wangendicke:	梯梁厚度：	Espesor de la zanca:
+Railing:	Garde-corps :	Перила:	Geländer:	栏杆：	Barandilla:
+Handrail on posts	Main courante sur poteaux	Поручень на стойках	Handlauf auf Pfosten	立柱扶手	Pasamanos sobre postes
+Balusters	Balustres	Балясины	Geländerstäbe	栏杆柱	Balaustres
+Panels (glass)	Panneaux (verre)	Панели (стекло)	Füllungen (Glas)	栏板（玻璃）	Paneles (vidrio)
+On the left going up	À gauche en montant	Слева при подъёме	Beim Aufstieg links	上行左侧	A la izquierda subiendo
+On the right going up	À droite en montant	Справа при подъёме	Beim Aufstieg rechts	上行右侧	A la derecha subiendo
+Handrail height:	Hauteur de la main courante :	Высота поручня:	Handlaufhöhe:	扶手高度：	Altura del pasamanos:
+Round handrail and balusters	Main courante et balustres ronds	Круглые поручень и балясины	Runder Handlauf und runde Stäbe	圆形扶手和栏杆	Pasamanos y balaustres redondos
+Post thickness:	Épaisseur des poteaux :	Толщина стоек:	Pfostendicke:	立柱粗细：	Grosor de los postes:
+Baluster thickness:	Épaisseur des balustres :	Толщина балясин:	Stabdicke:	栏杆粗细：	Grosor de los balaustres:
+Between balusters, at most:	Entre balustres, au plus :	Между балясинами, не более:	Zwischen den Stäben, höchstens:	栏杆净距上限：	Entre balaustres, como máximo:
+Keep the ramp too	Garder aussi la rampe	Оставить и пандус	Rampe auch behalten	同时保留坡道	Conservar también la rampa
+Comfortable (no standard)	Confortable (sans norme)	Удобная (без нормы)	Bequem (ohne Norm)	舒适（无规范）	Cómoda (sin norma)
+%1 risers of %2 mm, going %3 mm	%1 hauteurs de %2 mm, giron %3 mm	Подступенков: %1 по %2 мм, проступь %3 мм	%1 Steigungen zu %2 mm, Auftritt %3 mm	%1 级，踢面高 %2 mm，踏面宽 %3 mm	%1 contrahuellas de %2 mm, huella %3 mm
+Slope %1°, 2 risers + going %2 mm	Pente %1°, 2 hauteurs + giron %2 mm	Уклон %1°, 2 подступенка + проступь %2 мм	Neigung %1°, 2 Steigungen + Auftritt %2 mm	坡度 %1°，2×踢面 + 踏面 %2 mm	Pendiente %1°, 2 contrahuellas + huella %2 mm
+Risers in each flight: %1	Hauteurs par volée : %1	Подступенков в маршах: %1	Steigungen je Lauf: %1	各梯段级数：%1	Contrahuellas por tramo: %1
+Winders: %1 mm at the narrow end, %2 mm on the walking line	Marches balancées : %1 mm au collet, %2 mm sur la ligne de foulée	Забежные ступени: %1 мм в узком конце, %2 мм по линии хода	Wendelstufen: %1 mm am schmalen Ende, %2 mm auf der Lauflinie	扇形踏步：窄端 %1 mm，行走线处 %2 mm	Peldaños compensados: %1 mm en el extremo estrecho, %2 mm en la línea de huella
+Turns %1° in all	Tourne de %1° en tout	Общий поворот %1°	Dreht sich insgesamt um %1°	共旋转 %1°	Gira %1° en total
+Headroom under the turn above: %1 mm	Échappée sous le tour supérieur : %1 mm	Высота под верхним витком: %1 мм	Durchgangshöhe unter der oberen Windung: %1 mm	上圈下方净高：%1 mm	Altura libre bajo la vuelta superior: %1 mm
+%1 × %2 × %3 mm, %4 faces	%1 × %2 × %3 mm, %4 faces	%1 × %2 × %3 мм, граней: %4	%1 × %2 × %3 mm, %4 Flächen	%1 × %2 × %3 mm，%4 个面	%1 × %2 × %3 mm, %4 caras
+As the standard asks, in what is checked here.	Conforme à la norme, pour ce qui est vérifié ici.	Соответствует норме в том, что здесь проверяется.	Entspricht der Norm, soweit hier geprüft.	所检查的项目均符合规范。	Conforme a la norma en lo que aquí se comprueba.
+Comfortable to walk.	Confortable à la marche.	Удобна для ходьбы.	Bequem zu begehen.	行走舒适。	Cómoda para caminar.
+The standard does not allow:	La norme n'autorise pas :	Норма не допускает:	Die Norm erlaubt nicht:	不符合规范：	La norma no permite:
+Less comfortable:	Moins confortable :	Менее удобно:	Weniger bequem:	不够舒适：	Menos cómodo:
+Riser %1: at least %2	Hauteur de marche %1: au moins %2	Подступенок %1: не менее %2	Steigung %1: mindestens %2	踢面高 %1: 至少 %2	Contrahuella %1: mínimo %2
+Riser %1: at most %2	Hauteur de marche %1: au plus %2	Подступенок %1: не более %2	Steigung %1: höchstens %2	踢面高 %1: 至多 %2	Contrahuella %1: máximo %2
+Going %1: at least %2	Giron %1: au moins %2	Проступь %1: не менее %2	Auftritt %1: mindestens %2	踏面宽 %1: 至少 %2	Huella %1: mínimo %2
+Going %1: at most %2	Giron %1: au plus %2	Проступь %1: не более %2	Auftritt %1: höchstens %2	踏面宽 %1: 至多 %2	Huella %1: máximo %2
+2 risers + going %1: at least %2	2 hauteurs + giron %1: au moins %2	2 подступенка + проступь %1: не менее %2	2 Steigungen + Auftritt %1: mindestens %2	2×踢面 + 踏面 %1: 至少 %2	2 contrahuellas + huella %1: mínimo %2
+2 risers + going %1: at most %2	2 hauteurs + giron %1: au plus %2	2 подступенка + проступь %1: не более %2	2 Steigungen + Auftritt %1: höchstens %2	2×踢面 + 踏面 %1: 至多 %2	2 contrahuellas + huella %1: máximo %2
+Width %1: at least %2	Largeur %1: au moins %2	Ширина %1: не менее %2	Breite %1: mindestens %2	宽度 %1: 至少 %2	Ancho %1: mínimo %2
+Width %1: at most %2	Largeur %1: au plus %2	Ширина %1: не более %2	Breite %1: höchstens %2	宽度 %1: 至多 %2	Ancho %1: máximo %2
+Winders' narrow end %1: at least %2	Collet des marches balancées %1: au moins %2	Узкий конец забежных ступеней %1: не менее %2	Schmales Ende der Wendelstufen %1: mindestens %2	扇形踏步窄端 %1: 至少 %2	Extremo estrecho de los peldaños compensados %1: mínimo %2
+Winders' narrow end %1: at most %2	Collet des marches balancées %1: au plus %2	Узкий конец забежных ступеней %1: не более %2	Schmales Ende der Wendelstufen %1: höchstens %2	扇形踏步窄端 %1: 至多 %2	Extremo estrecho de los peldaños compensados %1: máximo %2
+Winders' going %1: at least %2	Giron des marches balancées %1: au moins %2	Проступь забежных ступеней %1: не менее %2	Auftritt der Wendelstufen %1: mindestens %2	扇形踏步踏面宽 %1: 至少 %2	Huella de los peldaños compensados %1: mínimo %2
+Winders' going %1: at most %2	Giron des marches balancées %1: au plus %2	Проступь забежных ступеней %1: не более %2	Auftritt der Wendelstufen %1: höchstens %2	扇形踏步踏面宽 %1: 至多 %2	Huella de los peldaños compensados %1: máximo %2
+A flight's rise %1: at least %2	Hauteur d'une volée %1: au moins %2	Высота марша %1: не менее %2	Höhe eines Laufs %1: mindestens %2	梯段高度 %1: 至少 %2	Altura de un tramo %1: mínimo %2
+A flight's rise %1: at most %2	Hauteur d'une volée %1: au plus %2	Высота марша %1: не более %2	Höhe eines Laufs %1: höchstens %2	梯段高度 %1: 至多 %2	Altura de un tramo %1: máximo %2
+Handrail height %1: at least %2	Hauteur de la main courante %1: au moins %2	Высота поручня %1: не менее %2	Handlaufhöhe %1: mindestens %2	扶手高度 %1: 至少 %2	Altura del pasamanos %1: mínimo %2
+Handrail height %1: at most %2	Hauteur de la main courante %1: au plus %2	Высота поручня %1: не более %2	Handlaufhöhe %1: höchstens %2	扶手高度 %1: 至多 %2	Altura del pasamanos %1: máximo %2
+Headroom %1: at least %2	Échappée %1: au moins %2	Высота прохода %1: не менее %2	Durchgangshöhe %1: mindestens %2	净高 %1: 至少 %2	Altura libre %1: mínimo %2
+Headroom %1: at most %2	Échappée %1: au plus %2	Высота прохода %1: не более %2	Durchgangshöhe %1: höchstens %2	净高 %1: 至多 %2	Altura libre %1: máximo %2
+%1 risers in a flight: at least %2	%1 hauteurs par volée: au moins %2	Подступенков в марше %1: не менее %2	%1 Steigungen in einem Lauf: mindestens %2	每梯段 %1 级: 至少 %2	%1 contrahuellas por tramo: mínimo %2
+%1 risers in a flight: at most %2	%1 hauteurs par volée: au plus %2	Подступенков в марше %1: не более %2	%1 Steigungen in einem Lauf: höchstens %2	每梯段 %1 级: 至多 %2	%1 contrahuellas por tramo: máximo %2
+Slope %1°: at most %2°	Pente %1° : au plus %2°	Уклон %1°: не более %2°	Neigung %1°: höchstens %2°	坡度 %1°：至多 %2°	Pendiente %1°: máximo %2°
+Nothing slopes there: select a ramp, or an upright triangle.	Rien n'est incliné ici : sélectionnez une rampe ou un triangle vertical.	Здесь нет уклона: выберите пандус или вертикальный треугольник.	Hier ist nichts geneigt: eine Rampe oder ein stehendes Dreieck auswählen.	此处没有斜面：请选择坡道或直立三角形。	Aquí nada está inclinado: seleccione una rampa o un triángulo vertical.
+Select a ramp: a component, or its sloping face.	Sélectionnez une rampe : un composant ou sa face inclinée.	Выберите пандус: компонент или его наклонную грань.	Eine Rampe auswählen: eine Komponente oder ihre schräge Fläche.	请选择坡道：组件或其斜面。	Seleccione una rampa: un componente o su cara inclinada.
+The slope is not a rectangle: the stairs fill the rectangle round it.	La pente n'est pas un rectangle : l'escalier remplit le rectangle qui l'entoure.	Уклон не прямоугольный: лестница занимает описанный прямоугольник.	Die Schräge ist kein Rechteck: Die Treppe füllt das umschließende Rechteck.	斜面不是矩形：楼梯将填满其外接矩形。	La pendiente no es un rectángulo: la escalera ocupa el rectángulo que la rodea.
+Too few steps for its turns and landings: a higher stair, lower risers or fewer flights.	Trop peu de marches pour ses tournants et paliers : un escalier plus haut, des marches plus basses ou moins de volées.	Слишком мало ступеней для поворотов и площадок: увеличьте высоту, уменьшите подступенок или число маршей.	Zu wenige Stufen für Wendungen und Podeste: höhere Treppe, niedrigere Steigungen oder weniger Läufe.	踏步不足以布置转弯和平台：请增加高度、降低踢面或减少梯段。	Muy pocos peldaños para sus giros y descansillos: más altura, contrahuellas más bajas o menos tramos.
+Its turns run into each other: more risers or less of a turn.	Ses tours se touchent : plus de marches ou une rotation plus longue.	Витки пересекаются: больше подступенков или меньше поворот.	Die Windungen stoßen aneinander: mehr Steigungen oder weniger Drehung.	各圈互相碰撞：请增加级数或减小转角。	Las vueltas chocan entre sí: más contrahuellas o menos giro.
+Filled to the floor it can go round less than once.	Plein jusqu'au sol, il fait moins d'un tour.	Сплошная до пола лестница делает меньше одного оборота.	Bis zum Boden massiv geht sie weniger als einmal herum.	实心到地面时旋转不能满一圈。	Maciza hasta el suelo, da menos de una vuelta.
+Risers and goings are worked out by it, and what it does not allow is shown below. A summary to design by: check the code in force where you build.	Elle détermine hauteurs et girons ; ce qu'elle n'autorise pas est indiqué dessous. Résumé pour la conception : vérifiez la réglementation en vigueur chez vous.	По ней рассчитываются подступенки и проступи, а нарушения показаны ниже. Это краткая сводка: сверьтесь с нормами, действующими там, где вы строите.	Danach werden Steigungen und Auftritte berechnet; was sie nicht erlaubt, steht unten. Eine Zusammenfassung zum Entwerfen: die am Bauort geltende Vorschrift prüfen.	踢面和踏面据此计算，不符合之处显示在下方。仅为设计参考摘要：请核对建造地现行规范。	Calcula contrahuellas y huellas, y abajo se indica lo que no permite. Es un resumen para diseñar: compruebe la normativa vigente donde construya.
+With a landing between each two. Auto: as many as the standard asks for.	Avec un palier entre deux volées. Auto : autant que la norme l'exige.	С площадкой между каждыми двумя. Авто: сколько требует норма.	Mit einem Podest zwischen je zwei. Auto: so viele, wie die Norm verlangt.	每两段之间设平台。自动：按规范要求的数量。	Con un descansillo entre cada dos. Auto: tantos como pida la norma.
+Auto: as the going gives. 360° ends above where it starts.	Auto : selon le giron. 360° finit au-dessus du départ.	Авто: по проступи. 360° заканчивается над началом.	Auto: wie der Auftritt es ergibt. 360° endet über dem Anfang.	自动：由踏面宽决定。360° 时终点在起点正上方。	Auto: según la huella. 360° termina encima del inicio.
+Off: the last riser goes up to the floor itself, which is the last step.	Désactivé : la dernière hauteur mène à l'étage même, qui sert de dernière marche.	Выкл.: последний подступенок ведёт на сам этаж, он и есть последняя ступень.	Aus: Die letzte Steigung führt auf das Geschoss selbst, das die letzte Stufe ist.	关闭：最后一级踢面直接到达楼面，楼面即末级踏步。	Desactivado: la última contrahuella llega a la propia planta, que es el último peldaño.
+How far each tread reaches out over the one below.	Débord de chaque marche sur celle du dessous.	Насколько каждая ступень нависает над нижней.	Wie weit jede Stufe über die untere hinausragt.	每级踏板挑出下级踏板的距离。	Cuánto sobresale cada peldaño sobre el de abajo.
+The flight between the turns has no steps: fewer in the first flight, or lower risers.	La volée entre les tournants n'a pas de marches : moins dans la première volée, ou des marches plus basses.	В марше между поворотами нет ступеней: уменьшите первый марш или подступенок.	Der Lauf zwischen den Wendungen hat keine Stufen: weniger im ersten Lauf oder niedrigere Steigungen.	两个转弯之间的梯段没有踏步：请减少首段级数或降低踢面。	El tramo entre los giros no tiene peldaños: menos en el primer tramo o contrahuellas más bajas.
+Too narrow to turn on a landing: wider, or a shorter going.	Trop étroit pour tourner sur un palier : plus large, ou un giron plus court.	Слишком узко для поворота на площадке: шире или меньше проступь.	Zu schmal für eine Wendung auf einem Podest: breiter oder kürzerer Auftritt.	宽度不足以用平台转弯：请加宽或减小踏面宽。	Demasiado estrecha para girar en un descansillo: más ancha o con menos huella.
+One riser has no steps: turn on the top step, or add risers.	Une seule hauteur n'a pas de marche : activez la dernière marche ou ajoutez des hauteurs.	При одном подступенке нет ступеней: включите последнюю ступень или добавьте подступенки.	Eine einzige Steigung hat keine Stufen: letzte Stufe einschalten oder Steigungen hinzufügen.	只有一级踢面时没有踏步：请启用末级踏步或增加级数。	Una sola contrahuella no tiene peldaños: active el último peldaño o añada contrahuellas.
+Importing %1	Importation de %1	Импорт %1	%1 wird importiert	正在导入 %1	Importando %1
+The computer is running out of memory: the oldest undo steps were let go	La mémoire de l’ordinateur s’épuise : les étapes d’annulation les plus anciennes ont été abandonnées	Память компьютера заканчивается: самые старые шаги отмены удалены	Dem Computer geht der Speicher aus: die ältesten Rückgängig-Schritte wurden verworfen	计算机内存即将耗尽：已丢弃最早的撤销步骤	El ordenador se está quedando sin memoria: se descartaron los pasos de deshacer más antiguos
+There was not enough memory for that. The model is as it was before.	Il n’y avait pas assez de mémoire pour cela. Le modèle est tel qu’il était avant.	Для этого не хватило памяти. Модель осталась такой, как была.	Dafür reichte der Speicher nicht. Das Modell ist, wie es vorher war.	内存不足，无法完成该操作。模型保持原样。	No había memoria suficiente para eso. El modelo está como antes.
+That did not work: %1. The model is as it was before.	Cela n’a pas fonctionné : %1. Le modèle est tel qu’il était avant.	Не получилось: %1. Модель осталась такой, как была.	Das hat nicht funktioniert: %1. Das Modell ist, wie es vorher war.	操作失败：%1。模型保持原样。	Eso no funcionó: %1. El modelo está como antes.
+Chec&kpoints	&Points de contrôle	&Контрольные точки	&Sicherungspunkte	检查点(&K)	Puntos de &control
+Checkpoints	Points de contrôle	Контрольные точки	Sicherungspunkte	检查点	Puntos de control
+Save Checkpoint	Enregistrer un point de contrôle	Сохранить контрольную точку	Sicherungspunkt speichern	保存检查点	Guardar punto de control
+Save Checkpoint…	Enregistrer un point de contrôle…	Сохранить контрольную точку…	Sicherungspunkt speichern…	保存检查点…	Guardar punto de control…
+Checkpoint saved: %1	Point de contrôle enregistré : %1	Контрольная точка сохранена: %1	Sicherungspunkt gespeichert: %1	检查点已保存：%1	Punto de control guardado: %1
+Back to checkpoint: %1 (Undo takes it back)	Retour au point de contrôle : %1 (Annuler le défait)	Возврат к контрольной точке: %1 (можно отменить)	Zurück zum Sicherungspunkt: %1 (mit Rückgängig aufhebbar)	已回到检查点：%1（可撤销）	De vuelta al punto de control: %1 (se puede deshacer)

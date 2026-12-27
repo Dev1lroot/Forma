@@ -117,6 +117,8 @@ PickResult SelectTool::pickFree(double x, double y) {
     PickResult pr = engine().pick(x, y);
     engine().ignoredInstances = saved;
     if (st.editing == kNone && st.geometryLocked && pr.instance == kNone) pr.face = pr.edge = kNone;
+    // a point entity's marker wins over what is behind it, as a light's does (there is no geometry of it to hit)
+    if (const Id point = engine().pickPointEntity(x, y); point != kNone) pr = PickResult(), pr.instance = point;
     return pr;
 }
 
@@ -272,7 +274,7 @@ void SelectTool::mouseDoubleClick(const MouseEvent& e) {
         return;
     }
     PickResult pr = pickFree(e.x, e.y);
-    if (pr.instance != kNone) {
+    if (pr.instance != kNone && hasDefinition(doc().state, pr.instance)) {
         // Edit the component in place.
         doc().openComponent(pr.instance);
         dblTimer_.invalidate();
@@ -353,7 +355,13 @@ void SelectTool::rectSelect(Qt::KeyboardModifiers mods) {
     for (Id i = 0; i < (Id)st.instances.size(); ++i) {
         const Instance& I = st.instances[i];
         Vec3 k[8];
-        if (!I.alive || I.hidden || I.parent != st.activeDef() || !instanceBoxCorners(st, i, k)) continue;
+        if (!I.alive || I.hidden || I.parent != st.activeDef()) continue;
+        if (isPointInstance(st, i)) {   // where it stands, as an object
+            double x, y;
+            if (doc().style.showObjects && !I.locked && cam().project(I.xf.transformPoint(Vec3()), x, y) && r.contains(QPointF(x, y))) s.instances.insert(i);
+            continue;
+        }
+        if (!instanceBoxCorners(st, i, k)) continue;
         QRectF box;
         bool all = true, ok = true;
         for (const Vec3& p : k) {
@@ -501,6 +509,11 @@ QString EraserTool::status() const {
 }
 
 void EraserTool::markSpot(double x, double y, bool ctrl, bool unsoften) {
+    if (!ctrl)   // a point entity's marker, drawn over the model: before what is behind it
+        if (const Id point = engine().pickPointEntity(x, y); point != kNone) {
+            markedInstances_.insert(point);
+            return;
+        }
     const double r = EraserSettings::instance().radius();
     bool any = false;
     for (Id ed : engine().edgesInBrush(x, y, r, unsoften)) {
@@ -693,11 +706,11 @@ void PaintTool::mousePress(const MouseEvent& e) {
         std::set<Id> defs;
         std::vector<Id> stack;
         for (Id r : roots)
-            if (r >= 0 && r < (Id)doc().state.instances.size() && doc().state.instances[r].alive) stack.push_back(doc().state.instances[r].def);
+            if (hasDefinition(doc().state, r)) stack.push_back(doc().state.instances[r].def);
         while (!stack.empty()) {
             const Id d = stack.back();
             stack.pop_back();
-            if (!defs.insert(d).second) continue;
+            if (d < 0 || !defs.insert(d).second) continue;   // (a point entity inside has nothing to paint)
             for (Id c : childrenOf(doc().state, d)) stack.push_back(doc().state.instances[c].def);
         }
         doc().beginOp("Paint");

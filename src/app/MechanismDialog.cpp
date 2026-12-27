@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "MechanismDialog.h"
+#include "core/Components.h"
 
 #include "BusyWindow.h"
 #include "I18n.h"
@@ -297,7 +298,7 @@ void mechanismDialog(QWidget* parent, Document& doc, QString* said) {
         for (int i = 0; i < axes.size(); ++i) {
             QJsonObject o = axes[i].toObject();
             const Id inst = o.value("instance").toInt(kNone);
-            if (!o.value("name").toString().isEmpty() || inst < 0 || inst >= (Id)doc.state.instances.size()) continue;
+            if (!o.value("name").toString().isEmpty() || !hasDefinition(doc.state, inst)) continue;
             o["name"] = QString::fromStdString(doc.state.defs[doc.state.instances[inst].def].name);
             axes[i] = o;
         }
@@ -326,7 +327,7 @@ void mechanismDialog(QWidget* parent, Document& doc, QString* said) {
         parts->add(o);
     }
     for (Id i : doc.selection.instances) {   // (what is selected and not in it yet)
-        if (there.count(i) || i >= (Id)doc.state.instances.size() || !doc.state.instances[i].alive || doc.state.instances[i].parent != kNone) continue;
+        if (there.count(i) || !hasDefinition(doc.state, i) || doc.state.instances[i].parent != kNone) continue;
         const ComponentDef& d = doc.state.defs[doc.state.instances[i].def];
         GearParams g;
         QJsonObject o{{"instance", i}, {"slides", gearFromComponent(d.extra, d.name, g) && g.kind == GearKind::Rack}};

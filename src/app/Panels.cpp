@@ -242,7 +242,7 @@ void EntityInfoPanel::refresh() {
         const ModelState& st = doc_->state;
         const Mesh& qm = doc_->mesh();
         for (Id i : q.instances)
-            if (i < 0 || i >= (Id)st.instances.size() || st.instances[i].def < 0 || st.instances[i].def >= (Id)st.defs.size()) return true;
+            if (!hasDefinition(st, i) && !isPointInstance(st, i)) return true;
         for (Id o : q.objects)
             if (o < 0 || o >= (Id)st.objects.size()) return true;
         for (Id f : q.faces)
@@ -272,7 +272,12 @@ void EntityInfoPanel::refresh() {
         for (Id i : s.instances) same = same && st.instances[i].def == def;
         title_->setText(s.instances.size() == 1 ? QStringLiteral("Component")
                                                 : QStringLiteral("%1 Components").arg(s.instances.size()));
-        if (same) {
+        if (same && def < 0) {   // (point entities: no component, only a class and a place)
+            const Id one = *s.instances.begin();
+            title_->setText(s.instances.size() == 1 ? QStringLiteral("Point Entity") : QStringLiteral("%1 Point Entities").arg(s.instances.size()));
+            measureLabel_->setText(s.instances.size() == 1 ? QString::fromStdString(instanceName(st, one)) : QString());
+            measure_->setText(s.instances.size() == 1 ? QString::fromStdString(st.instances[one].entity.classname) : QString());
+        } else if (same) {
             measureLabel_->setText(QString::fromStdString(st.defs[def].name));
             QString count = QStringLiteral("%1 in model").arg(instanceCount(st, def));
             // A solid can be used with the Solid Tools; show its volume like SketchUp.

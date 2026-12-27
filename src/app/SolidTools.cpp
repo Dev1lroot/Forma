@@ -2,6 +2,7 @@
 #include "SolidTools.h"
 
 #include "Viewport.h"
+#include "core/Components.h"
 #include "core/RobustSolids.h"
 
 #include <QGuiApplication>
@@ -54,7 +55,7 @@ QString SolidTool::status() const {
 
 bool SolidTool::solid(Id inst, std::string* why) {
     const ModelState& st = doc().state;
-    if (inst < 0 || inst >= (Id)st.instances.size() || !st.instances[inst].alive) return false;
+    if (!hasDefinition(st, inst)) return false;
     const Id def = st.instances[inst].def;
     Cached& c = cache_[def];
     if (c.revision != st.defs[def].mesh.shapeRevision()) {
@@ -69,7 +70,7 @@ bool SolidTool::solid(Id inst, std::string* why) {
 
 bool SolidTool::flat(Id inst) {
     const ModelState& st = doc().state;
-    if (inst < 0 || inst >= (Id)st.instances.size() || !st.instances[inst].alive) return false;
+    if (!hasDefinition(st, inst)) return false;
     const Id def = st.instances[inst].def;
     Cached& c = flatCache_[def];
     if (c.revision != st.defs[def].mesh.shapeRevision()) {

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Game Creator Companion
+GenericName=Game Maker
+Comment=Dev1lroot Software: packs Forma's levels and an HTML HUD into a game
+Exec=forma-game-creator %f
+Icon=forma
+Terminal=false
+StartupWMClass=forma-game-creator
+Categories=Development;Graphics;3DGraphics;

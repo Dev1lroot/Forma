@@ -223,6 +223,9 @@ written by `tools/make-examples.cpp`.
 `TESTING.md` is the manual test checklist. The pictures are rendered by Forma
 itself: `tools/readme-media.sh` (a virtual screen; needs Python with Pillow).
 
+[docs/GAMES.md](docs/GAMES.md) is about making games: Build → Game Creator Companion packs levels and a HUD in HTML,
+CSS and JavaScript into one `.exe` or `.AppImage`.
+
 ## Not implemented yet
 
 Component axes editing, 3-point arc and pie, rotated rectangle, text, dimensions in the
@@ -252,6 +255,9 @@ offer them its source code.
 
 Game Mode's physics is Animus' physics engine, on [Jolt Physics](https://github.com/jrouwe/JoltPhysics) by Jorrit
 Rouwe and its contributors (MIT licence; its notice is installed as `share/licenses/forma/JoltPhysics-LICENSE.txt`).
+
+The Solid Tools fall back on [Manifold](https://github.com/elalish/manifold) by Emmett Lalish and contributors (Apache
+License 2.0; installed as `share/licenses/forma/Manifold-LICENSE.txt`) for scans and other big or untidy solids.
 
 The standard materials in the Materials library (`assets/materials`) are made from
 [ambientCG](https://ambientcg.com)'s material packs, released under
