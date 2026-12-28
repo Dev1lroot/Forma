@@ -198,6 +198,8 @@ int main(int argc, char** argv) {
     parser.addOption(glProbe);
     QCommandLineOption bench("render-bench", "Time off-screen frames of a model with each render setting and exit (no window).", "model");
     parser.addOption(bench);
+    QCommandLineOption gameBench("game-bench", "Time what Game Mode draws of a model from --spawn towards --yaw, and what each part of it costs, and exit (no window).", "model");
+    parser.addOption(gameBench);
     QCommandLineOption ibench("interact-bench", "Time mouse moves with each tool over the model given as the file, then exit.");
     parser.addOption(ibench);
     QCommandLineOption shots("screenshots", "Render the README pictures into a folder and exit (use tools/readme-media.sh).", "dir");
@@ -254,6 +256,11 @@ int main(int argc, char** argv) {
 
     auto ended = [](int code) { forma::Log::finish(); return code; };
     if (parser.isSet(glProbe)) return ended(forma::runGlProbe());
+    if (parser.isSet(gameBench)) {
+        const QStringList p = parser.value(spawn).split(',');
+        const forma::Vec3 at = p.size() == 3 ? forma::Vec3(p[0].toDouble(), p[1].toDouble(), p[2].toDouble()) : forma::Vec3();
+        return ended(forma::runGameBench(parser.value(gameBench), at, parser.value(yaw).toDouble(), 80));
+    }
     if (parser.isSet(bench)) return ended(forma::runRenderBench(parser.value(bench), 120));
 
     if (parser.isSet(samples)) {

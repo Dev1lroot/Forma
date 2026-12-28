@@ -6832,6 +6832,93 @@ int runRenderBench(const QString& path, int frames) {
     return 0;
 }
 
+// Times what Game Mode draws from where a character stands (feet, yaw), with one thing at a time made cheaper: the
+// middle of three rounds, each setting in turn, so that a graphics card growing hot slows them all alike.
+int runGameBench(const QString& path, const Vec3& feet, double yaw, int frames) {
+    // FORMA_BENCH_SIZE=2560x1600: at that size
+    const QStringList size = qEnvironmentVariable("FORMA_BENCH_SIZE", QStringLiteral("1920x1080")).split('x');
+    const int W = std::clamp(size.value(0).toInt(), 64, 8192), H = std::clamp(size.value(1).toInt(), 64, 8192);
+    ProbeGpu g;
+    std::string gerr;
+    if (!g.make(W, H, gerr)) return std::printf("game-bench: no GPU device: %s\n", gerr.c_str()), 1;
+    std::printf("game-bench: %s, %dx%d\n", g.dev->description().c_str(), W, H);
+    Document doc;
+    QString err;
+    QJsonObject view;
+    if (!loadNative(doc, path, &view, &err)) return std::printf("game-bench: %s\n", qPrintable(err)), 1;
+    if (view.contains("style")) styleFromJson(view["style"].toObject(), doc.style);
+    RenderStyle& s = doc.style;
+    s.showAxes = s.showGuides = s.showHidden = s.showObjects = false;
+    s.playing = s.shadows = s.backfaceCulling = true;
+    s.xray = s.backEdges = s.edges = s.highlightSolids = false;
+    std::printf("game-bench: saved with cinematic %d, ambient occlusion %d, antialiasing %d\n", s.cinematic, s.ambientOcclusion, s.antialiasing);
+    Renderer r;
+    QString log;
+    if (!r.initialize(*g.dev, &log)) return std::printf("game-bench: renderer failed: %s\n", qPrintable(log)), 1;
+    Vec3 mn, mx;
+    bool any = false;
+    modelBounds(doc.state, mn, mx, any);
+    const double radius = any ? std::clamp((mx - mn).length() * 0.6, 6.0, 40.0) : 40.0;
+    Camera cam;
+    cam.setViewport(W, H);
+    cam.fovY = PlayerSettings::load().fovDegrees;
+    cam.perspective = true;
+    if (any) cam.setSceneRadius((mn + mx) * 0.5, (mx - mn).length() * 0.5);
+    cam.up = Vec3(0, 0, 1);
+    const RenderStyle saved = s;
+    struct Config {
+        const char* name;
+        std::function<void(RenderStyle&)> set;
+        int probes, rays;
+        std::vector<double> rounds = {};
+    };
+    std::vector<Config> configs = {
+        {"as saved", [](RenderStyle&) {}, 128, 32},
+        {"cinematic", [](RenderStyle& t) { t.cinematic = true; }, 128, 32},
+        {"cinematic, no rays", [](RenderStyle& t) { t.cinematic = true, t.lightRays = 0; }, 128, 32},
+        {"no occlusion", [](RenderStyle& t) { t.ambientOcclusion = false; }, 128, 32},
+        {"no multisampling", [](RenderStyle& t) { t.antialiasing = false; }, 128, 32},
+        {"no GI", [](RenderStyle&) {}, 128, 0},
+        {"no GI, no probes", [](RenderStyle&) {}, 0, 0},
+        {"none of them", [](RenderStyle& t) { t.cinematic = t.ambientOcclusion = t.antialiasing = false; }, 0, 0},
+    };
+    for (int round = 0; round < 3; ++round)
+        for (Config& c : configs) {
+            doc.style = saved;
+            c.set(doc.style);
+            r.setSoftShadows(true, radius);
+            r.setDetailReach(true);
+            r.setMirrors(3);
+            r.setReflections(c.probes);
+            r.setGlobalIllumination(c.rays);
+            auto draw = [&](int i) {
+                const double a = yaw + 0.5 * std::sin(i * 0.05);   // (looking about)
+                cam.eye = feet + Vec3(0, 0, 1.65);
+                cam.target = cam.eye + Vec3(std::cos(a), std::sin(a), -0.05) * 25.0;
+                r.render(doc, cam, Preview(), 1.0, g.target());
+                g.dev->finish();
+            };
+            for (int i = 0; i < 40; ++i) draw(i);   // (uploads, probes)
+            QElapsedTimer t;
+            t.start();
+            for (int i = 0; i < frames; ++i) draw(i);
+            c.rounds.push_back(t.nsecsElapsed() / 1e6 / frames);
+            if (const QString dir = qEnvironmentVariable("FORMA_BENCH_PICTURES"); !dir.isEmpty() && !round) {   // (what each looks like)
+                draw(0);
+                std::vector<uint8_t> rgba;
+                int w = 0, h = 0;
+                if (g.dev->readPixels(g.color, rgba, w, h))
+                    QImage(rgba.data(), w, h, w * 4, QImage::Format_RGBX8888).flipped(Qt::Vertical).save(dir + "/" + QString(c.name).replace(' ', '-').remove(',') + ".png");
+            }
+        }
+    for (Config& c : configs) {
+        std::sort(c.rounds.begin(), c.rounds.end());
+        std::printf("game-bench: %-18s %6.2f ms a frame (%4.0f a second)\n", c.name, c.rounds[1], 1000 / c.rounds[1]);
+    }
+    r.cleanup();
+    return 0;
+}
+
 // Moves the mouse over the open model with each tool (and orbits with the
 // middle button) and times the event handling and the repaint separately.
 int runInteractBench(MainWindow& w) {

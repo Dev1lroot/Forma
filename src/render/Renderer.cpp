@@ -37,6 +37,7 @@ bool Renderer::initialize(gpu::Device& device, QString* log) {
     scene_->setDetailReach(reach_);
     scene_->setReflections(reflections_);
     scene_->setGlobalIllumination(gi_);
+    scene_->setMirrors(mirrors_);
     return true;
 }
 

@@ -94,6 +94,9 @@ code, formats or artwork); models are stored as open, documented JSON.
   Shaders, each on or off by itself.
 - **Properties follow the tool:** bone settings with the Bone and Weight Paint tools,
   player height (cm), speed, jump and field of view with the Game Mode tool.
+  F3 shows what a frame takes; **keep it smooth** (F6, on from the start) leaves the dearest effects out, a step at a
+  time, while a world runs under 55 frames a second. `forma --game-bench MODEL --spawn=X,Y,Z --yaw=RADIANS` times each
+  effect.
 - **SketchUp `.skp`** through an optional plugin (see [Plugins](#plugins)).
 - **[Examples](examples/README.md):** animations, scripted entities and a Spatia world,
   avatar and prop.

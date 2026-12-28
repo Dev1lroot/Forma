@@ -102,6 +102,16 @@ private:
     double shadowRadius_ = 40.0;
     std::set<int> held_;
     QElapsedTimer clock_;
+    // (F3: what a frame takes)
+    struct Timed { int frames = 0; double all = 0, worst = 0, simulate = 0, draw = 0, hud = 0; } timed_;
+    QString times_;
+    bool showTimes_ = false;
+    // Keep it smooth (F6), as Spatia's: what a graphics card can't keep up with is left out, a step at a time
+    static constexpr int kEaseSteps = 5;
+    void ease(RenderStyle& s) const;
+    void setEased(int step);
+    bool smooth_ = true, stalled_ = false;
+    int eased_ = 0, slow_ = 0, quiet_ = 6;
     bool captured_ = false;
     bool canWarp_ = true;
     bool skipMotion_ = false;

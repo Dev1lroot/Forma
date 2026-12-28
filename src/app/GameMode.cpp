@@ -22,6 +22,8 @@
 #include <QTimer>
 
 #include <cmath>
+#include <cstdio>
+#include <utility>
 
 namespace forma {
 
@@ -207,6 +209,7 @@ bool GameWindow::load(const QString& path, const Vec3& feet, double yaw, QString
     shadowRadius_ = any ? std::clamp((mx - mn).length() * 0.6, 6.0, 40.0) : 40.0;
     renderer().setSoftShadows(true, shadowRadius_);
     renderer().setDetailReach(true);
+    renderer().setMirrors(3);
     renderer().setReflections(QSettings().value(QStringLiteral("view/reflections"), true).toBool() ? 128 : 0);
     renderer().setGlobalIllumination(QSettings().value(QStringLiteral("view/globalIllumination"), true).toBool() ? 32 : 0);
     return true;
@@ -215,8 +218,10 @@ bool GameWindow::load(const QString& path, const Vec3& feet, double yaw, QString
 void GameWindow::renderReady() {
     renderer().setSoftShadows(true, shadowRadius_);
     renderer().setDetailReach(true);
+    renderer().setMirrors(3);
     renderer().setReflections(QSettings().value(QStringLiteral("view/reflections"), true).toBool() ? 128 : 0);
     renderer().setGlobalIllumination(QSettings().value(QStringLiteral("view/globalIllumination"), true).toBool() ? 32 : 0);
+    smooth_ = QSettings().value(QStringLiteral("game/keepSmooth"), true).toBool();
     clock_.start();
 }
 
@@ -272,9 +277,31 @@ void GameWindow::useAimed() {
     if (e >= 0) entities_->use(e);
 }
 
+// Dearest first: measured (forma --game-bench), and each hardly missed while walking.
+void GameWindow::ease(RenderStyle& s) const {
+    if (eased_ >= 1) s.lightRays = 0;
+    if (eased_ >= 2) s.cinematic = false;
+    if (eased_ >= 4) s.ambientOcclusion = false;
+    if (eased_ >= 5) s.antialiasing = false;
+}
+
+void GameWindow::setEased(int step) {
+    eased_ = step, slow_ = 0, quiet_ = 4;
+    const QSettings set;
+    const bool probes = set.value(QStringLiteral("view/reflections"), true).toBool(), gi = set.value(QStringLiteral("view/globalIllumination"), true).toBool();
+    renderer().setReflections(probes ? (step >= 3 ? 64 : 128) : 0);
+    renderer().setGlobalIllumination(gi && step < 3 ? 32 : 0);
+    renderer().setMirrors(step >= 3 ? 1 : 3);   // (each is the world drawn once more)
+}
+
 void GameWindow::drawFrame() {
     // A stall (a window drag, a slow frame) is not simulated as one long step of falling.
-    simulate(std::min(clock_.isValid() ? clock_.restart() / 1000.0 : 0.0, 0.25));
+    QElapsedTimer part;
+    part.start();
+    const double since = clock_.isValid() ? clock_.nsecsElapsed() / 1e6 : 0.0;
+    clock_.restart();
+    simulate(std::min(since / 1000.0, 0.25));
+    const double simulated = part.nsecsElapsed() / 1e6;
 
     QPainter hud;
     camera_.setViewport(width(), height());
@@ -283,7 +310,13 @@ void GameWindow::drawFrame() {
     // the capsule's radius, with good depth precision for the distance.
     camera_.target = camera_.eye + walker_.lookDirection() * 25.0;
     camera_.up = Vec3(0, 0, 1);
+    part.restart();
+    const RenderStyle asked = doc_.style;
+    if (smooth_) ease(doc_.style);
     renderer().render(doc_, camera_, Preview(), devicePixelRatioF());
+    doc_.style = asked;
+    const double drawn = part.nsecsElapsed() / 1e6;
+    part.restart();
 
     QImage& overlay = overlayImage();   // (the HUD: painted by Qt, drawn over the frame)
     hud.begin(&overlay);
@@ -292,7 +325,9 @@ void GameWindow::drawFrame() {
     hud.setPen(QPen(QColor(255, 255, 255, 200), 1.5));
     hud.drawEllipse(c, 2, 2);
     const QString text = captured_
-        ? QStringLiteral("WASD walk   E press   Shift run   Space jump   R back to start   Tab edges   F5 cinematic lighting %1   F11 full screen   Esc free the mouse").arg(doc_.style.cinematic ? QStringLiteral("on") : QStringLiteral("off"))
+        ? QStringLiteral("WASD walk   E press   Shift run   Space jump   R back to start   Tab edges   F3 frame times   F5 cinematic lighting %1   F6 keep it smooth %2   F11 full screen   Esc free the mouse")
+              .arg(!doc_.style.cinematic ? QStringLiteral("off") : smooth_ && eased_ >= 2 ? QStringLiteral("eased off") : QStringLiteral("on"),
+                   smooth_ ? QStringLiteral("on") : QStringLiteral("off"))
         : QStringLiteral("Click to look around with the mouse   Esc again to leave");
     QFont f = hud.font();
     f.setPointSizeF(9.5);
@@ -321,8 +356,39 @@ void GameWindow::drawFrame() {
             y = eb.bottom() + 3;
         }
     }
+    if (showTimes_ && !times_.isEmpty()) {
+        QRect tb = hud.fontMetrics().boundingRect(times_).adjusted(-8, -4, 8, 4);
+        tb.moveTopRight(QPoint(width() - 10, 10));
+        hud.fillRect(tb, QColor(0, 0, 0, 120));
+        hud.setPen(Qt::white);
+        hud.drawText(tb, Qt::AlignCenter, times_);
+    }
     hud.end();
     showOverlay();
+    // what a frame takes, over half a second (F3; FORMA_GAME_TIMES=1: printed too)
+    const double hudMs = part.nsecsElapsed() / 1e6;
+    ++timed_.frames, timed_.all += since, timed_.simulate += simulated, timed_.draw += drawn, timed_.hud += hudMs;
+    timed_.worst = std::max(timed_.worst, since);
+    if (timed_.all >= 500) {
+        const double n = timed_.frames;
+        times_ = QStringLiteral("%1 fps   %2 ms, worst %3   physics %4   drawing %5   HUD %6   eased %7")
+                     .arg(1000 * n / timed_.all, 0, 'f', 0).arg(timed_.all / n, 0, 'f', 1).arg(timed_.worst, 0, 'f', 1)
+                     .arg(timed_.simulate / n, 0, 'f', 2).arg(timed_.draw / n, 0, 'f', 2).arg(timed_.hud / n, 0, 'f', 2).arg(smooth_ ? eased_ : 0);
+        static const bool print = qEnvironmentVariableIsSet("FORMA_GAME_TIMES");
+        if (print) std::printf("game: %s\n", qPrintable(times_)), std::fflush(stdout);
+        // Keep it smooth: under 55 a second for a second and a half, the next dearest thing goes. (Not at the start,
+        // while the probes and the shaders are made, nor for a stall: a window dragged or hidden. One after another is no
+        // stall: every frame is that slow.)
+        const bool stalled = timed_.worst > 250 && !std::exchange(stalled_, timed_.worst > 250);
+        if (timed_.worst <= 250) stalled_ = false;
+        if (stalled) quiet_ = std::max(quiet_, 2);
+        else if (quiet_ > 0) --quiet_;
+        else slow_ = 1000 * n / timed_.all < 55 ? slow_ + 1 : 0;
+        // (and not where it is the physics that is slow: a poorer picture would not help)
+        const bool drawing = timed_.simulate < timed_.all * 0.5;
+        if (smooth_ && drawing && slow_ >= 3 && eased_ < kEaseSteps) setEased(eased_ + 1);
+        timed_ = {};
+    }
 }
 
 int GameWindow::actionOf(const QKeyEvent* e) {
@@ -371,12 +437,21 @@ void GameWindow::keyPressEvent(QKeyEvent* e) {
     case Qt::Key_E:
         useAimed();
         return;
+    case Qt::Key_F3:
+        showTimes_ = !showTimes_;
+        return;
+    case Qt::Key_F6:
+        smooth_ = !smooth_;
+        QSettings().setValue(QStringLiteral("game/keepSmooth"), smooth_);
+        setEased(0);
+        return;
     case Qt::Key_F11:
         setWindowState(windowState() ^ Qt::WindowFullScreen);
         return;
     case Qt::Key_F5:
         // Ray traced shadows from the sun and the lights, light rays.
         doc_.style.cinematic = !doc_.style.cinematic;
+        setEased(0);   // (asked for: tried again)
         update();
         return;
     default: break;

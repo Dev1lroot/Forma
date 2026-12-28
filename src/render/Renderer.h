@@ -43,6 +43,8 @@ public:
     void setReflections(int size) { reflections_ = size; if (scene_) scene_->setReflections(size); }
     bool probesSettled() const { return !scene_ || scene_->probesSettled(); }
     int reflections() const { return reflections_; }
+    // func_mirror's reflections (animus::SceneRenderer::setMirrors): so many at once, 0 none
+    void setMirrors(int most) { mirrors_ = most; if (scene_) scene_->setMirrors(most); }
     // global illumination (animus::SceneRenderer::setGlobalIllumination): rays a probe, 0 none
     void setGlobalIllumination(int rays) { gi_ = rays; if (scene_) scene_->setGlobalIllumination(rays); }
 
@@ -61,7 +63,7 @@ private:
     gpu::Device* device_ = nullptr;
     std::unique_ptr<SceneRenderer> scene_;
     bool soft_ = false, reach_ = false;
-    int reflections_ = 0, gi_ = 0;
+    int reflections_ = 0, gi_ = 0, mirrors_ = 0;
     double softRadius_ = 40.0;
 };
 

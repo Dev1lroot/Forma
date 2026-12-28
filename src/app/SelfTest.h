@@ -2,6 +2,8 @@
 // Forma - scripted smoke test driving the real UI with synthetic input.
 #pragma once
 
+#include "core/Math.h"
+
 class QString;
 
 namespace forma {
@@ -13,6 +15,7 @@ int runSelfTest(MainWindow& w);
 int runGlProbe();
 // Times off-screen frames of a saved model with each render setting.
 int runRenderBench(const QString& path, int frames);
+int runGameBench(const QString& path, const Vec3& feet, double yaw, int frames);
 // Times mouse moves with each tool over the open model (in a window).
 int runInteractBench(MainWindow& w);
 // Renders the README pictures into dir (see Screenshots.cpp).

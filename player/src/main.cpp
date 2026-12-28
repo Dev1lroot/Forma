@@ -381,6 +381,7 @@ void Game::quality(const std::string& name) {
     // The sharp shadow area: the whole of a small level, 40 m around the player in a large one.
     scene_->setSoftShadows(!low, level_ ? std::clamp(level_->radius * 1.2, 6.0, 40.0) : 40.0);
     scene_->setDetailReach(true);
+    scene_->setMirrors(low ? 1 : 3);
     scene_->setReflections(low ? 0 : high ? 128 : 64);
     scene_->setGlobalIllumination(high ? 32 : 0);
 }
