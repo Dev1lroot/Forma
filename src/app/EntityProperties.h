@@ -47,6 +47,7 @@ public:
     void choosePreset(const QString& name);
     void setPhysics(bool on, double mass);
     void setCollides(bool on);   // walked on and bumped into (Game Mode, Spatia), or only seen
+    void setDoubleSided(bool on);   // its faces drawn from behind too (Instance::doubleSided)
     QPlainTextEdit* scriptEdit() const { return script_; }
     QPlainTextEdit* shaderEdit() const { return shader_; }
     // The underwater shader shown when a func_water has none of its own: Strata's look, written out.
@@ -93,6 +94,8 @@ private:
     QListWidget* states_;
     QCheckBox* physics_;
     QCheckBox* collides_;
+    QCheckBox* doubleSided_;
+    QWidget* flagsPage_ = nullptr;
     QDoubleSpinBox* mass_;
     QDoubleSpinBox* friction_;
     QDoubleSpinBox* bounce_;

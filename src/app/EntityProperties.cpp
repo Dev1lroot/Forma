@@ -130,6 +130,15 @@ EntityProperties::EntityProperties(Document* doc, Viewport* vp, QWidget* parent)
     generalLay->addLayout(form);
     generalLay->addStretch(1);
 
+    // --- Flags: how it is drawn.
+    auto [flagsPage, flagsLay] = page(QStringLiteral("Flags"));
+    flagsPage_ = flagsPage;
+    doubleSided_ = new QCheckBox(QStringLiteral("Double-sided: its faces are seen from behind too"), flagsPage);
+    doubleSided_->setToolTip(QStringLiteral("For what is thin and seen from both sides: a flag, a curtain, a leaf. Off, only the fronts are drawn, in Game Mode, in Spatia and with Backface Culling: half the work. What is inside it goes with it."));
+    flagsLay->addWidget(doubleSided_);
+    flagsLay->addStretch(1);
+    connect(doubleSided_, &QCheckBox::toggled, this, [this](bool on) { setDoubleSided(on); });
+
     // --- Physics: how it is walked on, bumped into, and how it falls.
     auto [physicsPage, physLay] = page(QStringLiteral("Physics"));
     physicsPage_ = physicsPage;
@@ -625,6 +634,13 @@ void EntityProperties::setCollides(bool on) {
     doc_->commitOp();
 }
 
+void EntityProperties::setDoubleSided(bool on) {
+    if (updating_ || !instance() || instance()->doubleSided == on) return;
+    doc_->beginOp(on ? "Double-Sided" : "One-Sided");
+    instance()->doubleSided = on;
+    doc_->commitOp();
+}
+
 void EntityProperties::setPhysics(bool on, double mass) {
     edit("Physics", [&](EntityProps& e) {
         e.physics = on;
@@ -687,10 +703,12 @@ void EntityProperties::refresh() {
     for (QWidget* w : std::initializer_list<QWidget*>{start_, preset_, script_}) w->setEnabled(isEntity && scriptable);
     tabs_->setTabVisible(tabs_->indexOf(animationPage_), e.hasStates() && !point);
     tabs_->setTabVisible(tabs_->indexOf(physicsPage_), !point);
+    tabs_->setTabVisible(tabs_->indexOf(flagsPage_), !point);
     tabs_->setTabVisible(tabs_->indexOf(scriptsPage_), scriptable);
     refreshClassTab(e);
     physics_->setChecked(e.physics);
     collides_->setChecked(in->collides);
+    doubleSided_->setChecked(in->doubleSided);
     mass_->setValue(e.mass);
     friction_->setValue(e.friction);
     bounce_->setValue(e.bounce);

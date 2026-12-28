@@ -962,6 +962,7 @@ QJsonObject modelRoot(const ModelState& stateIn, const QJsonObject& view) {
         if (in.hidden) o["hidden"] = true;
         if (in.locked) o["locked"] = true;
         if (!in.collides) o["collision"] = false;
+        if (in.doubleSided) o["doubleSided"] = true;
         if (in.entity.isLive() || !in.entity.targetname.empty()) {
             QJsonObject e;
             e["classname"] = QString::fromStdString(in.entity.classname);
@@ -1864,6 +1865,7 @@ bool modelFromRoot(const QJsonObject& root, ModelState& st, QJsonObject* view, Q
         in.hidden = o["hidden"].toBool();
         in.locked = o["locked"].toBool();
         in.collides = o["collision"].toBool(true);
+        in.doubleSided = o["doubleSided"].toBool(false);
         if (o.contains("entity")) {
             const QJsonObject e = o["entity"].toObject();
             in.entity.classname = e["classname"].toString().toStdString();

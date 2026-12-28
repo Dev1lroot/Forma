@@ -864,13 +864,15 @@ int main(int argc, char** argv) {
         st.defs.push_back(def);
         Instance a, b;
         a.def = b.def = 0;
-        a.collides = false;
+        a.collides = false, b.doubleSided = true;
         st.instances = {a, b};
         const QByteArray bytes = modelToJson(st);
         const QJsonObject j = QJsonDocument::fromJson(bytes).object();
         CHECK(j["instances"].toArray()[0].toObject()["collision"] == QJsonValue(false) && !j["instances"].toArray()[1].toObject().contains("collision"));
+        CHECK(j["instances"].toArray()[1].toObject()["doubleSided"] == QJsonValue(true) && !j["instances"].toArray()[0].toObject().contains("doubleSided"));
         ModelState back;
         CHECK(modelFromJson(bytes, back) && back.instances.size() == 2 && !back.instances[0].collides && back.instances[1].collides);
+        CHECK(!back.instances[0].doubleSided && back.instances[1].doubleSided);
         std::printf("[ ok ] collision saved\n");
     }
     {
